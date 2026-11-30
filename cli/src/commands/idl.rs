@@ -75,15 +75,15 @@ fn load_naclac_config() -> NaclacConfig {
 }
 
 /// The owner, data and executable flag of an account that exists on chain.
-struct OnChainAccount {
-    owner: Address,
-    data: Vec<u8>,
+pub(crate) struct OnChainAccount {
+    pub(crate) owner: Address,
+    pub(crate) data: Vec<u8>,
     executable: bool,
 }
 
 /// `Ok(None)` only when the cluster reports the account does not exist; any
 /// RPC failure is an `Err`.
-fn fetch_account(client: &RpcClient, address: &Address) -> Result<Option<OnChainAccount>, String> {
+pub(crate) fn fetch_account(client: &RpcClient, address: &Address) -> Result<Option<OnChainAccount>, String> {
     let response = retry_read(&format!("read account {address}"), || {
         client
             .get_multiple_accounts_with_commitment(&[*address], client.commitment())
@@ -159,7 +159,7 @@ fn parse_address(what: &str, text: &str) -> Result<Address, String> {
 }
 
 /// The name of the program listed at `id` in `[programs.<cluster>]`, if any.
-fn find_program_name(workspace_root: &Path, id: &str, cluster: &str) -> Option<String> {
+pub(crate) fn find_program_name(workspace_root: &Path, id: &str, cluster: &str) -> Option<String> {
     let config = workspace::config(workspace_root);
     let programs = config.get("programs")?.get(cluster)?.as_table()?;
     programs
@@ -197,22 +197,39 @@ fn require_programs_loaded(client: &RpcClient, cluster: &str, program_id: &Addre
 /// Everything a state-changing `naclac idl` action needs for one program: the
 /// wallet that signs, the RPC connection, and the program's metadata and
 /// program-data addresses.
-struct Session {
-    cluster: String,
-    program_id: Address,
-    metadata_pda: Address,
+pub(crate) struct Session {
+    pub(crate) cluster: String,
+    pub(crate) program_id: Address,
+    pub(crate) metadata_pda: Address,
     program_data: Address,
     payer: Keypair,
-    client: RpcClient,
+    pub(crate) client: RpcClient,
+    pub(crate) seed: Seed,
+    buffer_seed: Seed,
+    label: &'static str,
     /// Transactions confirmed through this session, for the command's summary.
-    transactions: Cell<u32>,
+    pub(crate) transactions: Cell<u32>,
 }
 
 impl Session {
     fn open(program_id_str: &str) -> Result<Self, String> {
+        Self::open_for(program_id_str, "idl", "idl-buffer", "IDL")
+    }
+
+    /// Opens a session on the canonical metadata account `seed_name` of the
+    /// program, with `buffer_seed_name` as the seed of the temporary buffer
+    /// used for payloads too large for one transaction. Both seeds must fit
+    /// the Program Metadata Program's seed length.
+    pub(crate) fn open_for(
+        program_id_str: &str,
+        seed_name: &str,
+        buffer_seed_name: &str,
+        label: &'static str,
+    ) -> Result<Self, String> {
         let config = load_naclac_config();
         let program_id = parse_address("program", program_id_str)?;
-        let seed = program_metadata::seed_from_str("idl");
+        let seed = program_metadata::seed_from_str(seed_name);
+        let buffer_seed = program_metadata::seed_from_str(buffer_seed_name);
         let (metadata_pda, _bump) =
             program_metadata::derive_canonical_metadata_pda(&program_id, &seed);
         let (program_data, _bump) = program_metadata::derive_program_data_address(&program_id);
@@ -226,6 +243,9 @@ impl Session {
             program_data,
             payer,
             client,
+            seed,
+            buffer_seed,
+            label,
             transactions: Cell::new(0),
         })
     }
@@ -265,7 +285,7 @@ fn parse_upgrade_authority(
 /// Errors unless the wallet is allowed to manage the program's canonical
 /// metadata: the Program Metadata Program accepts the program's upgrade
 /// authority, or the authority the metadata account itself names.
-fn require_authorized(session: &Session) -> Outcome {
+pub(crate) fn require_authorized(session: &Session) -> Outcome {
     let wallet = session.authority();
     let program_data = fetch_account(&session.client, &session.program_data)?.ok_or_else(|| {
         format!(
@@ -290,15 +310,15 @@ fn require_authorized(session: &Session) -> Outcome {
         None => "none (the program is immutable)".to_string(),
     };
     Err(format!(
-        "Wallet {wallet} may not manage the IDL of {}: the program's upgrade authority is \
+        "Wallet {wallet} may not manage the {} of {}: the program's upgrade authority is \
          {upgrade_authority}, and the metadata account names no authority for this wallet.",
-        session.program_id
+        session.label, session.program_id
     ))
 }
 
 /// Asks the user to confirm an irreversible action. Without `yes` and
 /// without a terminal to ask on, this is an error, never an implicit yes.
-fn confirm_irreversible(question: &str, yes: bool) -> Outcome {
+pub(crate) fn confirm_irreversible(question: &str, yes: bool) -> Outcome {
     if yes {
         return Ok(());
     }
@@ -318,7 +338,7 @@ fn confirm_irreversible(question: &str, yes: bool) -> Outcome {
 /// Program — never for an account that merely exists at the address (e.g. one
 /// funded by a prior `upload` interrupted before `initialize`/`set_data`
 /// finished). Callers use this to choose between the create and update paths.
-fn is_metadata_account(account: &OnChainAccount) -> bool {
+pub(crate) fn is_metadata_account(account: &OnChainAccount) -> bool {
     account.owner == program_metadata::PROGRAM_METADATA_ID
         && matches!(
             header::parse_header(&account.data).map(|h| h.discriminator),
@@ -331,7 +351,7 @@ fn is_metadata_account(account: &OnChainAccount) -> bool {
 /// direct). Any difference, including a reformatted copy of the same content
 /// or another encoding, is false, so an upload is never skipped over a real
 /// change. A payload that cannot be read is false, with a warning.
-fn holds_exactly(account: &OnChainAccount, onchain_idl_json: &str) -> bool {
+pub(crate) fn holds_exactly(account: &OnChainAccount, onchain_idl_json: &str) -> bool {
     if !is_metadata_account(account) {
         return false;
     }
@@ -352,7 +372,7 @@ fn holds_exactly(account: &OnChainAccount, onchain_idl_json: &str) -> bool {
         Ok(text) => text == onchain_idl_json.as_bytes(),
         Err(reason) => {
             ui::warn(format!(
-                "The IDL on chain could not be read ({reason}); it will be replaced."
+                "The metadata on chain could not be read ({reason}); it will be replaced."
             ));
             false
         }
@@ -524,7 +544,7 @@ fn write_chunks(session: &Session, buffer: &Address, data: &[u8]) -> Outcome {
     Ok(())
 }
 
-fn create_new(session: &Session, seed: &Seed, compressed: &[u8]) -> Outcome {
+pub(crate) fn create_new(session: &Session, seed: &Seed, compressed: &[u8]) -> Outcome {
     let authority = session.authority();
     let accounts = || MetadataAccounts {
         metadata: &session.metadata_pda,
@@ -571,7 +591,7 @@ fn create_new(session: &Session, seed: &Seed, compressed: &[u8]) -> Outcome {
     send(session, init_ix, "Initialize (finalize buffer)")
 }
 
-fn update_existing(session: &Session, compressed: &[u8]) -> Outcome {
+pub(crate) fn update_existing(session: &Session, compressed: &[u8]) -> Outcome {
     let authority = session.authority();
     let accounts = || MetadataAccounts {
         metadata: &session.metadata_pda,
@@ -597,7 +617,7 @@ fn update_existing(session: &Session, compressed: &[u8]) -> Outcome {
         return send(session, ix, "SetData (inline)");
     }
 
-    let buffer_seed = program_metadata::seed_from_str("idl-buffer");
+    let buffer_seed = session.buffer_seed;
     let (buffer_pda, _bump) =
         program_metadata::derive_canonical_metadata_pda(&session.program_id, &buffer_seed);
 
@@ -840,7 +860,7 @@ pub fn execute_set_authority(
 
 /// The payload decompressed per `compression_byte`, never larger than
 /// [`MAX_IDL_BYTES`].
-fn decompress(compression_byte: u8, raw: &[u8]) -> Result<Vec<u8>, String> {
+pub(crate) fn decompress(compression_byte: u8, raw: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let read = match compression_byte {
         compression::NONE => return Ok(raw.to_vec()),
@@ -856,10 +876,10 @@ fn decompress(compression_byte: u8, raw: &[u8]) -> Result<Vec<u8>, String> {
             ))
         }
     };
-    read.map_err(|e| format!("Failed to decompress the IDL payload: {e}"))?;
+    read.map_err(|e| format!("Failed to decompress the metadata payload: {e}"))?;
     if out.len() as u64 > MAX_IDL_BYTES {
         return Err(format!(
-            "The IDL payload decompresses to more than {MAX_IDL_BYTES} bytes."
+            "The metadata payload decompresses to more than {MAX_IDL_BYTES} bytes."
         ));
     }
     Ok(out)

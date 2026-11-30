@@ -185,6 +185,17 @@ enum Commands {
         #[arg(long, global = true)]
         show_output: bool,
     },
+    /// Publishes a program's security.json on chain (Solana's Program
+    /// Metadata Program) so Solana Explorer shows its name, logo and
+    /// security contacts
+    Security {
+        #[command(subcommand)]
+        action: SecurityAction,
+        /// List every transaction with its signature instead of one summary
+        /// line. Accepted before or after the action.
+        #[arg(long, global = true)]
+        show_output: bool,
+    },
     /// Verifies the determinism of local codebase against an on-chain program
     Verify {
         program_id: Option<String>,
@@ -408,6 +419,30 @@ pub enum IdlAction {
     },
 }
 
+#[derive(Subcommand)]
+pub enum SecurityAction {
+    /// Creates the on-chain security metadata from `programs/<name>/security.json`,
+    /// or updates it in place. Required fields: name, project_url (https),
+    /// contacts, policy (contacts is an array). Optional: logo (https image
+    /// URL), description, version, sdk, preferred_languages (array),
+    /// encryption, source_code, source_release, source_revision, auditors
+    /// (array), acknowledgements, notification, expiry (like
+    /// 2027-11-29T00:00:00Z)
+    Upload {
+        program_id: Option<String>,
+        /// Program (a name from `[programs.<cluster>]` or an address); repeat
+        /// for several
+        #[arg(short = 'p', long = "program")]
+        programs: Vec<String>,
+        /// Write the file even when the account already holds exactly it
+        #[arg(long)]
+        force: bool,
+        /// Replace existing on-chain content without asking
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
 /// The programs named on the command line: the positional name, then every
 /// `-p` value.
 fn requested_programs(positional: &Option<String>, flagged: &[String]) -> Vec<String> {
@@ -498,6 +533,7 @@ fn run_each<T>(
 fn main() {
     let cli = Cli::parse();
     if let Commands::Idl { show_output, .. }
+    | Commands::Security { show_output, .. }
     | Commands::Deploy { show_output, .. }
     | Commands::Upgrade { show_output, .. }
     | Commands::Check { show_output, .. }
@@ -716,6 +752,28 @@ fn main() {
                         *stdout,
                         *raw,
                     )
+                },
+            ),
+        },
+        Commands::Security { action, .. } => match action {
+            SecurityAction::Upload {
+                program_id,
+                programs,
+                force,
+                yes,
+            } => run_each(
+                target_programs(&requested_programs(program_id, programs)),
+                |program| program.address.as_str(),
+                |program| {
+                    let heading = program
+                        .name
+                        .clone()
+                        .unwrap_or_else(|| ui::short(&program.address));
+                    ui::section(heading, ui::short(&program.address));
+                    let outcome =
+                        commands::security::execute_upload(&program.address, *force, *yes);
+                    ui::end_section();
+                    outcome
                 },
             ),
         },

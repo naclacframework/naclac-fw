@@ -14,6 +14,7 @@ pub mod keypair;
 pub mod logs;
 pub mod profile;
 pub mod programs;
+pub mod security;
 pub mod test;
 pub mod upgrade;
 pub mod verify;

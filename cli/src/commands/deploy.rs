@@ -3,7 +3,7 @@
 
 use {
     crate::{
-        commands::{idl, keypair, programs, workspace},
+        commands::{idl, keypair, programs, security, workspace},
         ui,
     },
     solana_signer::Signer,
@@ -132,6 +132,19 @@ pub fn execute(requested: &[String], no_idl: bool, force_idl: bool) {
         }
     }
     ui::end_section();
+
+    for (name, ..) in &to_deploy {
+        let file = security::path(&workspace_root, name);
+        let exists = file
+            .try_exists()
+            .unwrap_or_else(|e| ui::error(format!("Cannot check for {}: {e}", file.display())));
+        if exists {
+            ui::info(format!(
+                "programs/{name}/security.json is not uploaded by deploy. Run `naclac security \
+                 upload {name}` to publish it on chain for Solana Explorer."
+            ));
+        }
+    }
 
     if idls_failed > 0 {
         ui::error(format!(
