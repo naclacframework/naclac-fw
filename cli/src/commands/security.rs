@@ -56,6 +56,35 @@ pub fn path(workspace_root: &Path, program_name: &str) -> PathBuf {
         .join(FILE_NAME)
 }
 
+/// Marks every value of a scaffolded `security.json` that its author still
+/// has to fill in. A file holding it anywhere is never uploaded.
+pub const PLACEHOLDER: &str = "REPLACE_ME";
+
+/// The `security.json` written into a new program's folder: the values known
+/// at scaffold time, and [`PLACEHOLDER`] for the required ones that are not.
+pub fn template(program_name: &str, version: &str) -> String {
+    format!(
+        r#"{{
+  "name": "{program_name}",
+  "version": "{version}",
+  "sdk": "naclac",
+  "project_url": "https://{PLACEHOLDER}",
+  "contacts": ["{PLACEHOLDER}"],
+  "policy": "https://{PLACEHOLDER}",
+  "logo": "https://{PLACEHOLDER}"
+}}
+"#
+    )
+}
+
+fn holds_placeholder(value: &Value) -> bool {
+    match value {
+        Value::String(text) => text.contains(PLACEHOLDER),
+        Value::Array(items) => items.iter().any(holds_placeholder),
+        _ => false,
+    }
+}
+
 fn is_https_url(text: &str) -> bool {
     text.strip_prefix("https://")
         .is_some_and(|rest| !rest.is_empty() && !rest.contains(char::is_whitespace))
@@ -137,6 +166,17 @@ fn parse(text: &str) -> Result<Map<String, Value>, String> {
                 "Unknown field `{key}`; see `naclac security upload --help` for the allowed fields."
             ));
         }
+    }
+    let unfinished: Vec<&str> = fields
+        .iter()
+        .filter(|(_, value)| holds_placeholder(value))
+        .map(|(key, _)| key.as_str())
+        .collect();
+    if !unfinished.is_empty() {
+        return Err(format!(
+            "Replace the {PLACEHOLDER} values in: {}.",
+            unfinished.join(", ")
+        ));
     }
     Ok(fields)
 }
@@ -325,8 +365,11 @@ mod tests {
 
     #[test]
     fn unknown_field_is_rejected() {
-        let text = VALID.replace("\"policy\"", "\"policcy\"");
-        assert!(parse(&text).unwrap_err().contains("policcy"));
+        let text = VALID.replace(
+            "\"name\": \"na\",",
+            "\"name\": \"na\", \"project_ulr\": \"x\",",
+        );
+        assert!(parse(&text).unwrap_err().contains("project_ulr"));
     }
 
     #[test]
@@ -377,13 +420,42 @@ mod tests {
         new.insert("name".to_string(), Value::String("other".to_string()));
         new.insert("sdk".to_string(), Value::String("naclac".to_string()));
         new.remove("policy");
-        assert_eq!(change_summary(&old, &new), "changed: name; added: sdk; removed: policy");
+        assert_eq!(
+            change_summary(&old, &new),
+            "changed: name; added: sdk; removed: policy"
+        );
     }
 
     #[test]
     fn change_summary_of_equal_fields_says_formatting_only() {
         let old = fields(VALID);
-        assert_eq!(change_summary(&old, &old), "no field changes, only formatting");
+        assert_eq!(
+            change_summary(&old, &old),
+            "no field changes, only formatting"
+        );
+    }
+
+    #[test]
+    fn scaffolded_file_is_rejected_until_every_placeholder_is_replaced() {
+        let scaffold = template("counter", "0.1.0");
+        let error = parse(&scaffold).unwrap_err();
+        for field in ["project_url", "contacts", "policy", "logo"] {
+            assert!(error.contains(field), "{error}");
+        }
+        assert!(!error.contains("name"), "{error}");
+        let filled = scaffold.replace(PLACEHOLDER, "example.com");
+        let parsed = fields(&filled);
+        assert_eq!(parsed["name"], "counter");
+        assert_eq!(parsed["version"], "0.1.0");
+        assert_eq!(parsed["sdk"], "naclac");
+    }
+
+    #[test]
+    fn one_remaining_placeholder_is_still_rejected() {
+        let text = VALID.replace("\"na\"", "\"REPLACE_ME\"");
+        assert!(parse(&text).unwrap_err().contains("name"));
+        let in_list = VALID.replace("email:security@example.com", "email:REPLACE_ME");
+        assert!(parse(&in_list).unwrap_err().contains("contacts"));
     }
 
     #[test]

@@ -83,7 +83,10 @@ pub(crate) struct OnChainAccount {
 
 /// `Ok(None)` only when the cluster reports the account does not exist; any
 /// RPC failure is an `Err`.
-pub(crate) fn fetch_account(client: &RpcClient, address: &Address) -> Result<Option<OnChainAccount>, String> {
+pub(crate) fn fetch_account(
+    client: &RpcClient,
+    address: &Address,
+) -> Result<Option<OnChainAccount>, String> {
     let response = retry_read(&format!("read account {address}"), || {
         client
             .get_multiple_accounts_with_commitment(&[*address], client.commitment())

@@ -133,15 +133,31 @@ pub fn execute(requested: &[String], no_idl: bool, force_idl: bool) {
     }
     ui::end_section();
 
+    let mut hinted = false;
     for (name, ..) in &to_deploy {
         let file = security::path(&workspace_root, name);
         let exists = file
             .try_exists()
             .unwrap_or_else(|e| ui::error(format!("Cannot check for {}: {e}", file.display())));
-        if exists {
+        if !exists {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file)
+            .unwrap_or_else(|e| ui::error(format!("Cannot read {}: {e}", file.display())));
+        if !hinted {
+            ui::info("");
+            hinted = true;
+        }
+        if text.contains(security::PLACEHOLDER) {
             ui::info(format!(
-                "programs/{name}/security.json is not uploaded by deploy. Run `naclac security \
-                 upload {name}` to publish it on chain for Solana Explorer."
+                "programs/{name}/security.json still has {} values. Edit it, then run `naclac \
+                 security upload {name}`.",
+                security::PLACEHOLDER
+            ));
+        } else {
+            ui::info(format!(
+                "programs/{name}/security.json found. Run `naclac security upload {name}` to \
+                 publish it on chain."
             ));
         }
     }

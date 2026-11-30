@@ -1,10 +1,12 @@
 use {
     super::utils::{ensure_dir, write_file},
-    crate::ui,
+    crate::{commands::security, ui},
     dialoguer::Select,
     heck::{ToSnakeCase, ToUpperCamelCase},
     std::path::Path,
 };
+
+const PROGRAM_VERSION: &str = "0.1.0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Runtime {
@@ -272,7 +274,7 @@ pub fn generate_program(
     let cargo_toml = format!(
         r#"[package]
 name = "{snake_name}"
-version = "0.1.0"
+version = "{PROGRAM_VERSION}"
 edition = "2021"
 
 [lib]
@@ -298,6 +300,10 @@ workspace = true
 "#
     );
     write_file(&program_dir.join("Cargo.toml"), &cargo_toml);
+    write_file(
+        &security::path(root_path, &snake_name),
+        &security::template(&snake_name, PROGRAM_VERSION),
+    );
 
     let lib_header = "#![no_std]\n";
 
