@@ -43,6 +43,18 @@ pub mod pda_seeds {
         init_entry_late::init_entry_late(ctx)
     }
 
+    pub fn init_typed_entry(ctx: Context<InitTypedEntry>) -> Result {
+        init_typed_entry::init_typed_entry(ctx)
+    }
+
+    pub fn touch_typed_entry_bare_bump(ctx: Context<TouchTypedEntryBareBump>) -> Result {
+        touch_typed_entry_bare_bump::touch_typed_entry_bare_bump(ctx)
+    }
+
+    pub fn init_typed_child(ctx: Context<InitTypedChild>) -> Result {
+        init_typed_child::init_typed_child(ctx)
+    }
+
     pub fn touch_config_entry_bare_bump(ctx: Context<TouchConfigEntryBareBump>) -> Result {
         touch_config_entry_bare_bump::touch_config_entry_bare_bump(ctx)
     }

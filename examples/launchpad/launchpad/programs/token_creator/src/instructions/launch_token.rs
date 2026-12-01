@@ -4,10 +4,9 @@
 
 use {
     crate::{
-        constants::{SEED_LAUNCH, SEED_MINT},
         errors::LaunchpadError,
         events::TokenLaunched,
-        state::launch_record::LaunchRecord,
+        state::launch_record::{LaunchMintSeeds, LaunchRecord},
         systems::process_launch_record,
     },
     amm_client::{Amm, InitializeCpi, InitializeCpiAccounts},
@@ -36,7 +35,7 @@ pub struct LaunchToken {
     #[account(
         init,
         payer = payer,
-        seeds = [SEED_LAUNCH, payer.address().as_ref(), &args.id.to_le_bytes()],
+        seeds = LaunchRecord::seeds(payer.address(), args.id),
         bump
     )]
     pub launch_record: Account<LaunchRecord>,
@@ -47,7 +46,7 @@ pub struct LaunchToken {
     #[account(
         init,
         payer = payer,
-        seeds = [SEED_MINT, payer.address().as_ref(), &args.id.to_le_bytes()],
+        seeds = LaunchMintSeeds::seeds(payer.address(), args.id),
         bump,
         mint::decimals = args.decimals,
         mint::authority = launch_record,
@@ -126,35 +125,29 @@ pub fn launch_token(ctx: Context<LaunchToken>, args: LaunchTokenArgs) -> Result 
         .ok_or(LaunchpadError::Overflow)?;
 
     let payer_address = ctx.accounts.payer.address();
-    let id_bytes = id.to_le_bytes();
-    let launch_record_bump = [ctx.bumps.launch_record];
-    let record_seeds = SignerSeeds::new([
-        SEED_LAUNCH,
-        payer_address.as_ref(),
-        &id_bytes,
-        &launch_record_bump,
-    ]);
-    let record_signer = &[record_seeds.signer()];
 
-    ctx.accounts.token_program.mint_to_signed(
-        MintToAccounts {
-            mint: &mut ctx.accounts.mint,
-            to: &mut ctx.accounts.payer_token_account,
-            authority: &ctx.accounts.launch_record,
-        },
-        amount_token_total,
-        record_signer,
-    )?;
+    ctx.accounts
+        .with_launch_record_signer(args, ctx.bumps.launch_record, |accounts, signer| {
+            accounts.token_program.mint_to_signed(
+                MintToAccounts {
+                    mint: &mut accounts.mint,
+                    to: &mut accounts.payer_token_account,
+                    authority: &accounts.launch_record,
+                },
+                amount_token_total,
+                signer,
+            )?;
 
-    ctx.accounts.token_program.set_authority_signed(
-        SetAuthorityAccounts {
-            account_or_mint: &mut ctx.accounts.mint,
-            current_authority: &ctx.accounts.launch_record,
-        },
-        AuthorityType::MintTokens,
-        None,
-        record_signer,
-    )?;
+            accounts.token_program.set_authority_signed(
+                SetAuthorityAccounts {
+                    account_or_mint: &mut accounts.mint,
+                    current_authority: &accounts.launch_record,
+                },
+                AuthorityType::MintTokens,
+                None,
+                signer,
+            )
+        })?;
 
     let new_token_side = (
         ctx.accounts.mint.to_cpi_handle(),

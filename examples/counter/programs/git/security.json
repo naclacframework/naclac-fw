@@ -1,0 +1,9 @@
+{
+  "name": "git",
+  "version": "0.1.0",
+  "sdk": "naclac",
+  "project_url": "https://REPLACE_ME",
+  "contacts": ["REPLACE_ME"],
+  "policy": "https://REPLACE_ME",
+  "logo": "https://REPLACE_ME"
+}

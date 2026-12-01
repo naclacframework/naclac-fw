@@ -1,0 +1,30 @@
+use naclac_lang::prelude::*;
+use crate::state::counter::Counter;
+use crate::systems::math::process_increment;
+use crate::events::CounterIncremented;
+
+#[derive(Accounts)]
+pub struct Increment {
+    #[account(mut)]
+    pub authority: Signer,
+
+    #[account(
+        mut,
+        seeds = Counter::seeds(),
+        authority = authority
+    )]
+    pub counter_account: Account<Counter>,
+}
+
+pub fn increment(ctx: Context<Increment>) -> Result {
+    let counter_account = &mut ctx.accounts.counter_account;
+
+    let new_count = process_increment(counter_account)?;
+
+    emit!(CounterIncremented {
+        new_count,
+        timestamp: unix_timestamp()?,
+    });
+
+    Ok(())
+}

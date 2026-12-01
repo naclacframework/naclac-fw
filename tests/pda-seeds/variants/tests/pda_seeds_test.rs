@@ -1,9 +1,11 @@
 use naclac_client::*;
 use pda_seeds_client::{
-    get_child_pda, get_entry_pda, get_registry_pda,
+    get_child_pda, get_entry_pda, get_registry_pda, get_typed_child_pda, get_typed_entry_pda,
     instructions::{
         build_init_child, build_init_child_late, build_init_child_safe, build_init_entry,
-        build_init_entry_late, build_init_registry, build_init_tagged_child,
+        build_init_entry_late, build_init_registry, build_init_tagged_child, build_init_typed_child,
+        build_init_typed_entry, build_touch_typed_entry_bare_bump, InitTypedChildAccounts,
+        InitTypedEntryAccounts, TouchTypedEntryBareBumpAccounts,
         build_read_config_entry_bare_bump, InitChildLateAccounts, InitEntryLateAccounts,
         build_touch_config_entry_bare_bump, build_touch_config_entry_bare_bump_with_args,
         build_touch_entry_bare_bump, InitChildAccounts, InitChildSafeAccounts, InitEntryAccounts,
@@ -23,6 +25,8 @@ const SEED_TAGGED_CHILD: &[u8] = b"tagged_child";
 const SEED_CONFIG_ENTRY: &[u8] = b"config_entry";
 const SEED_CHILD_LATE: &[u8] = b"child_late";
 const SEED_ENTRY_LATE: &[u8] = b"entry_late";
+const SEED_TYPED_ENTRY: &[u8] = b"typed_entry";
+const SEED_TYPED_CHILD: &[u8] = b"typed_child";
 
 /// Wire bytes of a `ConfigEntry` account: discriminator, `bump`, then
 /// little-endian `value`. Packed and identical in every layout, so the
@@ -714,4 +718,148 @@ fn constraints_may_name_fields_declared_after_them() {
         .get_account_data(&entry_late_pda)
         .expect("entry_late should exist after init_entry_late");
     assert_eq!(raw[8], entry_late_bump, "the canonical bump must be stored");
+}
+
+/// `seeds = Type::seeds(registry.address())`: the generated helper, the
+/// hand-derived PDA and the on-chain check agree, init stores the canonical
+/// bump, and a bare `bump` on the existing account accepts the same PDA.
+#[test]
+fn typed_seeds_from_an_account_address_agree_with_the_generated_helper() {
+    let payer = load_node_wallet().expect("Failed to load local Solana keypair");
+    let provider = NaclacProvider::new("litesvm", payer).expect("Failed to construct NaclacProvider");
+
+    let (registry_pda, _) = Address::find_program_address(&[SEED_REGISTRY], &PROGRAM_ID);
+    build_init_registry(
+        &provider,
+        PROGRAM_ID,
+        InitRegistryAccounts {
+            payer: provider.payer.address(),
+            registry: registry_pda,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("init_registry should succeed");
+
+    let (expected_pda, expected_bump) =
+        Address::find_program_address(&[SEED_TYPED_ENTRY, registry_pda.as_ref()], &PROGRAM_ID);
+    let (typed_entry_pda, sdk_bump) = get_typed_entry_pda(&PROGRAM_ID, &registry_pda);
+    assert_eq!(typed_entry_pda, expected_pda);
+    assert_eq!(sdk_bump, expected_bump);
+
+    build_init_typed_entry(
+        &provider,
+        PROGRAM_ID,
+        InitTypedEntryAccounts {
+            payer: provider.payer.address(),
+            registry: registry_pda,
+            typed_entry: typed_entry_pda,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("init_typed_entry should succeed");
+
+    build_touch_typed_entry_bare_bump(
+        &provider,
+        PROGRAM_ID,
+        TouchTypedEntryBareBumpAccounts {
+            registry: registry_pda,
+            typed_entry: typed_entry_pda,
+        },
+    )
+    .send_and_confirm()
+    .expect("touch_typed_entry_bare_bump should succeed on the canonical PDA");
+
+    let raw = provider
+        .get_account_data(&typed_entry_pda)
+        .expect("typed_entry account should exist");
+    assert_eq!(raw[8], expected_bump);
+    assert_eq!(&raw[9..41], registry_pda.as_ref());
+    assert_eq!(u64::from_le_bytes(raw[41..49].try_into().unwrap()), 1);
+}
+
+/// A typed `seeds` call over an address that is not the canonical PDA of its
+/// values is rejected with `ConstraintSeeds`.
+#[test]
+fn typed_seeds_init_rejects_an_address_that_is_not_the_canonical_pda() {
+    let payer = load_node_wallet().expect("Failed to load local Solana keypair");
+    let provider = NaclacProvider::new("litesvm", payer).expect("Failed to construct NaclacProvider");
+
+    let (registry_pda, _) = Address::find_program_address(&[SEED_REGISTRY], &PROGRAM_ID);
+    build_init_registry(
+        &provider,
+        PROGRAM_ID,
+        InitRegistryAccounts {
+            payer: provider.payer.address(),
+            registry: registry_pda,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("init_registry should succeed");
+
+    let (other_pda, _) = Address::find_program_address(&[SEED_CHILD_SAFE], &PROGRAM_ID);
+    let result = build_init_typed_entry(
+        &provider,
+        PROGRAM_ID,
+        InitTypedEntryAccounts {
+            payer: provider.payer.address(),
+            registry: registry_pda,
+            typed_entry: other_pda,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm();
+    // `typed_entry` is field index 2: 10000 + 2*100 + ConstraintSeeds (6).
+    assert_custom_code(result, 10206);
+}
+
+/// `seeds = Type::seeds(registry.bump)`: a typed seed read from another
+/// account's data agrees with the generated helper and is accepted on-chain.
+#[test]
+fn typed_seeds_from_an_account_field_agree_with_the_generated_helper() {
+    let payer = load_node_wallet().expect("Failed to load local Solana keypair");
+    let provider = NaclacProvider::new("litesvm", payer).expect("Failed to construct NaclacProvider");
+
+    let (registry_pda, registry_bump) = Address::find_program_address(&[SEED_REGISTRY], &PROGRAM_ID);
+    build_init_registry(
+        &provider,
+        PROGRAM_ID,
+        InitRegistryAccounts {
+            payer: provider.payer.address(),
+            registry: registry_pda,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("init_registry should succeed");
+
+    let registry_bump_bytes = registry_bump.to_le_bytes();
+    let (expected_pda, expected_bump) = Address::find_program_address(
+        &[SEED_TYPED_CHILD, registry_bump_bytes.as_ref()],
+        &PROGRAM_ID,
+    );
+    let (typed_child_pda, sdk_bump) = get_typed_child_pda(&PROGRAM_ID, registry_bump);
+    assert_eq!(typed_child_pda, expected_pda);
+    assert_eq!(sdk_bump, expected_bump);
+
+    build_init_typed_child(
+        &provider,
+        PROGRAM_ID,
+        InitTypedChildAccounts {
+            payer: provider.payer.address(),
+            registry: registry_pda,
+            typed_child: typed_child_pda,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("init_typed_child should succeed");
+
+    let raw = provider
+        .get_account_data(&typed_child_pda)
+        .expect("typed_child account should exist");
+    assert_eq!(raw[8], expected_bump);
+    assert_eq!(raw[9], registry_bump);
 }

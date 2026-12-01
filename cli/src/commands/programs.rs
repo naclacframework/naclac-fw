@@ -150,6 +150,17 @@ pub fn with_synced_address(text: &str, program: &str, address: &str) -> Option<S
     changed.then_some(out)
 }
 
+/// The clusters whose `[programs.<cluster>]` table lists `program`.
+pub fn clusters_listing(config: &Value, program: &str) -> Vec<String> {
+    let tables = config.get("programs").and_then(Value::as_table);
+    tables
+        .into_iter()
+        .flat_map(|tables| tables.iter())
+        .filter(|(_, table)| table.get(program).is_some())
+        .map(|(cluster, _)| cluster.clone())
+        .collect()
+}
+
 /// Whether `text` (a Naclac.toml) has a `[programs.<cluster>]` table.
 pub fn has_programs_table(text: &str) -> bool {
     text.lines()
@@ -232,8 +243,8 @@ pub fn require_synced_ids(workspace_root: &Path, name: &str, table_address: &str
 #[cfg(test)]
 mod tests {
     use super::{
-        declared_id, declares_no_std, has_programs_table, listed, select, with_added_program,
-        with_synced_address,
+        clusters_listing, declared_id, declares_no_std, has_programs_table, listed, select,
+        with_added_program, with_synced_address,
     };
 
     fn config(text: &str) -> toml::Value {
@@ -242,6 +253,24 @@ mod tests {
 
     fn names(names: &[&str]) -> Vec<String> {
         names.iter().map(|name| name.to_string()).collect()
+    }
+
+    #[test]
+    fn clusters_listing_a_program_are_found_in_every_table() {
+        let config = config(
+            "[programs.localnet]\na = \"1\"\nb = \"2\"\n\n[programs.devnet]\na = \"3\"\n\n[programs.mainnet]\nc = \"4\"\n",
+        );
+        let mut clusters = clusters_listing(&config, "a");
+        clusters.sort();
+        assert_eq!(clusters, ["devnet", "localnet"]);
+        assert_eq!(clusters_listing(&config, "c"), ["mainnet"]);
+        assert!(clusters_listing(&config, "missing").is_empty());
+    }
+
+    #[test]
+    fn no_programs_table_lists_no_clusters() {
+        let config = config("[provider]\ncluster = \"devnet\"\n");
+        assert!(clusters_listing(&config, "a").is_empty());
     }
 
     #[test]

@@ -44,6 +44,32 @@ pub fn execute(
         ui::error(format!("Program '{snake_name}' already exists."));
     }
 
+    let config = workspace::config(&workspace_root);
+    let listed_in = programs::clusters_listing(&config, &snake_name);
+    if !listed_in.is_empty() {
+        let tables: Vec<String> = listed_in
+            .iter()
+            .map(|cluster| format!("[programs.{cluster}]"))
+            .collect();
+        ui::error(format!(
+            "`{snake_name}` is already listed in Naclac.toml under {}. Remove that entry or choose \
+             another name.",
+            tables.join(", ")
+        ));
+    }
+
+    let keypair_path =
+        naclac_client_gen::deploy_dir(&workspace_root).join(format!("{snake_name}-keypair.json"));
+    let keypair_exists = keypair_path
+        .try_exists()
+        .unwrap_or_else(|e| ui::error(format!("Cannot check {}: {e}", keypair_path.display())));
+    if keypair_exists {
+        ui::error(format!(
+            "artifacts/deploy/{snake_name}-keypair.json already exists and would be overwritten. \
+             Delete it if that program is gone, or choose another name."
+        ));
+    }
+
     let start = Instant::now();
     ui::header("add", &snake_name);
 
@@ -92,8 +118,6 @@ pub fn execute(
 
     let vanity_keypair = vanity::keypair_for(address_args);
 
-    let keypair_path =
-        naclac_client_gen::deploy_dir(&workspace_root).join(format!("{}-keypair.json", snake_name));
     let address = match &vanity_keypair {
         Some(keypair) => write_keypair(keypair, &keypair_path),
         None => generate_keypair(&keypair_path),

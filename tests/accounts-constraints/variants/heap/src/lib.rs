@@ -77,6 +77,14 @@ pub mod accounts_constraints_borsh {
         touch_seeded::touch_seeded(ctx)
     }
 
+    pub fn init_typed_seeded(ctx: Context<InitTypedSeeded>) -> Result {
+        init_typed_seeded::init_typed_seeded(ctx)
+    }
+
+    pub fn touch_typed_seeded(ctx: Context<TouchTypedSeeded>) -> Result {
+        touch_typed_seeded::touch_typed_seeded(ctx)
+    }
+
     pub fn check_min_value(ctx: Context<CheckMinValue>) -> Result {
         check_min_value::check_min_value(ctx)
     }

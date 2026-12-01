@@ -1,7 +1,7 @@
 use naclac_client::*;
 use accounts_constraints_borsh_client::{
     fetch_ledger, fetch_note, fetch_vault,
-    get_ledger_pda, get_note_pda, get_seeded_pda, get_vault_pda,
+    get_ledger_pda, get_note_pda, get_seeded_pda, get_typed_seeded_pda, get_vault_pda,
     LEDGER_DISCRIMINATOR,
     instructions::{
         build_init_if_needed_keyed, build_init_keyed, InitIfNeededKeyedAccounts, InitKeyedAccounts,
@@ -13,13 +13,13 @@ use accounts_constraints_borsh_client::{
         build_check_rent_exempt, build_close_vault, build_close_vault_self,
         build_init_if_needed_ledger, build_init_note, build_init_seeded, build_init_vault, build_related_vault,
         build_related_vault_custom_error, build_require_signer, build_touch_mut_vault,
-        build_touch_seeded, CheckAddressAccounts, CheckAddressRelationalAccounts,
+        build_init_typed_seeded, build_touch_seeded, build_touch_typed_seeded, CheckAddressAccounts, CheckAddressRelationalAccounts,
         CheckExecutableAccounts, CheckExternalPdaAccounts, CheckOwnerAccounts,
         CheckOwnerRelationalAccounts, CheckRentExemptAccounts,
         CloseVaultAccounts, CloseVaultSelfAccounts, InitIfNeededLedgerAccounts,
-        InitNoteAccounts, InitSeededAccounts, InitVaultAccounts, RelatedVaultAccounts,
+        InitNoteAccounts, InitSeededAccounts, InitTypedSeededAccounts, InitVaultAccounts, RelatedVaultAccounts,
         RelatedVaultCustomErrorAccounts, RequireSignerAccounts, TouchMutVaultAccounts,
-        TouchSeededAccounts,
+        TouchSeededAccounts, TouchTypedSeededAccounts,
     },
     types::PROGRAM_ID,
 };
@@ -1009,4 +1009,79 @@ fn a_constraint_defined_outside_the_derive_is_enforced() {
     // `seeded` is field index 0 and the constraint returns `Unauthorized` (21):
     // 10000 + 0*100 + 21 = 10021.
     assert_custom_code(unmet, 10021);
+}
+
+fn init_typed_seeded_for(provider: &NaclacProvider, owner: &Keypair) -> Address {
+    let (typed_seeded_pda, _bump) = get_typed_seeded_pda(&PROGRAM_ID, &owner.address());
+    build_init_typed_seeded(
+        provider,
+        PROGRAM_ID,
+        InitTypedSeededAccounts {
+            payer: provider.payer.address(),
+            owner: owner.address(),
+            typed_seeded: typed_seeded_pda,
+            system_program: Address::default(),
+        },
+    )
+    .signer(owner)
+    .send_and_confirm()
+    .expect("init_typed_seeded should succeed");
+    typed_seeded_pda
+}
+
+/// `seeds = Type::seeds(owner.address())`: the PDA is derived from the type's
+/// prefix plus the owner account's address; init stores the canonical bump and
+/// a later `bump = typed_seeded.bump` check accepts the same PDA.
+#[test]
+fn typed_seeds_accept_the_canonical_pda_and_store_its_bump() {
+    let provider = setup();
+    let owner = Keypair::new();
+    let (expected_pda, expected_bump) =
+        Address::find_program_address(&[b"typed_seeded", owner.address().as_ref()], &PROGRAM_ID);
+
+    let typed_seeded_pda = init_typed_seeded_for(&provider, &owner);
+    assert_eq!(typed_seeded_pda, expected_pda);
+
+    build_touch_typed_seeded(
+        &provider,
+        PROGRAM_ID,
+        TouchTypedSeededAccounts {
+            owner: owner.address(),
+            typed_seeded: typed_seeded_pda,
+        },
+    )
+    .signer(&owner)
+    .send_and_confirm()
+    .expect("touch_typed_seeded on the canonical PDA should succeed");
+
+    let raw = provider
+        .get_account_data(&typed_seeded_pda)
+        .expect("typed_seeded account should exist");
+    assert_eq!(raw[8], expected_bump);
+    assert_eq!(&raw[9..41], owner.address().as_ref());
+    assert_eq!(u64::from_le_bytes(raw[41..49].try_into().unwrap()), 8);
+}
+
+/// A typed-seeds PDA derived for a different owner than the one signing is
+/// rejected with `ConstraintSeeds`.
+#[test]
+fn typed_seeds_reject_a_pda_derived_for_a_different_owner() {
+    let provider = setup();
+    let owner = Keypair::new();
+    let other_owner = Keypair::new();
+    init_typed_seeded_for(&provider, &owner);
+    let other_pda = init_typed_seeded_for(&provider, &other_owner);
+
+    let result = build_touch_typed_seeded(
+        &provider,
+        PROGRAM_ID,
+        TouchTypedSeededAccounts {
+            owner: owner.address(),
+            typed_seeded: other_pda,
+        },
+    )
+    .signer(&owner)
+    .send_and_confirm();
+    // `typed_seeded` is field index 1: 10000 + 1*100 + ConstraintSeeds(6).
+    assert_custom_code(result, 10106);
 }

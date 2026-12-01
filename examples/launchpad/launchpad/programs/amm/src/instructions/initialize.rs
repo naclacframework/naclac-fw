@@ -2,10 +2,10 @@
 
 use {
     crate::{
-        constants::{LP_DECIMALS, SEED_LP_MINT, SEED_VAULT},
+        constants::LP_DECIMALS,
         errors::AmmError,
         events::PoolInitialized,
-        state::pool_state::PoolState,
+        state::pool_state::{LpMintSeeds, PoolState, VaultSeeds},
         systems::process_initialize_lp_amount,
         validation::{is_ascending, require_supported_mint},
     },
@@ -43,7 +43,7 @@ pub struct Initialize {
     #[account(
         init,
         payer = payer,
-        seeds = [SEED_LP_MINT, pool_state.address().as_ref()],
+        seeds = LpMintSeeds::seeds(pool_state.address()),
         bump,
         mint::decimals = LP_DECIMALS,
         mint::authority = pool_state,
@@ -58,7 +58,7 @@ pub struct Initialize {
     #[account(
         init,
         payer = payer,
-        seeds = [SEED_VAULT, pool_state.address().as_ref(), token_a_mint.address().as_ref()],
+        seeds = VaultSeeds::seeds(pool_state.address(), token_a_mint.address()),
         bump,
         token::mint = token_a_mint,
         token::authority = pool_state,
@@ -70,7 +70,7 @@ pub struct Initialize {
     #[account(
         init,
         payer = payer,
-        seeds = [SEED_VAULT, pool_state.address().as_ref(), token_b_mint.address().as_ref()],
+        seeds = VaultSeeds::seeds(pool_state.address(), token_b_mint.address()),
         bump,
         token::mint = token_b_mint,
         token::authority = pool_state,
@@ -166,21 +166,18 @@ pub fn initialize(ctx: Context<Initialize>, id: u64, amount_a: u64, amount_b: u6
 
     let lp_amount = process_initialize_lp_amount(amount_a, amount_b)?;
 
-    let token_a_address = ctx.accounts.token_a_mint.address();
-    let token_b_address = ctx.accounts.token_b_mint.address();
-    let pool_seed_set = PoolState::seeds(&token_a_address, &token_b_address, &id);
-    let pool_bump = [ctx.bumps.pool_state];
-    let pool_seeds = pool_seed_set.signer_seeds(&pool_bump);
-
-    ctx.accounts.lp_token_program.mint_to_signed(
-        MintToAccounts {
-            mint: &mut ctx.accounts.lp_mint,
-            to: &mut ctx.accounts.depositor_lp,
-            authority: &ctx.accounts.pool_state,
-        },
-        lp_amount,
-        &[pool_seeds.signer()],
-    )?;
+    ctx.accounts
+        .with_pool_state_signer(id, ctx.bumps.pool_state, |accounts, signer| {
+            accounts.lp_token_program.mint_to_signed(
+                MintToAccounts {
+                    mint: &mut accounts.lp_mint,
+                    to: &mut accounts.depositor_lp,
+                    authority: &accounts.pool_state,
+                },
+                lp_amount,
+                signer,
+            )
+        })?;
 
     emit!(PoolInitialized {
         token_a_mint: ctx.accounts.token_a_mint.address(),
