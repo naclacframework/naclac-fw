@@ -160,7 +160,10 @@ fn an_init_if_needed_field_with_a_relation_records_that_it_created_the_account()
     );
     assert!(generated.contains("__created_counter=true;"), "{generated}");
     let without_relation = plain_init_code("init_if_needed");
-    assert!(!without_relation.contains("__created"), "{without_relation}");
+    assert!(
+        !without_relation.contains("__created"),
+        "{without_relation}"
+    );
 }
 
 #[test]

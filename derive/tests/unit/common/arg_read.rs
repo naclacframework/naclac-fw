@@ -9,7 +9,14 @@ use {
 fn read(ty: &str, heap_allowed: bool) -> String {
     let ty: syn::Type = syn::parse_str(ty).unwrap();
     let name = Ident::new("value", Span::call_site());
-    zero_copy_read(&name, &ty, &quote! { data }, &quote! { *offset }, heap_allowed).to_string()
+    zero_copy_read(
+        &name,
+        &ty,
+        &quote! { data },
+        &quote! { *offset },
+        heap_allowed,
+    )
+    .to_string()
 }
 
 #[test]

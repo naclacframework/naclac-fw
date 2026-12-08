@@ -65,10 +65,9 @@ pub(crate) fn zero_copy_read(
         DynamicKind::Fixed | DynamicKind::OptionPod => quote! {
             <#ty as naclac_lang::prelude::NaclacArgs>::naclac_deserialize(#data, &mut #offset)?
         },
-        DynamicKind::ZcVec if inner.is_none() => quote! {{
-            compile_error!("Naclac Error: `ZcVec` needs an element type, e.g. `ZcVec<u8>`.");
-            unreachable!()
-        }},
+        DynamicKind::ZcVec if inner.is_none() => quote! {
+            compile_error!("Naclac Error: `ZcVec` needs an element type, e.g. `ZcVec<u8>`.")
+        },
         DynamicKind::ZcVec | DynamicKind::ZcString => {
             let view_ty = type_classify::zc_view_type(ty);
             quote! {{
@@ -83,10 +82,9 @@ pub(crate) fn zero_copy_read(
             naclac_lang::prelude::String::from_utf8(__bytes.to_vec()).map_err(|_| #invalid)?
         }},
         DynamicKind::HeapVec => match inner {
-            None => quote! {{
-                compile_error!("Naclac Error: `Vec` needs an element type, e.g. `Vec<u8>`.");
-                unreachable!()
-            }},
+            None => quote! {
+                compile_error!("Naclac Error: `Vec` needs an element type, e.g. `Vec<u8>`.")
+            },
             Some(inner)
                 if type_classify::is_exactly(inner, "Vec")
                     || type_classify::is_exactly(inner, "String") =>

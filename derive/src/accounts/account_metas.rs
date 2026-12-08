@@ -19,11 +19,7 @@ pub(super) fn account_helper_impls(shared: &Shared) -> TokenStream {
     let (impl_generics, ty_generics, where_clause) = shared.generics.split_for_impl();
     let struct_name = shared.struct_name;
     let n_fields = shared.fields.len();
-    let is_signers: Vec<_> = shared
-        .fields
-        .iter()
-        .map(signer_flag)
-        .collect();
+    let is_signers: Vec<_> = shared.fields.iter().map(signer_flag).collect();
     let is_writables: Vec<_> = shared.fields.iter().map(|f| f.is_mut).collect();
 
     let account_meta_address_exprs: Vec<_> = shared

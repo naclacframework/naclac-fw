@@ -129,7 +129,9 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     for field in cleaned_ast.fields.iter_mut() {
         field.attrs.retain(|attr| !attr.path().is_ident("max_len"));
     }
-    cleaned_ast.attrs.retain(|attr| !attr.path().is_ident("seeds"));
+    cleaned_ast
+        .attrs
+        .retain(|attr| !attr.path().is_ident("seeds"));
     let cleaned_fields = &cleaned_ast.fields;
     let struct_attrs = &cleaned_ast.attrs;
     let has_clone = derive_attr_listing(struct_attrs, "Clone").is_some();

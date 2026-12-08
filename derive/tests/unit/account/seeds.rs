@@ -14,9 +14,7 @@ fn generated(source: &str) -> String {
 
 fn error(source: &str) -> String {
     let item = item(source);
-    match parse(&item)
-        .and_then(|spec| generate(&item, &spec.expect("#[seeds]"), Origin::Account))
-    {
+    match parse(&item).and_then(|spec| generate(&item, &spec.expect("#[seeds]"), Origin::Account)) {
         Ok(_) => panic!("the seeds must be rejected"),
         Err(error) => error.to_string(),
     }

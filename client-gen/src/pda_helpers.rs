@@ -62,7 +62,10 @@ pub fn pda_helpers(idl: &Idl) -> Vec<PdaHelper<'_>> {
             let Some(pda) = &account.pda else {
                 continue;
             };
-            let index = match by_account.iter().position(|(name, _)| *name == account.name) {
+            let index = match by_account
+                .iter()
+                .position(|(name, _)| *name == account.name)
+            {
                 Some(index) => index,
                 None => {
                     by_account.push((account.name.as_str(), Vec::new()));
@@ -123,12 +126,18 @@ mod tests {
     }
 
     fn names(idl: &Idl) -> Vec<String> {
-        pda_helpers(idl).iter().map(|helper| helper.base_name()).collect()
+        pda_helpers(idl)
+            .iter()
+            .map(|helper| helper.base_name())
+            .collect()
     }
 
     #[test]
     fn the_same_seeds_in_every_instruction_make_one_helper_named_after_the_account() {
-        let idl = idl(json!([vault_ix("deposit", "user"), vault_ix("withdraw", "user")]));
+        let idl = idl(json!([
+            vault_ix("deposit", "user"),
+            vault_ix("withdraw", "user")
+        ]));
         assert_eq!(names(&idl), ["vault"]);
     }
 

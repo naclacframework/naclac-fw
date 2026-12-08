@@ -32,6 +32,7 @@ pub struct Initialize {
     #[account(
         init,
         payer = payer,
+        address = naclac_lang::prelude::TOKEN_2022_PROGRAM_ID,
         seeds = PoolState::seeds(token_a_mint.address(), token_b_mint.address(), id),
         bump
     )]

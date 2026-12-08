@@ -105,8 +105,7 @@ pub fn generate_legacy_client(
                  // account, read the field, and call\n\
                  // naclac.PublicKey.findProgramAddress yourself with the correct\n\
                  // byte encoding for that field's type.\n\n",
-                type_name_pda,
-                path
+                type_name_pda, path
             ));
             continue;
         }

@@ -306,9 +306,8 @@ fn seed_lists_past_the_pda_limits_are_rejected() {
         "#[account(seeds = [{seeds}], bump)] a: Account<A>"
     ));
     assert!(fields[0].parse_error.is_none());
-    let fields = parse(
-        "#[account(seeds = [b\"01234567890123456789012345678901\"], bump)] a: Account<A>",
-    );
+    let fields =
+        parse("#[account(seeds = [b\"01234567890123456789012345678901\"], bump)] a: Account<A>");
     assert!(fields[0].parse_error.is_none());
 }
 

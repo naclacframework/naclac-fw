@@ -214,8 +214,7 @@ pub fn generate_lib(
                  // reliable way to generate correct code. Derive it manually — fetch the\n\
                  // account, read the field, and call Address::find_program_address\n\
                  // yourself with the correct byte conversion for that field's type.\n\n",
-                helper_name,
-                field_path
+                helper_name, field_path
             ));
             continue;
         }
@@ -228,8 +227,7 @@ pub fn generate_lib(
         lib_content.push_str(&format!(
             "#[cfg(feature = \"offchain\")]\n\
              pub fn get_{}_pda({}) -> (naclac_client::Address, u8) {{\n",
-            helper_name,
-            params_str
+            helper_name, params_str
         ));
         for def in &local_defs {
             lib_content.push_str(&format!("{}\n", def));

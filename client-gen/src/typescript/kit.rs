@@ -108,8 +108,7 @@ pub fn generate_kit_client(
                  // account's struct definition. Derive it manually — fetch the\n\
                  // account, read the field, and call naclac.getProgramDerivedAddress\n\
                  // yourself with the correct encoding for that field's type.\n\n",
-                type_name_pda,
-                path
+                type_name_pda, path
             ));
             continue;
         }
