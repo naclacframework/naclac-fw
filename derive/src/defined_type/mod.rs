@@ -44,6 +44,14 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     if let Some(error) = validation::field_error(&original_data) {
         return error.to_compile_error().into();
     }
+    if let syn::Data::Enum(data_enum) = &original_data {
+        if let Some(error) = naclac_syn::discriminator::unreadable_discriminant_error(
+            &data_enum.variants,
+            "`#[defined_type]` enum",
+        ) {
+            return error.to_compile_error().into();
+        }
+    }
 
     let zero_copy_cfg = cfg_gates::zero_copy();
     let borsh_cfg = cfg_gates::borsh();

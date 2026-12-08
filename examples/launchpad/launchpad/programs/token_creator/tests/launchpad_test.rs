@@ -313,9 +313,6 @@ fn full_launch(quote_program: Address, quote_below_mint: bool) {
     let derived = &scenario.derived;
     let meta = scenario.launch_default();
     println!("   📊 Compute Units (CUs) consumed: {}", meta.compute_units_consumed);
-    for log in &meta.logs {
-        println!("      {log}");
-    }
 
     let record: LaunchRecord = fetch_launch_record(&scenario.provider, &derived.launch_record)
         .expect("Failed to fetch the launch record");

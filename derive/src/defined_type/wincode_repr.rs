@@ -1,9 +1,7 @@
 //! The Wincode representation of a `#[defined_type]`: the item unchanged apart
 //! from `Clone`, the Wincode derives and an explicit tag on every enum variant.
 
-use proc_macro2::TokenStream;
-
-use crate::common::derive_attrs::derive_attr_listing;
+use {crate::common::derive_attrs::derive_attr_listing, proc_macro2::TokenStream};
 
 /// `input` with `Clone` (unless already derived), the Wincode derives and, for
 /// an enum, `#[wincode(tag = N)]` on each variant, gated by `cfg`.

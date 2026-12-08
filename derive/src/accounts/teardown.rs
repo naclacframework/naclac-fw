@@ -114,11 +114,8 @@ pub(super) fn teardown_fn(
         ..
     } = &variants.wincode;
     quote! {
-        /// Persists mutations and handles cleanup.
-        ///
-        /// For zero-copy accounts this is a no-op (`Ok(())`). Marked `#[inline(always)]`
-        /// so the compiler eliminates the call and the conditional branch in the dispatcher
-        /// when the body is empty.
+        /// Runs after the handler succeeds: `realloc`, the PDA bump write-back,
+        /// saving mutated heap-layout accounts, and `close`.
         #[inline(always)]
         pub fn teardown(&mut self, program_id: &naclac_lang::prelude::Address, bumps: &#bumps_struct_name) -> naclac_lang::prelude::Result {
             #(#realloc_logic)*

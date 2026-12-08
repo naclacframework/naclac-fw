@@ -177,7 +177,10 @@ pub(super) fn tokens(ctx: &InitCtx) -> TokenStream {
                     #owner_check
                 }
 
-                // SAFETY: We are initializing the account discriminator.
+                if info.view.data_len() < __disc_len {
+                    return Err(naclac_lang::prelude::NaclacError::AccountDataTooSmall.err(#idx));
+                }
+                // SAFETY: the account's data is at least `__disc_len` bytes long.
                 unsafe {
                     let ptr = info.view.data_ptr() as *mut u8;
                     let slice = core::slice::from_raw_parts_mut(ptr, __disc_len);

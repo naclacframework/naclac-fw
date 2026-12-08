@@ -61,3 +61,7 @@ pub fn expand_emit_cpi(input: TokenStream) -> TokenStream {
     }}
     .into()
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/emit.rs"]
+mod tests;

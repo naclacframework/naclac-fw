@@ -81,7 +81,7 @@ fn field_loader(
         quote! {{
             const _: () = assert!(
                 <#ty as naclac_lang::prelude::NaclacAccount>::IS_SIGNER,
-                "a signer slot built without a signer check must be a type with IS_SIGNER"
+                "Naclac Error: a signer slot built without a signer check must be a type with IS_SIGNER."
             );
             #[cfg(not(feature = "solana"))]
             // SAFETY: the declared-account walk rejected this slot

@@ -123,7 +123,7 @@ struct Env {
 
 fn provider() -> NaclacProvider {
     let payer = load_node_wallet().expect("Failed to load local Solana keypair");
-    NaclacProvider::new("devnet", payer).expect("Failed to construct NaclacProvider")
+    NaclacProvider::new("litesvm", payer).expect("Failed to construct NaclacProvider")
 }
 
 fn sorted_signers() -> (Keypair, Keypair) {
@@ -336,9 +336,6 @@ fn assert_custom_code(result: Result<NaclacTransactionMetadata, NaclacClientErro
 fn print_meta(label: &str, meta: &NaclacTransactionMetadata) {
     println!("   ✅ {label}");
     println!("   📊 Compute Units (CUs) consumed: {}", meta.compute_units_consumed);
-    for log in &meta.logs {
-        println!("      {log}");
-    }
 }
 
 fn lifecycle(env: Env) {

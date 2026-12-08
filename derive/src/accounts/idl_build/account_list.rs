@@ -35,8 +35,7 @@ pub(crate) fn idl_build_accounts_impl(
         let name = naclac_syn::parser::idl_name(&field.ident.to_string());
         let docs = naclac_syn::parser::extract_docs(&syn_field.attrs);
         let is_writable = field.is_mut;
-        let is_signer =
-            crate::accounts::signer::signer_flag(field, &syn::Generics::default(), false);
+        let is_signer = crate::accounts::signer::signer_flag(field);
         let is_optional = field.is_optional;
 
         let pda_tokens = if let Some(pda_seeds) = &field.pda_seed {

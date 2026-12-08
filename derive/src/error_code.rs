@@ -5,6 +5,7 @@
 //! `#[error_code(offset = N)]`) plus the variant's discriminant.
 
 use {
+    naclac_syn::discriminator::unreadable_discriminant_error,
     proc_macro::TokenStream,
     quote::quote,
     syn::{parse_macro_input, ItemEnum},
@@ -116,6 +117,28 @@ fn user_code_range_asserts(
     }
 }
 
+/// An error spanned at every `#[msg(..)]` attribute on a variant, or `None`
+/// when there is none. A variant's message is its doc comment only.
+fn msg_attribute_error(
+    variants: &syn::punctuated::Punctuated<syn::Variant, syn::Token![,]>,
+) -> Option<syn::Error> {
+    variants
+        .iter()
+        .flat_map(|variant| &variant.attrs)
+        .filter(|attr| attr.path().is_ident("msg"))
+        .map(|attr| {
+            syn::Error::new_spanned(
+                attr,
+                "Naclac Error: `#[error_code]` does not support `#[msg(..)]`; write the \
+                 message as a `///` doc comment on the variant.",
+            )
+        })
+        .reduce(|mut combined, next| {
+            combined.combine(next);
+            combined
+        })
+}
+
 /// Expands the `#[error_code]` / `#[error_code(offset = N)]` macro.
 ///
 /// Implements `From<YourError> for ProgramError` (code `offset + discriminant`)
@@ -126,6 +149,12 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         Err(err) => return err.to_compile_error().into(),
     };
     let input = parse_macro_input!(item as ItemEnum);
+    if let Some(error) = msg_attribute_error(&input.variants) {
+        return error.to_compile_error().into();
+    }
+    if let Some(error) = unreadable_discriminant_error(&input.variants, "`#[error_code]`") {
+        return error.to_compile_error().into();
+    }
     let name = &input.ident;
     let idl_build_impl = idl_build_errors_impl(name, &input.variants, offset);
     let range_asserts = user_code_range_asserts(name, &input.variants, offset);

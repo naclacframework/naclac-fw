@@ -109,8 +109,8 @@ impl InstructionArgs {
 
     /// The statement reading one argument in the zero-copy layout. Arguments
     /// are read in declaration order and must stay in step with the argument
-    /// parser in `program.rs`: both read the same instruction data, and the
-    /// same source type must mean the same thing in both.
+    /// parser in `program/handler/args.rs`: both read the same instruction
+    /// data, and the same source type must mean the same thing in both.
     fn zero_copy_read(&self, name: &syn::Ident, ty: &syn::Type) -> TokenStream {
         if type_classify::is_byte_slice_ref(ty) {
             return quote! { let #name = &instruction_data[__ix_offset..]; };

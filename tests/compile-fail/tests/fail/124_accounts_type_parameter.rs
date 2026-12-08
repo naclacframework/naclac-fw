@@ -1,5 +1,5 @@
 #![allow(unexpected_cfgs)]
-// An Accounts struct takes lifetime parameters only.
+// An Accounts struct takes no generic parameters.
 use naclac_lang::prelude::*;
 
 #[derive(Accounts)]

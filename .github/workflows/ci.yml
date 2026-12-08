@@ -60,6 +60,8 @@ jobs:
         run: >
           cargo clippy --workspace --exclude naclac-core --exclude naclac-lang
           --exclude naclac-token --exclude naclac-metadata --all-targets -- -D warnings
+      - name: naclac-derive with idl-build
+        run: cargo clippy -p naclac-derive --features idl-build --all-targets -- -D warnings
 
   test:
     name: test
@@ -79,3 +81,5 @@ jobs:
           set -e
           cargo build --workspace --exclude naclac-core --exclude naclac-lang --exclude naclac-token --exclude naclac-metadata
           cargo test --workspace --exclude naclac-core --exclude naclac-lang --exclude naclac-token --exclude naclac-metadata
+      - name: naclac-derive with idl-build
+        run: cargo test -p naclac-derive --features idl-build

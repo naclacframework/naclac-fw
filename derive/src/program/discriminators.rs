@@ -113,3 +113,7 @@ pub(super) fn resolve(
         len: ix_disc_len,
     })
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/program/discriminators.rs"]
+mod tests;

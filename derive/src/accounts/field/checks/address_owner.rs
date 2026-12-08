@@ -51,7 +51,7 @@ pub(super) fn address_checks(field: &ParsedField, all_fields: &[ParsedField]) ->
         checks.push(quote! {
             const _: () = assert!(
                 <#ty as naclac_lang::prelude::NaclacAccount>::CHECKS_PROGRAM_ID,
-                "no address check is emitted for this field, so its type must check the program id"
+                "Naclac Error: no address check is emitted for this field, so its type must check the program id."
             );
         });
     }
@@ -125,3 +125,7 @@ pub(super) fn owner_checks(field: &ParsedField, all_fields: &[ParsedField]) -> V
     }
     checks
 }
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/accounts/field/checks/address_owner.rs"]
+mod tests;

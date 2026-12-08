@@ -1,0 +1,5 @@
+error: Naclac Error: an Accounts struct takes no generic or lifetime parameters; its account types need none. Remove them.
+ --> tests/fail/207_accounts_lifetime_parameter.rs:5:16
+  |
+5 | pub struct Foo<'info> {
+  |                ^^^^^

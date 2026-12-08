@@ -2,9 +2,10 @@
 //! `#[repr(C, packed)]` `Pod` struct, or an enum stored as its tag followed by
 //! the active variant's fields through a generated `ZcCodec`.
 
-use proc_macro2::TokenStream;
-
-use crate::{common::derive_attrs::derive_attr_listing, pod_struct_checks, zc_enum};
+use {
+    crate::{common::derive_attrs::derive_attr_listing, pod_struct_checks, zc_enum},
+    proc_macro2::TokenStream,
+};
 
 /// The compile error for a user-written `#[derive(Default)]` on a struct that
 /// gets a generated `Default` in the zero-copy representation, or an empty
@@ -210,23 +211,5 @@ pub(super) fn variant(input: &mut syn::DeriveInput, cfg: &TokenStream) -> TokenS
 }
 
 #[cfg(test)]
-mod tests {
-    use super::variant;
-
-    fn expansion(source: &str) -> String {
-        let mut input: syn::DeriveInput = syn::parse_str(source).unwrap();
-        variant(&mut input, &proc_macro2::TokenStream::new()).to_string()
-    }
-
-    #[test]
-    fn an_enum_without_an_integer_repr_is_rejected() {
-        let output = expansion("enum Mode { Off, On }");
-        assert!(output.contains("needs an explicit"), "{output}");
-    }
-
-    #[test]
-    fn an_enum_with_an_integer_repr_is_accepted() {
-        let output = expansion("#[repr(u16)] enum Mode { Off, On }");
-        assert!(!output.contains("needs an explicit"), "{output}");
-    }
-}
+#[path = "../../tests/unit/defined_type/zero_copy.rs"]
+mod tests;

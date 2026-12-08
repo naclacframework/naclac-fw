@@ -27,7 +27,7 @@ pub fn generate_realloc_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
             // The space expression may reference an `#[instruction(...)]` argument,
             // which only exists as a local inside `load_and_validate` — not here in
             // `teardown`. It's pre-evaluated there and threaded through via a
-            // dedicated field on the `Bumps` companion struct (see accounts.rs),
+            // dedicated field on the `Bumps` companion struct (accounts/bumps.rs),
             // the same channel bump seeds already use to cross that boundary.
             let space_var = format_ident!("__realloc_space_{}", target_ident);
 
@@ -85,8 +85,8 @@ pub fn generate_realloc_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
 /// type's current compiled size, rejecting any discriminator not in the
 /// list. `field_name` must already be bound in scope as the field's raw
 /// `UncheckedAccount` local (true for every field inside `load_and_validate`,
-/// where this is spliced — see `accounts.rs`'s per-field `let #field_name
-/// = ...` binding).
+/// where this is spliced — see `accounts/field_loaders.rs`'s per-field
+/// `let #field_name = ...` binding).
 ///
 /// `grow_only` (`realloc::grow_only`): clamps the result to never go
 /// below the account's current length, even if the matched type's compiled

@@ -5,8 +5,7 @@ package_manager = "pnpm"
 resolution = true
 skip-lint = false
 
-[programs.devnet]
-git = "Gr793zMbshUFpiC3GwbMGZk2rJnTDeUZz1C878kBVCWx"
+[programs.localnet]
 counter_borsh = "BKPVSL9FUrPfdEzdiXQxyzgS46ktA1YYGVo52o3g2k1"
 counter_wincode = "DDmzYuMpywidtCzyfR8PVjEvR4jeNKGpBjGHE419kKPZ"
 counter_wincode_pinocchio = "2RwdRpkAspLvMXSs2me1BnbHWLerUuvR9i11TuUfT8XF"
@@ -17,7 +16,7 @@ counter = "3ssHbWJWpTnjkVjycjTecdnfSN4STz3iENDdLw8o6gdM"
 path = "../.."
 
 [provider]
-cluster = "devnet"
+cluster = "localnet"
 wallet = "~/.config/solana/id.json"
 
 [scripts]

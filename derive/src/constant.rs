@@ -2,9 +2,7 @@
 //! is returned untouched; with it, the constant is also registered as an
 //! `IdlFragment::Constant`.
 
-use proc_macro::TokenStream;
-
-use crate::common::diagnostics::reject_nonempty_attr;
+use {crate::common::diagnostics::reject_nonempty_attr, proc_macro::TokenStream};
 
 /// Registers one `#[constant]` const as an `IdlFragment::Constant`, which the
 /// `idl-build` binary collects through `naclac_idl::registry::collect`.

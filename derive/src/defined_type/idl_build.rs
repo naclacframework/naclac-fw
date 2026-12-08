@@ -5,9 +5,8 @@ use proc_macro2::TokenStream;
 
 /// The `NaclacIdlBuild` impl for the type, per its original data.
 ///
-/// `attrs` must be the item's final attribute list, after the zero-copy
-/// representation added any default `#[repr(u8)]`, since the IDL's recorded
-/// enum repr must match the compiled discriminant width.
+/// An enum's recorded repr is read from `attrs`, so it must hold the
+/// `#[repr]` the enum compiles with.
 pub(super) fn variant(
     ident: &syn::Ident,
     original_data: &syn::Data,

@@ -76,12 +76,13 @@ fn classify_named_seed(
     if instr_names.iter().any(|n| n == root) {
         return quote! { naclac_lang::naclac_idl::idl_build_accounts::IdlSeedBuild::Arg { path: #path.into() } };
     }
-    if account_names.iter().any(|n| n == root) || root.ends_with("_account") {
+    if account_names.iter().any(|n| n == root) {
         let account_type_tokens = if path.contains('.') {
             let ty_name = parsed_fields
                 .iter()
                 .find(|f| f.ident == root)
-                .and_then(|f| crate::type_classify::first_generic_type(&f.ty))
+                .map(|f| crate::type_classify::unboxed(&f.ty))
+                .and_then(crate::type_classify::first_generic_type)
                 .and_then(crate::type_classify::base_ident)
                 .map(|id| id.to_string());
             match ty_name {
@@ -215,3 +216,7 @@ pub(super) fn build_idl_seed_expr(
         _ => splice_const_fallback(expr),
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/accounts/idl_build/seeds.rs"]
+mod tests;

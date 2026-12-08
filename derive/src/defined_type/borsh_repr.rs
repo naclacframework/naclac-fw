@@ -1,9 +1,7 @@
 //! The Borsh representation of a `#[defined_type]`: the item unchanged apart
 //! from `Clone` and the Borsh derives.
 
-use proc_macro2::TokenStream;
-
-use crate::common::derive_attrs::derive_attr_listing;
+use {crate::common::derive_attrs::derive_attr_listing, proc_macro2::TokenStream};
 
 /// `input` with `Clone` (unless already derived), the Borsh derives and, for
 /// an enum, `use_discriminant = true`, gated by `cfg`.

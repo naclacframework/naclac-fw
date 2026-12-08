@@ -100,10 +100,28 @@ impl RawAttrs {
         let mut address = None;
         let mut extra_accounts: Option<syn::ExprArray> = None;
         let mut plugin_constraints: Vec<PluginConstraint> = Vec::new();
+        let mut written_keys: Vec<String> = Vec::new();
 
         for attr in field_attrs {
             if attr.path().is_ident("account") {
                 attr.parse_nested_meta(|meta| {
+                        let written = meta
+                            .path
+                            .segments
+                            .iter()
+                            .map(|segment| segment.ident.to_string())
+                            .collect::<Vec<_>>()
+                            .join("::");
+                        if written_keys.contains(&written) {
+                            return Err(syn::Error::new_spanned(
+                                &meta.path,
+                                format!(
+                                    "Naclac Error: `{written}` is written more than once on \
+                                     this field; keep one."
+                                ),
+                            ));
+                        }
+                        written_keys.push(written);
                         if meta.path.is_ident("signer") {
                             is_signer = true;
                             return Ok(());
@@ -128,9 +146,14 @@ impl RawAttrs {
                             let content;
                             syn::parenthesized!(content in meta.input);
                             let inner: syn::Ident = content.parse()?;
-                            if inner == "alias" {
-                                is_alias = true;
+                            if inner != "alias" || !content.is_empty() {
+                                return Err(syn::Error::new_spanned(
+                                    &meta.path,
+                                    "Naclac Error: `unsafe(..)` takes only `alias`; write \
+                                     `unsafe(alias)`.",
+                                ));
                             }
+                            is_alias = true;
                             return Ok(());
                         }
                         if meta.path.is_ident("alias") {

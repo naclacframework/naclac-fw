@@ -81,6 +81,19 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     });
     let zero_copy_cfg = cfg_gates::zero_copy();
     let not_zero_copy_cfg = quote::quote! { #[cfg(not(feature = "bytemuck"))] };
+    let has_clone = derive_attr_listing(&input.attrs, "Clone").is_some();
+    let has_copy = derive_attr_listing(&input.attrs, "Copy").is_some();
+    let clone_derive = if has_clone {
+        quote::quote! {}
+    } else {
+        quote::quote! { #[derive(Clone)] }
+    };
+    let clone_copy_derive = match (has_clone, has_copy) {
+        (true, true) => quote::quote! {},
+        (true, false) => quote::quote! { #[derive(Copy)] },
+        (false, true) => quote::quote! { #[derive(Clone)] },
+        (false, false) => quote::quote! { #[derive(Clone, Copy)] },
+    };
 
     // The zero-copy representation generates `Default` for a fixed-field
     // struct, so a user-written derive would conflict. Borsh and Wincode
@@ -175,7 +188,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
             #zero_copy_cfg
             #[repr(C, packed)]
-            #[derive(Clone, Copy)]
+            #clone_copy_derive
             #input
 
             #pod_checks
@@ -212,7 +225,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             }
 
             #not_zero_copy_cfg
-            #[derive(Clone)]
+            #clone_derive
             #borsh_derive_attr
             #wincode_derive_attr
             #input
@@ -222,8 +235,8 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         return expanded.into();
     }
 
-    // Zero-copy only: Borsh dispatch in `program.rs` reads this argument with
-    // `BorshDeserialize::deserialize`, never `NaclacArgs`.
+    // Zero-copy only: Borsh dispatch in `program/handler/args.rs` reads this
+    // argument with `BorshDeserialize::deserialize`, never `NaclacArgs`.
     let naclac_args_impl = {
         let field_names: Vec<&syn::Ident> = named_fields.iter().map(|(name, _)| *name).collect();
         // A heap `Vec<T>`/`String` field is valid but allocates and copies on
@@ -278,7 +291,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         #borsh_error
         #wincode_error
 
-        #[derive(Clone)]
+        #clone_derive
         #borsh_derive_attr
         #wincode_derive_attr
         #input

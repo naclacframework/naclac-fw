@@ -1,5 +1,5 @@
-//! Helpers shared by several macros:
-//! attribute/warning diagnostics (`diagnostics`) and
+//! Helpers shared by several macros: the per-layout `#[cfg(feature = ..)]`
+//! gates (`cfg_gates`), attribute/warning diagnostics (`diagnostics`) and
 //! `#[derive(...)]` lookup (`derive_attrs`).
 
 pub(crate) mod cfg_gates;

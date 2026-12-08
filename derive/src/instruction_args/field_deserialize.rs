@@ -6,7 +6,7 @@ use crate::type_classify;
 /// Generates a statement binding `field_name` by reading it off `data`
 /// starting at `*offset`, advancing `*offset` past the consumed bytes.
 ///
-/// The wire format matches `program.rs`'s per-argument dispatch: a fixed field
+/// The wire format matches `program/handler/args.rs`'s per-argument reads: a fixed field
 /// is read via `NaclacPod` at its known size; a dynamic field
 /// (`ZcString`/`ZcVec<T>`/`Vec<T>`/`String`) is prefixed with a little-endian
 /// `u32` *byte* length, matching `naclac-client-gen`'s

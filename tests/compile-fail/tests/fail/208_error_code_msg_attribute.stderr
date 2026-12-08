@@ -1,0 +1,5 @@
+error: Naclac Error: `#[error_code]` does not support `#[msg(..)]`; write the message as a `///` doc comment on the variant.
+ --> tests/fail/208_error_code_msg_attribute.rs:7:5
+  |
+7 |     #[msg("Not allowed.")]
+  |     ^^^^^^^^^^^^^^^^^^^^^^

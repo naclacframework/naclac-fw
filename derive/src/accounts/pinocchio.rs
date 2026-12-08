@@ -20,7 +20,7 @@ fn account_walk(shared: &Shared) -> TokenStream {
         .fields
         .iter()
         .map(|f| {
-            let signer = signer_flag(f, shared.generics, true);
+            let signer = signer_flag(f);
             let writable = f.is_mut;
             let executable = f.is_executable;
             let optional = f.is_optional;
@@ -104,14 +104,11 @@ fn account_count_check(n_declared_accounts: usize) -> TokenStream {
             }
         }
     } else {
-        quote! {
-            if __num_accounts > 64 {
-                return Err(naclac_lang::prelude::NaclacError::TooManyAccountEntries.err(0));
-            }
-            if __num_accounts < #n_declared_accounts {
-                return Err(naclac_lang::prelude::NaclacError::NotEnoughAccountKeys.err(0));
-            }
-        }
+        let message = format!(
+            "Naclac Error: this Accounts struct declares {n_declared_accounts} accounts, but the \
+             pinocchio runtime reads at most 64. Split it, or use the solana runtime."
+        );
+        quote! { compile_error!(#message); }
     }
 }
 
@@ -199,3 +196,7 @@ pub(super) fn load_and_validate_fns(shared: &Shared, variants: &Variants) -> Tok
         #wincode
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/accounts/pinocchio.rs"]
+mod tests;

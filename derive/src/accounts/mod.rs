@@ -94,15 +94,14 @@ pub fn expand_derive_accounts(item: TokenStream) -> TokenStream {
         }
     };
 
-    for param in &ast.generics.params {
-        if !matches!(param, syn::GenericParam::Lifetime(_)) {
-            return syn::Error::new_spanned(
-                param,
-                "Naclac Error: an Accounts struct can only have lifetime parameters, not type or const ones.",
-            )
-            .to_compile_error()
-            .into();
-        }
+    if let Some(param) = ast.generics.params.first() {
+        return syn::Error::new_spanned(
+            param,
+            "Naclac Error: an Accounts struct takes no generic or lifetime parameters; its \
+             account types need none. Remove them.",
+        )
+        .to_compile_error()
+        .into();
     }
 
     for field in &fields_named.named {

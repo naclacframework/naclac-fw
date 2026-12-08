@@ -329,21 +329,58 @@ pub fn detect_enum_repr(attrs: &[syn::Attribute]) -> Option<String> {
     })
 }
 
-fn parse_discriminant_expr(expr: &syn::Expr) -> i128 {
+/// An error spanned at every explicit discriminant `variant_discriminants`
+/// cannot read (anything but an integer literal, optionally negated), or
+/// `None` when every one is readable. `owner` names the macro in the message.
+/// A macro that calls `variant_discriminants` must reject these first.
+pub fn unreadable_discriminant_error<'a>(
+    variants: impl IntoIterator<Item = &'a syn::Variant>,
+    owner: &str,
+) -> Option<syn::Error> {
+    variants
+        .into_iter()
+        .filter_map(|variant| {
+            let (_, expr) = variant.discriminant.as_ref()?;
+            if literal_discriminant(expr).is_some() {
+                return None;
+            }
+            Some(syn::Error::new_spanned(
+                expr,
+                format!(
+                    "Naclac Error: {owner} variant `{}` needs a plain integer discriminant like \
+                     `= 3`; constants and expressions are not supported.",
+                    variant.ident
+                ),
+            ))
+        })
+        .reduce(|mut combined, next| {
+            combined.combine(next);
+            combined
+        })
+}
+
+fn literal_discriminant(expr: &syn::Expr) -> Option<i128> {
     match expr {
         syn::Expr::Unary(syn::ExprUnary {
             op: syn::UnOp::Neg(_),
             expr,
             ..
-        }) => -parse_discriminant_expr(expr),
+        }) => literal_discriminant(expr)?.checked_neg(),
         syn::Expr::Lit(syn::ExprLit {
             lit: syn::Lit::Int(int),
             ..
-        }) => int
-            .base10_parse()
-            .expect("naclac-syn: enum discriminant literal must fit in i128"),
-        _ => panic!("naclac-syn: enum discriminant must be a literal integer expression"),
+        }) => int.base10_parse().ok(),
+        _ => None,
     }
+}
+
+fn parse_discriminant_expr(expr: &syn::Expr) -> i128 {
+    literal_discriminant(expr).unwrap_or_else(|| {
+        panic!(
+            "naclac-syn: enum discriminant must be an integer literal that fits in i128; \
+             `unreadable_discriminant_error` rejects any other"
+        )
+    })
 }
 
 #[cfg(test)]
@@ -394,6 +431,32 @@ mod tests {
                 parse_override_expr(&expr(bad)).is_err(),
                 "`{bad}` must be rejected"
             );
+        }
+    }
+
+    #[test]
+    fn only_literal_discriminants_are_readable() {
+        let readable: syn::ItemEnum = syn::parse_quote! {
+            enum E { A = 1, B, C = -4, D = 0x10, E = 7u8 }
+        };
+        assert!(unreadable_discriminant_error(&readable.variants, "`#[error_code]`").is_none());
+        assert!(
+            variant_discriminants(&readable.variants) == vec![1, 2, -4, 16, 7],
+            "readable discriminants must resolve to their values"
+        );
+
+        let unreadable: syn::ItemEnum = syn::parse_quote! {
+            enum E { A = 1, B = E::A as isize + 1, C = SOME_CONST, D = (3), E = 1 + 1 }
+        };
+        let error = unreadable_discriminant_error(&unreadable.variants, "`#[error_code]`")
+            .expect("non-literal discriminants must be rejected");
+        let messages: Vec<String> = error.into_iter().map(|e| e.to_string()).collect();
+        assert_eq!(messages.len(), 4);
+        for (message, variant) in messages.iter().zip(["B", "C", "D", "E"]) {
+            let expected = format!(
+                "Naclac Error: `#[error_code]` variant `{variant}` needs a plain integer"
+            );
+            assert!(message.starts_with(&expected), "unexpected message: {message}");
         }
     }
 

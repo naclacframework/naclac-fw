@@ -22,7 +22,7 @@ pub(super) fn account_helper_impls(shared: &Shared) -> TokenStream {
     let is_signers: Vec<_> = shared
         .fields
         .iter()
-        .map(|f| signer_flag(f, shared.generics, false))
+        .map(signer_flag)
         .collect();
     let is_writables: Vec<_> = shared.fields.iter().map(|f| f.is_mut).collect();
 

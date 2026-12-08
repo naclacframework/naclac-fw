@@ -1,0 +1,5 @@
+error: Naclac Error: `#[defined_type]` enum variant `B` needs a plain integer discriminant like `= 3`; constants and expressions are not supported.
+  --> tests/fail/210_defined_type_non_literal_discriminant.rs:11:9
+   |
+11 |     B = SECOND,
+   |         ^^^^^^

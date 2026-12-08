@@ -1,0 +1,5 @@
+error: Naclac Error: `#[error_code]` variant `B` needs a plain integer discriminant like `= 3`; constants and expressions are not supported.
+  --> tests/fail/209_error_code_non_literal_discriminant.rs:10:9
+   |
+10 |     B = SECOND,
+   |         ^^^^^^
