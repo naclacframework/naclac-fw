@@ -1,6 +1,6 @@
 use {
     super::shared::map_type_to_ts,
-    crate::{Idl, IdlInstruction, IdlPda, IdlSeed},
+    crate::{Idl, IdlSeed},
     heck::{ToLowerCamelCase, ToUpperCamelCase},
     std::fs,
 };
@@ -83,62 +83,10 @@ pub fn generate_kit_client(
     // ── PDA helpers ───────────────────────────────────────────────────────────
     // All PDA helpers use naclac.getProgramDerivedAddress and naclac.getAddressEncoder
     // — no direct @solana/kit imports needed.
-    let mut account_pdas: std::collections::HashMap<String, Vec<(&IdlInstruction, &IdlPda)>> =
-        std::collections::HashMap::new();
-    for ix in &idl.instructions {
-        for acc in &ix.accounts {
-            if let Some(pda) = &acc.pda {
-                account_pdas
-                    .entry(acc.name.clone())
-                    .or_default()
-                    .push((ix, pda));
-            }
-        }
-    }
-
-    let mut sorted_acc_names: Vec<String> = account_pdas.keys().cloned().collect();
-    sorted_acc_names.sort();
-
-    for acc_name in sorted_acc_names {
-        let pdas = &account_pdas[&acc_name];
-
-        let (ix, pda) = pdas
-            .iter()
-            .max_by_key(|(ix, pda)| {
-                let mut score: i64 = 0;
-                if ix.name.starts_with("create") || ix.name.starts_with("init") {
-                    score += 50;
-                }
-                let pda_count = ix.accounts.iter().filter(|a| a.pda.is_some()).count() as i64;
-                score -= pda_count * 10;
-                for seed in &pda.seeds {
-                    match seed {
-                        IdlSeed::Arg { path } => {
-                            if ix.args.iter().any(|a| a.name == *path) {
-                                score += 10;
-                            } else {
-                                score -= 5;
-                            }
-                        }
-                        IdlSeed::Account { path, .. } => {
-                            if *path == acc_name {
-                                score -= 30;
-                            } else if ix
-                                .accounts
-                                .iter()
-                                .any(|a| a.name == *path && a.pda.is_none())
-                            {
-                                score += 5;
-                            } else if ix.accounts.iter().any(|a| a.name == *path) {
-                                score += 2;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                score
-            })
-            .unwrap();
+    for helper in crate::pda_helpers::pda_helpers(idl) {
+        let acc_name = helper.account;
+        let type_name_pda = helper.base_name().to_upper_camel_case();
+        let (ix, pda) = (helper.ix, helper.pda);
 
         // A dotted seed path like `registry.bump` is a field read from
         // another account, not that account's own address. If naclac-syn
@@ -160,13 +108,12 @@ pub fn generate_kit_client(
                  // account's struct definition. Derive it manually — fetch the\n\
                  // account, read the field, and call naclac.getProgramDerivedAddress\n\
                  // yourself with the correct encoding for that field's type.\n\n",
-                acc_name.to_upper_camel_case(),
+                type_name_pda,
                 path
             ));
             continue;
         }
 
-        let type_name_pda = acc_name.to_upper_camel_case();
         client_content.push_str(&format!("  /** Derives the PDA for a `{acc_name}` account. */\n  public async get{type_name_pda}Pda(seeds: {{\n"));
 
         let mut seen_seeds = std::collections::HashSet::new();

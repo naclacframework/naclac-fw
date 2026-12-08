@@ -4,14 +4,11 @@
 //! through `NaclacArgs`. Borsh and Wincode derive their own encodings behind
 //! `cfg_attr`s the calling crate's compiler resolves.
 
-mod field_deserialize;
-
 use {
     crate::{
         common::{
-            cfg_gates,
-            derive_attrs::derive_attr_listing,
-            diagnostics::{heap_collection_warning, reject_nonempty_attr},
+            arg_read::zero_copy_read, cfg_gates, derive_attrs::derive_attr_listing,
+            diagnostics::reject_nonempty_attr,
         },
         pod_struct_checks, type_classify,
     },
@@ -239,25 +236,16 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     // argument with `BorshDeserialize::deserialize`, never `NaclacArgs`.
     let naclac_args_impl = {
         let field_names: Vec<&syn::Ident> = named_fields.iter().map(|(name, _)| *name).collect();
-        // A heap `Vec<T>`/`String` field is valid but allocates and copies on
-        // every deserialize, so it gets the same silenceable warning a plain
-        // `Vec<T>`/`String` instruction argument gets.
         let field_reads: Vec<proc_macro2::TokenStream> = named_fields
             .iter()
             .map(|(name, ty)| {
-                let read = field_deserialize::field_deserialize_stmt(name, ty);
-                let heap_shape = match type_classify::classify_dynamic(ty) {
-                    type_classify::DynamicKind::HeapVec => Some(("Vec<T>", "ZcVec<T>")),
-                    type_classify::DynamicKind::HeapString => Some(("String", "ZcString")),
-                    _ => None,
-                };
-                match heap_shape {
-                    Some((found, suggested)) if !allow_heap_fields.contains(&name.to_string()) => {
-                        let warning = heap_collection_warning(&name.to_string(), found, suggested);
-                        quote::quote! { #warning #read }
-                    }
-                    _ => read,
-                }
+                zero_copy_read(
+                    name,
+                    ty,
+                    &quote::quote! { data },
+                    &quote::quote! { *offset },
+                    allow_heap_fields.contains(&name.to_string()),
+                )
             })
             .collect();
 

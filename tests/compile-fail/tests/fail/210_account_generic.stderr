@@ -1,0 +1,5 @@
+error: Naclac Error: `#[account]` takes no generic or lifetime parameters, as the IDL names one concrete type. Write one account type per use.
+ --> tests/fail/210_account_generic.rs:5:17
+  |
+5 | pub struct Pair<T> {
+  |                 ^

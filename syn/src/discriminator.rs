@@ -453,10 +453,12 @@ mod tests {
         let messages: Vec<String> = error.into_iter().map(|e| e.to_string()).collect();
         assert_eq!(messages.len(), 4);
         for (message, variant) in messages.iter().zip(["B", "C", "D", "E"]) {
-            let expected = format!(
-                "Naclac Error: `#[error_code]` variant `{variant}` needs a plain integer"
+            let expected =
+                format!("Naclac Error: `#[error_code]` variant `{variant}` needs a plain integer");
+            assert!(
+                message.starts_with(&expected),
+                "unexpected message: {message}"
             );
-            assert!(message.starts_with(&expected), "unexpected message: {message}");
         }
     }
 

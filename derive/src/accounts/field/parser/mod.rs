@@ -73,6 +73,9 @@ pub struct ParsedField {
     pub relations: Vec<RelationConfig>,
     pub owner: Option<syn::Expr>,
     pub address: Option<syn::Expr>,
+    /// True when `address = ..` was written on the field; false when `address`
+    /// is the program id implied by a `Program<T>` type, or the rent sysvar.
+    pub address_written: bool,
     pub realloc: Option<ReallocConfig>,
     /// `extra_accounts = [...]` on an `init`/`init_if_needed` associated-token
     /// field: other fields (by name) appended to the generated ATA-creation CPI's
@@ -185,6 +188,7 @@ pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>
                     relations: Vec::new(),
                     owner: None,
                     address: None,
+                    address_written: false,
                     realloc: None,
                     extra_accounts: None,
                     plugin_constraints: Vec::new(),

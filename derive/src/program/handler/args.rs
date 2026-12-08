@@ -4,7 +4,7 @@
 
 use {
     crate::{
-        common::cfg_gates,
+        common::{arg_read::zero_copy_read, cfg_gates},
         type_classify::{self, DynamicKind},
     },
     proc_macro2::TokenStream,
@@ -23,12 +23,11 @@ pub(super) struct ArgsCode<'a> {
     pub(super) slice_arg_names: Vec<&'a Ident>,
 }
 
-/// How an argument's declared type is classified.
+/// Whether an argument's declared type is a zero-copy view, which only the
+/// zero-copy layout can read.
 struct ArgKind {
     zero_copy_vec: bool,
     zero_copy_string: bool,
-    heap_vec: bool,
-    heap_string: bool,
 }
 
 impl ArgKind {
@@ -37,17 +36,11 @@ impl ArgKind {
         ArgKind {
             zero_copy_vec: matches!(kind, DynamicKind::ZcVec),
             zero_copy_string: matches!(kind, DynamicKind::ZcString),
-            heap_vec: matches!(kind, DynamicKind::HeapVec),
-            heap_string: matches!(kind, DynamicKind::HeapString),
         }
     }
 
     fn is_zero_copy_collection(&self) -> bool {
         self.zero_copy_vec || self.zero_copy_string
-    }
-
-    fn is_heap_collection(&self) -> bool {
-        self.heap_vec || self.heap_string
     }
 }
 
@@ -76,29 +69,17 @@ pub(super) fn deserialize<'a>(
         has_non_slice_args = true;
 
         let kind = ArgKind::of(ty);
-        let zero_copy_stmt = zero_copy_stmt(name, ty, &kind);
+        let zero_copy_stmt = zero_copy_read(
+            name,
+            ty,
+            &quote! { instruction_data },
+            &quote! { __ix_offset },
+            heap_allowed_args.contains(*name),
+        );
         let borsh_stmt = borsh_stmt(name, ty, &kind);
         let wincode_stmt = wincode_stmt(name, ty, &kind);
 
-        // Only the zero-copy layout has a `ZcVec`/`ZcString` to nudge toward.
-        let mut arg_stmt = quote! {};
-        if kind.is_heap_collection() && !heap_allowed_args.contains(*name) {
-            let found_ty = if kind.heap_vec { "Vec<T>" } else { "String" };
-            let suggested_ty = if kind.heap_vec {
-                "ZcVec<T>"
-            } else {
-                "ZcString"
-            };
-            let warning = crate::common::diagnostics::heap_collection_warning(
-                &name.to_string(),
-                found_ty,
-                suggested_ty,
-            );
-            arg_stmt = quote! { #arg_stmt #zero_copy_cfg { #warning } };
-        }
-
         deserialization_logic.push(quote! {
-            #arg_stmt
             #zero_copy_cfg
             #zero_copy_stmt
             #borsh_cfg
@@ -119,127 +100,6 @@ pub(super) fn deserialize<'a>(
     ArgsCode {
         deserialization,
         slice_arg_names,
-    }
-}
-
-/// The zero-copy statement reading one argument. `NaclacArgs` (not
-/// `NaclacPod`) covers both a fixed-size argument and an `#[instruction_args]`
-/// struct holding a dynamic field, whose encoded length depends on its content.
-fn zero_copy_stmt(name: &Ident, ty: &Type, kind: &ArgKind) -> TokenStream {
-    let is_zero_copy_collection = kind.is_zero_copy_collection();
-    let is_heap_vec = kind.heap_vec;
-    let is_heap_string = kind.heap_string;
-    let is_heap_collection = kind.is_heap_collection();
-    if !is_zero_copy_collection && !is_heap_collection {
-        // `NaclacArgs` (not `NaclacPod` directly) — covers both a
-        // plain fixed-size arg (via `NaclacPod`'s blanket
-        // `NaclacArgs` impl) and an `#[instruction_args]`-grouped
-        // struct containing a `ZcString`/`ZcVec` field, whose
-        // encoded length depends on its own content and can
-        // never be read via a single raw `size_of`-based cast.
-        quote! {
-            let #name = <#ty as naclac_lang::prelude::NaclacArgs>::naclac_deserialize(
-                instruction_data, &mut __ix_offset
-            )?;
-        }
-    } else {
-        let inner_ty = type_classify::first_generic_type(ty);
-
-        let __v_logic = if is_zero_copy_collection {
-            let bounded_end = quote! {
-                let __end = match __ix_offset.checked_add(__len) {
-                    Some(end) if end <= instruction_data.len() => end,
-                    _ => return Err(naclac_lang::prelude::NaclacError::InvalidInstructionData.err(0)),
-                };
-            };
-            let view_ty = type_classify::zc_view_type(ty);
-            quote! {
-                #bounded_end
-                let __v = <#view_ty>::from_bytes_bounded(&instruction_data[__ix_offset..__end])?;
-                __ix_offset = __end;
-                __v
-            }
-        } else {
-            let is_nested_vec = is_heap_vec
-                && inner_ty.is_some_and(|inner| {
-                    type_classify::is_exactly(inner, "Vec")
-                        || type_classify::is_exactly(inner, "String")
-                });
-            if is_heap_string {
-                quote! {
-                    let __bytes_len = __len as usize;
-                    if instruction_data.len() < __ix_offset + __bytes_len {
-                        return Err(naclac_lang::prelude::NaclacError::InvalidInstructionData.err(0));
-                    }
-                    let __v = naclac_lang::prelude::String::from_utf8(instruction_data[__ix_offset..__ix_offset+__bytes_len].to_vec())
-                        .map_err(|_| naclac_lang::prelude::NaclacError::InvalidInstructionData.err(0))?;
-                    __ix_offset += __bytes_len;
-                    __v
-                }
-            } else if is_nested_vec {
-                quote! {
-                    naclac_lang::prelude::read_length_prefixed_items(
-                        instruction_data,
-                        &mut __ix_offset,
-                        __len,
-                    )?
-                }
-            } else {
-                if let Some(inner) = &inner_ty {
-                    if type_classify::is_exactly(inner, "u8") {
-                        quote! {
-                            let __bytes_len = __len as usize;
-                            if instruction_data.len() < __ix_offset + __bytes_len {
-                                return Err(naclac_lang::prelude::NaclacError::InvalidInstructionData.err(0));
-                            }
-                            let mut __v = naclac_lang::prelude::Vec::with_capacity(__bytes_len);
-                            __v.extend_from_slice(&instruction_data[__ix_offset..__ix_offset+__bytes_len]);
-                            __ix_offset += __bytes_len;
-                            __v
-                        }
-                    } else {
-                        quote! {
-                            let __sz = <#inner as naclac_lang::prelude::NaclacPod>::naclac_size();
-                            if __sz == 0
-                                || __len % __sz != 0
-                                || instruction_data.len() < __ix_offset + __len
-                            {
-                                return Err(naclac_lang::prelude::NaclacError::InvalidInstructionData.err(0));
-                            }
-                            let mut __v = naclac_lang::prelude::Vec::with_capacity(__len / __sz);
-                            let __end = __ix_offset + __len;
-                            while __ix_offset < __end {
-                                __v.push(
-                                    <#inner as naclac_lang::prelude::NaclacPod>::naclac_try_from_bytes(
-                                        &instruction_data[__ix_offset..__ix_offset + __sz]
-                                    )
-                                    .ok_or_else(|| naclac_lang::prelude::NaclacError::InvalidInstructionData.err(0))?,
-                                );
-                                __ix_offset += __sz;
-                            }
-                            __v
-                        }
-                    }
-                } else {
-                    quote! {
-                        compile_error!("Naclac Error: `Vec` needs an element type, e.g. `Vec<u8>`.");
-                    }
-                }
-            }
-        };
-
-        quote! {
-            let #name = {
-                if instruction_data.len() < __ix_offset + 4 {
-                    return Err(naclac_lang::prelude::NaclacError::InvalidInstructionData.err(0));
-                }
-                let mut __len_bytes = [0u8; 4];
-                __len_bytes.copy_from_slice(&instruction_data[__ix_offset..__ix_offset+4]);
-                let __len = u32::from_le_bytes(__len_bytes) as usize;
-                __ix_offset += 4;
-                #__v_logic
-            };
-        }
     }
 }
 

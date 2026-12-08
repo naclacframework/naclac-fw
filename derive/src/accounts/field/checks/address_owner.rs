@@ -14,9 +14,9 @@ fn relational_field_index(expr: &syn::Expr, all_fields: &[ParsedField]) -> Optio
     None
 }
 
-/// The check for `address = ...`. A `Program`/`Interface` field gets a
-/// compile-time assertion instead: no address check is emitted for it, so its
-/// type must check the program id itself.
+/// The check for `address = ...`. A written address is always compared. An
+/// address the parser implied for a `Program`/`Interface` field gets a
+/// compile-time assertion instead, that its type checks the program id itself.
 pub(super) fn address_checks(field: &ParsedField, all_fields: &[ParsedField]) -> Vec<TokenStream> {
     let idx = field.index;
     let mut checks = Vec::new();
@@ -30,7 +30,7 @@ pub(super) fn address_checks(field: &ParsedField, all_fields: &[ParsedField]) ->
             .as_deref(),
         Some("Program") | Some("Interface")
     );
-    if !is_program_or_interface {
+    if field.address_written || !is_program_or_interface {
         if let Some(other_idx) = relational_field_index(address_expr, all_fields) {
             checks.push(quote! {
                 let __key = (info).address();

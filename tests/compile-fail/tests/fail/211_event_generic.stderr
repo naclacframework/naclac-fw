@@ -1,0 +1,5 @@
+error: Naclac Error: `#[event]` takes no generic or lifetime parameters, as the IDL names one concrete type. Write one event type per use.
+ --> tests/fail/211_event_generic.rs:5:19
+  |
+5 | pub struct Logged<T> {
+  |                   ^

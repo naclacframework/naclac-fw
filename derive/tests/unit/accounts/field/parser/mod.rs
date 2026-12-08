@@ -282,11 +282,14 @@ fn a_field_names_its_token_program_once() {
 
 #[test]
 fn seed_lists_past_the_pda_limits_are_rejected() {
-    let seeds = vec!["b\"s\""; 17].join(", ");
+    let seeds = vec!["b\"s\""; 16].join(", ");
     let message = error_of(&format!(
         "#[account(seeds = [{seeds}], bump)] a: Account<A>"
     ));
-    assert!(message.contains("takes at most 16"), "{message}");
+    assert!(
+        message.contains("takes at most 15 besides the bump"),
+        "{message}"
+    );
 
     let long = "x".repeat(33);
     let message = error_of(&format!(
@@ -298,7 +301,7 @@ fn seed_lists_past_the_pda_limits_are_rejected() {
     ));
     assert!(message.contains("at most 32"), "{message}");
 
-    let seeds = vec!["b\"s\""; 16].join(", ");
+    let seeds = vec!["b\"s\""; 15].join(", ");
     let fields = parse(&format!(
         "#[account(seeds = [{seeds}], bump)] a: Account<A>"
     ));

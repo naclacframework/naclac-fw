@@ -152,6 +152,39 @@ fn an_init_if_needed_field_also_checks_the_owner_of_an_existing_account() {
 }
 
 #[test]
+fn an_init_if_needed_field_with_a_relation_records_that_it_created_the_account() {
+    let generated = init_code(
+        "#[account(init_if_needed, payer = payer, authority = payer)] counter: Account<Counter>,
+         #[account(mut)] payer: Signer,
+         system_program: Program<System>",
+    );
+    assert!(generated.contains("__created_counter=true;"), "{generated}");
+    let without_relation = plain_init_code("init_if_needed");
+    assert!(!without_relation.contains("__created"), "{without_relation}");
+}
+
+#[test]
+fn a_pda_payer_signs_the_create_call_with_its_own_seeds() {
+    let generated = init_code(
+        "#[account(init, payer = vault, seeds = [b\"c\"], bump)] counter: Account<Counter>,
+         /// SAFETY: a lamports-only PDA owned by the system program.
+         #[account(mut, seeds = [b\"v\"], bump)] vault: UncheckedAccount,
+         system_program: Program<System>",
+    );
+    assert!(
+        generated.contains("__payer_seed_set.signer(),"),
+        "{generated}"
+    );
+    assert_eq!(
+        generated.matches("create_signer_seeds,").count(),
+        2,
+        "{generated}"
+    );
+    let wallet_payer = plain_init_code("init");
+    assert!(!wallet_payer.contains("__payer_seed_set"), "{wallet_payer}");
+}
+
+#[test]
 fn a_namespace_created_account_leaves_the_owner_to_its_own_type() {
     let generated = mint_init_code("init_if_needed");
     assert!(!generated.contains("ConstraintOwner"), "{generated}");

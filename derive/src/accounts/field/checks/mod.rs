@@ -21,7 +21,7 @@ use {
 
 pub(crate) use {
     plugin::plugin_args_tokens,
-    relational::generate_relational_checks,
+    relational::{created_flag, created_flag_decls, generate_relational_checks},
     seeds::{mentions_any_name, seed_binding_tokens, typed_seeds_call},
 };
 

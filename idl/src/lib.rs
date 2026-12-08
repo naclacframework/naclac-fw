@@ -11,6 +11,7 @@ pub mod converter;
 pub mod idl_build;
 pub mod idl_build_accounts;
 pub mod idl_type;
+pub mod pda_defs;
 pub mod program_metadata;
 #[cfg(feature = "idl-build")]
 pub mod registry;

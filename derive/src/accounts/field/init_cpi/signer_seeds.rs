@@ -61,12 +61,12 @@ fn bind_seeds(
     }
 }
 
-/// Binds `signer_seeds: &[CpiSigner]`, the field's own PDA signer (empty when
+/// Binds `__signer_seeds: &[CpiSigner]`, the field's own PDA signer (empty when
 /// the field has no `seeds`), on both runtimes.
 pub(super) fn signer_seeds_tokens(field: &ParsedField) -> TokenStream {
     let Some(seeds) = &field.pda_seed else {
         return quote! {
-            let signer_seeds: &[naclac_lang::prelude::CpiSigner] = &[];
+            let __signer_seeds: &[naclac_lang::prelude::CpiSigner] = &[];
         };
     };
     let bump_array = format_ident!("__expected_bump_arr");
@@ -80,7 +80,33 @@ pub(super) fn signer_seeds_tokens(field: &ParsedField) -> TokenStream {
         #bindings
         let __signer_seed_set = naclac_lang::prelude::SignerSeeds::new(#with_bump);
         let __signer = [__signer_seed_set.signer()];
-        let signer_seeds: &[naclac_lang::prelude::CpiSigner] = &__signer;
+        let __signer_seeds: &[naclac_lang::prelude::CpiSigner] = &__signer;
+    }
+}
+
+/// Binds `create_signer_seeds: &[CpiSigner]` for the CPI that creates `field`'s
+/// account: the field's own PDA signer and, when the payer is a required PDA
+/// field of the struct, the payer's, since the system program debits the payer
+/// and needs its signature. Placed after `signer_seeds_tokens(field)`.
+pub(super) fn create_signer_seeds_tokens(
+    field: &ParsedField,
+    payer: Option<&ParsedField>,
+) -> TokenStream {
+    let own = field
+        .pda_seed
+        .is_some()
+        .then(|| quote! { __signer_seed_set.signer(), });
+    let (payer_bindings, payer_signer) =
+        match payer.filter(|payer| payer.pda_seed.is_some() && !payer.is_optional) {
+            Some(payer) => (
+                payer_signer_seeds_tokens(payer),
+                quote! { __payer_seed_set.signer(), },
+            ),
+            None => (quote! {}, quote! {}),
+        };
+    quote! {
+        #payer_bindings
+        let create_signer_seeds: &[naclac_lang::prelude::CpiSigner] = &[#own #payer_signer];
     }
 }
 

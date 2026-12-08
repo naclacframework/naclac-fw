@@ -38,6 +38,15 @@ pub(crate) fn program_marker_ident(ty: &Type) -> Option<String> {
     None
 }
 
+/// `<flag> = true;` for a field whose `created_flag` exists, placed where its
+/// account is created; empty otherwise.
+fn mark_created(field: &ParsedField) -> TokenStream {
+    match crate::accounts::field::checks::created_flag(field) {
+        Some(flag) => quote! { #flag = true; },
+        None => quote! {},
+    }
+}
+
 /// A reference to the account `expr` names: its raw slot in `accounts` when it is
 /// a field of the struct, else the expression as written.
 fn get_account_reference(expr: &syn::Expr, all_fields: &[ParsedField]) -> TokenStream {
@@ -59,8 +68,19 @@ struct InitCtx<'a> {
     all_fields: &'a [ParsedField],
     init_config: &'a InitConfig,
     payer_ref: TokenStream,
+    payer_field: Option<&'a ParsedField>,
     signer_seeds_logic: TokenStream,
+    create_signer_seeds_logic: TokenStream,
     system_program_idx: usize,
+}
+
+/// The field `payer` names when it is a bare field name.
+fn payer_field<'a>(payer: &syn::Expr, all_fields: &'a [ParsedField]) -> Option<&'a ParsedField> {
+    let syn::Expr::Path(path) = payer else {
+        return None;
+    };
+    let ident = path.path.get_ident()?;
+    all_fields.iter().find(|f| &f.ident == ident)
 }
 
 /// Generates the creation logic for `#[account(init, ...)]` and
@@ -85,7 +105,9 @@ pub fn generate_init_cpi(field: &ParsedField, all_fields: &[ParsedField]) -> Tok
     // The payer is resolved by raw index into the accounts slice, not by a
     // typed local, so it can be declared anywhere in the struct.
     let payer_ref = get_account_reference(&init_config.payer, all_fields);
+    let payer_field = payer_field(&init_config.payer, all_fields);
     let signer_seeds_logic = signer_seeds::signer_seeds_tokens(field);
+    let create_signer_seeds_logic = signer_seeds::create_signer_seeds_tokens(field, payer_field);
 
     let system_program_idx = match all_fields
         .iter()
@@ -106,7 +128,9 @@ pub fn generate_init_cpi(field: &ParsedField, all_fields: &[ParsedField]) -> Tok
         all_fields,
         init_config,
         payer_ref,
+        payer_field,
         signer_seeds_logic,
+        create_signer_seeds_logic,
         system_program_idx,
     };
     match builtin_namespaces::creator(field) {

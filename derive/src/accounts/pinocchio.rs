@@ -127,6 +127,7 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
     let field_loaders = &variant.field_loaders;
     let struct_instantiation = shared.struct_instantiation();
     let relational_checks = &shared.relational_checks;
+    let created_flag_decls = crate::accounts::field::checks::created_flag_decls(shared.fields);
     quote! {
         /// Loads and validates the accounts provided to the instruction.
         ///
@@ -160,6 +161,7 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
             let accounts = __views;
             #ix_deserializer
             let __naclac_rent = naclac_lang::prelude::LazyRent::default();
+            #created_flag_decls
             #(#field_loaders)*
             // SAFETY: trailing accounts exist only when `__num_accounts > N`,
             // in which case the slow walk filled `__lookup[N..__num_accounts]`;

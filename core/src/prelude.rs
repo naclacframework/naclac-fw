@@ -534,10 +534,14 @@ const fn address_from_bytes(bytes: [u8; 32]) -> Address {
 /// The canonical PDA of `seeds` under `program_id`, evaluated while the
 /// compiler computes a `const` item. Returns the same `(address, bump)` as
 /// `Address::find_program_address`. Evaluation is slow, so use it only to
-/// initialise a `const`. A `const` that passes more than `MAX_PDA_SEEDS` seeds
-/// or a seed longer than `MAX_PDA_SEED_LEN` bytes fails to compile.
+/// initialise a `const`. A `const` that passes `MAX_PDA_SEEDS` or more seeds
+/// (the bump is one more) or a seed longer than `MAX_PDA_SEED_LEN` bytes fails
+/// to compile.
 pub const fn find_program_address_const(seeds: &[&[u8]], program_id: &Address) -> (Address, u8) {
-    assert!(seeds.len() <= MAX_PDA_SEEDS, "a PDA takes at most 16 seeds");
+    assert!(
+        seeds.len() < MAX_PDA_SEEDS,
+        "a PDA takes at most 15 seeds besides the bump"
+    );
     let mut index = 0;
     while index < seeds.len() {
         assert!(
@@ -921,7 +925,7 @@ mod find_program_address_const_tests {
 /// returns exactly that written prefix: the hash input for one PDA
 /// derivation. Shared by every PDA-hashing function in this module. Slots past
 /// the returned prefix are never written, so `scratch` may start
-/// uninitialized. Caller must ensure `seeds.len() <= MAX_PDA_SEEDS` (every
+/// uninitialized. Caller must ensure `seeds.len() < MAX_PDA_SEEDS` (every
 /// caller `assert!`s this immediately before calling).
 fn build_pda_hash_inputs<'a, 's>(
     scratch: &'s mut [core::mem::MaybeUninit<&'a [u8]>; MAX_PDA_SEEDS + 3],
@@ -956,12 +960,12 @@ fn build_pda_hash_inputs<'a, 's>(
 /// `ctx.remaining_accounts`) against an expected PDA, which no declarative
 /// `#[account(...)]` constraint can reach.
 ///
-/// Panics if `seeds.len() > MAX_PDA_SEEDS`, the same protocol limit
-/// `find_program_address`/`create_program_address` enforce.
+/// Panics if `seeds.len() >= MAX_PDA_SEEDS`: with the bump that makes more
+/// than the `MAX_PDA_SEEDS` the runtime's `create_program_address` accepts.
 pub fn derive_program_address(seeds: &[&[u8]], bump: u8, program_id: &Address) -> Address {
     assert!(
-        seeds.len() <= MAX_PDA_SEEDS,
-        "derive_program_address: too many seeds (max {MAX_PDA_SEEDS})"
+        seeds.len() < MAX_PDA_SEEDS,
+        "derive_program_address: a PDA takes at most 15 seeds besides the bump"
     );
 
     let bump_arr = [bump];
@@ -1094,7 +1098,7 @@ mod pda_hash_matches_tests {
 /// canonical at the moment it's created, since no compile-time precomputation
 /// is possible for seeds that aren't known until runtime.
 ///
-/// Panics if `seeds.len() > MAX_PDA_SEEDS`, matching `derive_program_address`.
+/// Panics if `seeds.len() >= MAX_PDA_SEEDS`, matching `derive_program_address`.
 /// Returns `NaclacError::ConstraintSeeds` in the cryptographically
 /// unreachable case where no bump in 0..=255 lands off-curve.
 ///
@@ -1117,7 +1121,7 @@ pub fn find_program_address(seeds: &[&[u8]], program_id: &Address) -> Result<(Ad
 /// account that may not exist yet, or whose owner is not validated. For an
 /// existing account with a validated owner, `find_bump_for_address` is enough.
 ///
-/// Panics if `seeds.len() > MAX_PDA_SEEDS`.
+/// Panics if `seeds.len() >= MAX_PDA_SEEDS`.
 pub fn verify_canonical_address(
     seeds: &[&[u8]],
     program_id: &Address,
@@ -1130,12 +1134,12 @@ pub fn verify_canonical_address(
 /// The search behind [`find_program_address`] and [`verify_canonical_address`]:
 /// the 32 bytes and the bump of the canonical off-curve PDA of `seeds` under
 /// `program_id`, or `None` in the cryptographically unreachable case where no
-/// bump in 0..=255 lands off-curve. Panics if `seeds.len() > MAX_PDA_SEEDS`.
+/// bump in 0..=255 lands off-curve. Panics if `seeds.len() >= MAX_PDA_SEEDS`.
 #[inline(always)]
 fn search_canonical(seeds: &[&[u8]], program_id: &Address) -> Option<([u8; 32], u8)> {
     assert!(
-        seeds.len() <= MAX_PDA_SEEDS,
-        "canonical PDA search: too many seeds (max {MAX_PDA_SEEDS})"
+        seeds.len() < MAX_PDA_SEEDS,
+        "canonical PDA search: a PDA takes at most 15 seeds besides the bump"
     );
 
     let mut bump_arr = [255u8];
@@ -1211,7 +1215,7 @@ fn search_canonical(seeds: &[&[u8]], program_id: &Address) -> Option<([u8; 32], 
 /// permits at a valid off-curve PDA. Never call it for an account that may not
 /// exist yet, or whose owner has not been validated.
 ///
-/// Panics if `seeds.len() > MAX_PDA_SEEDS`, matching `derive_program_address`.
+/// Panics if `seeds.len() >= MAX_PDA_SEEDS`, matching `derive_program_address`.
 #[inline]
 pub fn find_bump_for_address(
     seeds: &[&[u8]],
@@ -1219,8 +1223,8 @@ pub fn find_bump_for_address(
     expected: &Address,
 ) -> Option<u8> {
     assert!(
-        seeds.len() <= MAX_PDA_SEEDS,
-        "find_bump_for_address: too many seeds (max {MAX_PDA_SEEDS})"
+        seeds.len() < MAX_PDA_SEEDS,
+        "find_bump_for_address: a PDA takes at most 15 seeds besides the bump"
     );
 
     let expected_words: [u64; 4] = address_words(expected.to_bytes());

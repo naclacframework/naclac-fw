@@ -25,6 +25,7 @@ pub(super) fn tokens(ctx: &InitCtx) -> TokenStream {
     let init_config = ctx.init_config;
     let payer_ref = &ctx.payer_ref;
     let signer_seeds_logic = &ctx.signer_seeds_logic;
+    let create_signer_seeds_logic = &ctx.create_signer_seeds_logic;
     let system_program_idx = ctx.system_program_idx;
 
     let inner_type = extract_inner_type(&field.ty);
@@ -64,6 +65,7 @@ pub(super) fn tokens(ctx: &InitCtx) -> TokenStream {
             }
         }
     };
+    let mark_created = super::mark_created(field);
     let existing_owner_check = if field.is_init_if_needed {
         quote! { else { #owner_check } }
     } else {
@@ -117,11 +119,13 @@ pub(super) fn tokens(ctx: &InitCtx) -> TokenStream {
         #check_init_tokens
 
         if __needs_init {
+            #mark_created
             #[cfg(feature = "solana")]
             {
                 let lamports = __naclac_rent.minimum_balance((#space_tokens) as usize)?;
 
                 #signer_seeds_logic
+                #create_signer_seeds_logic
 
                 let __sys_info = &accounts[#system_program_idx];
                 if (__sys_info).address() != naclac_lang::prelude::SYSTEM_PROGRAM_ID {
@@ -138,7 +142,7 @@ pub(super) fn tokens(ctx: &InitCtx) -> TokenStream {
                         lamports,
                         (#space_tokens) as u64,
                         program_id,
-                        signer_seeds,
+                        create_signer_seeds,
                     )?;
                 } else {
                     #owner_check
@@ -154,6 +158,7 @@ pub(super) fn tokens(ctx: &InitCtx) -> TokenStream {
             #[cfg(not(feature = "solana"))]
             {
                 #signer_seeds_logic
+                #create_signer_seeds_logic
 
                 let __sys_info = &accounts[#system_program_idx];
                 if __sys_info.address() != naclac_lang::prelude::SYSTEM_PROGRAM_ID {
@@ -171,7 +176,7 @@ pub(super) fn tokens(ctx: &InitCtx) -> TokenStream {
                         __lamports,
                         __space as u64,
                         program_id,
-                        signer_seeds,
+                        create_signer_seeds,
                     )?;
                 } else {
                     #owner_check

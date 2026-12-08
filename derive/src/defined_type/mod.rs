@@ -35,6 +35,15 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         .to_compile_error()
         .into();
     }
+    if let Some(param) = input.generics.params.first() {
+        return syn::Error::new_spanned(
+            param,
+            "Naclac Error: `#[defined_type]` takes no generic or lifetime parameters, as the IDL \
+             names one concrete type. Write one type per use, e.g. `PairU64`.",
+        )
+        .to_compile_error()
+        .into();
+    }
     let is_enum = matches!(&input.data, syn::Data::Enum(_));
     // The data as written, kept for the IDL and the checks: the zero-copy
     // representation later adds padding fields to `input.data`.

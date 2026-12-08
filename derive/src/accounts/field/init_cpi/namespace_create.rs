@@ -19,7 +19,6 @@ use {
 pub(super) fn tokens(ctx: &InitCtx, namespace: &Namespace, create: &Create) -> TokenStream {
     let field = ctx.field;
     let all_fields = ctx.all_fields;
-    let init_config = ctx.init_config;
     let payer_ref = &ctx.payer_ref;
     let signer_seeds_logic = &ctx.signer_seeds_logic;
     let system_program_idx = ctx.system_program_idx;
@@ -48,6 +47,7 @@ pub(super) fn tokens(ctx: &InitCtx, namespace: &Namespace, create: &Create) -> T
             members: &members,
             payer_ref,
             signer_seeds_logic,
+            create_signer_seeds_logic: &ctx.create_signer_seeds_logic,
             system_program_idx,
         };
         return init.tokens(field, all_fields);
@@ -92,26 +92,15 @@ pub(super) fn tokens(ctx: &InitCtx, namespace: &Namespace, create: &Create) -> T
         None => quote! { ::core::option::Option::None },
     };
 
-    // The payer may itself be a PDA (e.g. a program-owned lamport
-    // source, not a real wallet), signing with its own seeds.
-    let payer_field = if let syn::Expr::Path(expr_path) = &init_config.payer {
-        expr_path
-            .path
-            .get_ident()
-            .and_then(|ident| all_fields.iter().find(|f| &f.ident == ident))
-    } else {
-        None
-    };
-    let (payer_seeds_logic, payer_seeds) = if field.extra_accounts.is_some() {
-        let logic = match payer_field {
-            Some(pf) if pf.pda_seed.is_some() => payer_signer_seeds_tokens(pf),
-            _ => quote! {
-                let __payer_signer_seeds: &[naclac_lang::prelude::CpiSigner] = &[];
-            },
-        };
-        (logic, quote! { __payer_signer_seeds })
-    } else {
-        (quote! {}, quote! { &[] })
+    let (payer_seeds_logic, payer_seeds) = match ctx
+        .payer_field
+        .filter(|payer| payer.pda_seed.is_some() && !payer.is_optional)
+    {
+        Some(payer) => (
+            payer_signer_seeds_tokens(payer),
+            quote! { __payer_signer_seeds },
+        ),
+        None => (quote! {}, quote! { &[] }),
     };
 
     if let Some(err) = builtin_namespaces::first_forbidden(create.forbidden, &written, field) {
@@ -123,9 +112,14 @@ pub(super) fn tokens(ctx: &InitCtx, namespace: &Namespace, create: &Create) -> T
     let args = plugin_args_tokens(&path, &members, all_fields);
     let ty = &field.ty;
     let idempotent = field.is_init_if_needed;
+    let mark_created = match crate::accounts::field::checks::created_flag(field) {
+        Some(flag) => quote! { #flag = info.data_is_empty()?; },
+        None => quote! {},
+    };
 
     quote! {
         #existence_check
+        #mark_created
 
         let __sys_info = naclac_lang::prelude::ToUncheckedAccount::to_unchecked_account(&accounts[#system_program_idx]);
         if (&__sys_info).address() != naclac_lang::prelude::SYSTEM_PROGRAM_ID {

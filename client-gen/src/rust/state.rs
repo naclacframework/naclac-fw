@@ -56,6 +56,16 @@ pub fn generate_state(
 
         let uses_typedefs = acc.ty.fields.iter().any(|f| references_defined_type(&f.ty));
         let mut comp_content = String::new();
+        // A tuple-struct account's fields are named by position ("0", "1",
+        // ..), which are not Rust identifiers, so it is emitted as a tuple
+        // struct, as `types/typedefs.rs` does for a defined type.
+        let is_tuple_struct = !acc.ty.fields.is_empty()
+            && acc
+                .ty
+                .fields
+                .iter()
+                .enumerate()
+                .all(|(i, f)| f.name == i.to_string());
 
         // Field types (e.g. `Address`/`Bool`) genuinely differ between
         // `sdk_core_offchain` and `sdk_core_cpi` — not interchangeable, just
@@ -107,16 +117,21 @@ pub fn generate_state(
                  #[cfg_attr(feature = \"borsh\", borsh(crate = \"{sdk_core}::borsh\"))]\n\
                  #[cfg_attr(feature = \"wincode\", derive(Clone, Debug, {sdk_core}::wincode::SchemaWrite, {sdk_core}::wincode::SchemaRead))]\n\
                  #[cfg_attr(feature = \"wincode\", wincode(crate = \"{sdk_core}::wincode\"))]\n\
-                 pub struct {name} {{\n",
+                 pub struct {name}{open}\n",
                 sdk_core = sdk_core,
-                name = struct_name
+                name = struct_name,
+                open = if is_tuple_struct { "(" } else { " {" }
             ));
             for (field, field_ty) in acc.ty.fields.iter().zip(&mapped_field_tys) {
-                let field_snake = AsSnakeCase(&field.name).to_string();
                 comp_content.push_str(&render_docs(&field.docs, "    "));
-                comp_content.push_str(&format!("    pub {}: {},\n", field_snake, field_ty));
+                if is_tuple_struct {
+                    comp_content.push_str(&format!("    pub {},\n", field_ty));
+                } else {
+                    let field_snake = AsSnakeCase(&field.name).to_string();
+                    comp_content.push_str(&format!("    pub {}: {},\n", field_snake, field_ty));
+                }
             }
-            comp_content.push_str("}\n\n");
+            comp_content.push_str(if is_tuple_struct { ");\n\n" } else { "}\n\n" });
 
             let zero_copy_field_tys: Vec<String> = acc
                 .ty
@@ -133,10 +148,18 @@ pub fn generate_state(
                 .collect();
             let mut scratch_fields_src = String::new();
             for (field, field_ty) in acc.ty.fields.iter().zip(&zero_copy_field_tys) {
-                let field_snake = AsSnakeCase(&field.name).to_string();
-                scratch_fields_src.push_str(&format!("pub {}: {},\n", field_snake, field_ty));
+                if is_tuple_struct {
+                    scratch_fields_src.push_str(&format!("pub {},\n", field_ty));
+                } else {
+                    let field_snake = AsSnakeCase(&field.name).to_string();
+                    scratch_fields_src.push_str(&format!("pub {}: {},\n", field_snake, field_ty));
+                }
             }
-            let scratch_src = format!("struct {} {{ {} }}", struct_name, scratch_fields_src);
+            let scratch_src = if is_tuple_struct {
+                format!("struct {}({});", struct_name, scratch_fields_src)
+            } else {
+                format!("struct {} {{ {} }}", struct_name, scratch_fields_src)
+            };
             let parsed_struct: syn::ItemStruct = syn::parse_str(&scratch_src).unwrap_or_else(|e| {
                 panic!(
                     "state: generated account struct `{}` failed to parse as a \
@@ -156,10 +179,11 @@ pub fn generate_state(
                 &core,
             );
             let struct_fields = &parsed_struct.fields;
+            let semi = is_tuple_struct.then(|| quote::quote! { ; });
             let struct_item_tokens = quote::quote! {
                 #[derive(Copy, Clone, Debug)]
                 #[repr(C, packed)]
-                pub struct #struct_ident #struct_fields
+                pub struct #struct_ident #struct_fields #semi
             };
             let struct_file: syn::File = syn::parse2(struct_item_tokens)
                 .expect("state: generated account struct item must parse as a syn::File");
@@ -431,6 +455,33 @@ mod tests {
                 .count(),
             1
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_tuple_struct_account_is_emitted_as_a_tuple_struct() {
+        let dir = scratch_client("tuple");
+        fs::create_dir_all(dir.join("src/state")).unwrap();
+        let fields = json!([{ "name": "0", "type": "u64" }, { "name": "1", "type": "u8" }]);
+        let idl = json!({
+            "address": "11111111111111111111111111111111",
+            "metadata": { "name": "p", "version": "0.1.0", "description": "d", "serialization": "borsh" },
+            "instructions": [],
+            "accounts": [{ "name": "Pair", "type": { "kind": "struct", "fields": fields } }],
+            "events": [],
+            "errors": [],
+            "constants": [],
+        });
+        let idl = Idl::from_json(&idl.to_string()).unwrap();
+        generate_state(&idl, &dir, "// header\n\n").unwrap();
+
+        let source = fs::read_to_string(dir.join("src/state/pair.rs")).unwrap();
+        assert!(
+            source.contains("pub struct Pair(\n    pub u64,\n    pub u8,\n);"),
+            "{source}"
+        );
+        assert!(!source.contains("pub 0:"), "{source}");
+        syn::parse_file(&source).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 

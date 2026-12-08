@@ -148,23 +148,7 @@ pub(super) fn build_idl_assembler(ixs: &[IdlBuildIx]) -> proc_macro2::TokenStrea
                 })
                 .collect();
 
-            let mut __pda_map: #idl::__private::BTreeMap<
-                #idl::__private::String,
-                (naclac_lang::prelude::Vec<#idl::IdlSeed>, Option<#idl::IdlSeed>),
-            > = #idl::__private::BTreeMap::new();
-            for __ix in &__instructions {
-                for __acc in &__ix.accounts {
-                    if let Some(__pda) = &__acc.pda {
-                        __pda_map
-                            .entry(__acc.name.clone())
-                            .or_insert_with(|| (__pda.seeds.clone(), __pda.program.clone()));
-                    }
-                }
-            }
-            let __pdas: naclac_lang::prelude::Vec<#idl::IdlPdaDef> = __pda_map
-                .into_iter()
-                .map(|(name, (seeds, program))| #idl::IdlPdaDef { name, seeds, program })
-                .collect();
+            let __pdas = #idl::pda_defs::pda_defs(&__instructions);
 
             for __seed_constant in __seed_constants {
                 if !__constants.iter().any(|c| c.name == __seed_constant.name) {

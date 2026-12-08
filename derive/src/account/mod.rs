@@ -11,6 +11,7 @@ mod seeds;
 pub(crate) use idl_build::idl_build_impl;
 
 use {
+    crate::common::derive_attrs::derive_attr_listing,
     proc_macro::TokenStream,
     quote::quote,
     syn::{parse_macro_input, ItemStruct},
@@ -57,6 +58,20 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let fields = &ast.fields;
 
     if let Some(error) = crate::type_classify::reserved_type_name_error(struct_name) {
+        return error.to_compile_error().into();
+    }
+
+    if let Some(param) = ast.generics.params.first() {
+        return syn::Error::new_spanned(
+            param,
+            "Naclac Error: `#[account]` takes no generic or lifetime parameters, as the IDL \
+             names one concrete type. Write one account type per use.",
+        )
+        .to_compile_error()
+        .into();
+    }
+
+    if let Some(error) = crate::pod_struct_checks::repr_error(&ast.attrs, "an #[account]") {
         return error.to_compile_error().into();
     }
 
@@ -111,12 +126,15 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     };
 
     let mut cleaned_ast = ast.clone();
-    if let syn::Fields::Named(fields_named) = &mut cleaned_ast.fields {
-        for field in &mut fields_named.named {
-            field.attrs.retain(|attr| !attr.path().is_ident("max_len"));
-        }
+    for field in cleaned_ast.fields.iter_mut() {
+        field.attrs.retain(|attr| !attr.path().is_ident("max_len"));
     }
+    cleaned_ast.attrs.retain(|attr| !attr.path().is_ident("seeds"));
     let cleaned_fields = &cleaned_ast.fields;
+    let struct_attrs = &cleaned_ast.attrs;
+    let has_clone = derive_attr_listing(struct_attrs, "Clone").is_some();
+    let has_copy = derive_attr_listing(struct_attrs, "Copy").is_some();
+    let has_default = derive_attr_listing(struct_attrs, "Default").is_some();
 
     let zero_copy_cfg = crate::common::cfg_gates::zero_copy();
     let borsh_cfg = crate::common::cfg_gates::borsh();
@@ -166,7 +184,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     // A tuple struct's `;` isn't part of its `Fields`, and this reconstructs
     // the whole item by hand rather than splicing into an already-parsed
     // `DeriveInput` that already has its own semicolon token.
-    let struct_semi = if matches!(cleaned_fields, syn::Fields::Unnamed(_)) {
+    let struct_semi = if matches!(cleaned_fields, syn::Fields::Unnamed(_) | syn::Fields::Unit) {
         quote! { ; }
     } else {
         quote! {}
@@ -197,9 +215,33 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         quote! {}
     };
 
+    let zero_copy_default = (!has_default).then(|| {
+        quote! {
+            // `Zeroable`, not `#[derive(Default)]`: `std`'s derive only covers
+            // arrays up to length 32.
+            #zero_copy_cfg
+            impl core::default::Default for #struct_name {
+                fn default() -> Self {
+                    naclac_lang::prelude::bytemuck::Zeroable::zeroed()
+                }
+            }
+        }
+    });
+    // A derived `Copy`, not an `impl Copy`: rustc accepts a user's other derives
+    // on a `#[repr(packed)]` struct only when the struct derives `Copy`.
+    let zero_copy_clone_copy = match (has_clone, has_copy) {
+        (true, true) => None,
+        (true, false) => Some(quote! { #[derive(Copy)] }),
+        (false, true) => Some(quote! { #[derive(Clone)] }),
+        (false, false) => Some(quote! { #[derive(Clone, Copy)] }),
+    };
+    let heap_clone = (!has_clone).then(|| quote! { #[derive(Clone)] });
+
     let full_zero_copy_block = quote! {
         #zero_copy_cfg
         #[repr(C, packed)]
+        #zero_copy_clone_copy
+        #(#struct_attrs)*
         #vis struct #struct_name #cleaned_fields #struct_semi
 
         #pod_checks
@@ -216,22 +258,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         #zero_copy_cfg
         unsafe impl naclac_lang::prelude::bytemuck::Zeroable for #struct_name {}
 
-        // `Zeroable`, not `#[derive(Default)]`: `std`'s derive only covers
-        // arrays up to length 32.
-        #zero_copy_cfg
-        impl core::default::Default for #struct_name {
-            fn default() -> Self {
-                naclac_lang::prelude::bytemuck::Zeroable::zeroed()
-            }
-        }
-
-        #zero_copy_cfg
-        impl core::clone::Clone for #struct_name {
-            #[inline(always)]
-            fn clone(&self) -> Self { *self }
-        }
-        #zero_copy_cfg
-        impl core::marker::Copy for #struct_name {}
+        #zero_copy_default
 
         #zero_copy_cfg
         impl #struct_name {
@@ -350,9 +377,11 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
     let borsh_block = quote! {
         #borsh_cfg
-        #[derive(Clone, naclac_lang::prelude::BorshSerialize, naclac_lang::prelude::BorshDeserialize)]
+        #heap_clone
+        #[derive(naclac_lang::prelude::BorshSerialize, naclac_lang::prelude::BorshDeserialize)]
         #[borsh(crate = "naclac_lang::prelude::borsh")]
-        #vis struct #struct_name #cleaned_fields
+        #(#struct_attrs)*
+        #vis struct #struct_name #cleaned_fields #struct_semi
 
         #borsh_cfg
         impl #struct_name {
@@ -390,9 +419,11 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
     let wincode_block = quote! {
         #wincode_cfg
-        #[derive(Clone, naclac_lang::prelude::SchemaWrite, naclac_lang::prelude::SchemaRead)]
+        #heap_clone
+        #[derive(naclac_lang::prelude::SchemaWrite, naclac_lang::prelude::SchemaRead)]
         #[wincode(crate = "naclac_lang::prelude::wincode")]
-        #vis struct #struct_name #cleaned_fields
+        #(#struct_attrs)*
+        #vis struct #struct_name #cleaned_fields #struct_semi
 
         #wincode_cfg
         impl #struct_name {

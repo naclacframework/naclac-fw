@@ -36,6 +36,25 @@ fn an_optional_relation_runs_only_when_the_account_is_present() {
 }
 
 #[test]
+fn an_init_if_needed_relation_is_checked_unless_this_instruction_created_the_account() {
+    let code = checks(
+        "#[account(init_if_needed, payer = maker, maker = maker)] a: Account<A>, \
+         #[account(mut)] maker: Signer",
+    );
+    assert!(code.contains("if ! __created_a"), "{code}");
+    assert!(code.contains("__me . a . maker"), "{code}");
+}
+
+#[test]
+fn an_init_relation_is_never_checked() {
+    let code = checks(
+        "#[account(init, payer = maker, maker = maker)] a: Account<A>, \
+         #[account(mut)] maker: Signer",
+    );
+    assert!(code.is_empty(), "{code}");
+}
+
+#[test]
 fn an_owner_naming_another_field_is_not_checked_again_after_loading() {
     let code = checks("#[account(owner = o)] a: Account<A>, o: Signer");
     assert!(code.is_empty(), "{code}");

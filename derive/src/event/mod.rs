@@ -9,6 +9,7 @@
 mod idl_build;
 
 use {
+    crate::common::derive_attrs::derive_attr_listing,
     idl_build::idl_build_event_impl,
     proc_macro::TokenStream,
     quote::quote,
@@ -26,6 +27,16 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
     if let Some(error) = crate::type_classify::reserved_type_name_error(struct_name) {
         return error.to_compile_error().into();
+    }
+
+    if let Some(param) = ast.generics.params.first() {
+        return syn::Error::new_spanned(
+            param,
+            "Naclac Error: `#[event]` takes no generic or lifetime parameters, as the IDL names \
+             one concrete type. Write one event type per use.",
+        )
+        .to_compile_error()
+        .into();
     }
 
     if matches!(ast.fields, syn::Fields::Unnamed(_)) {
@@ -77,17 +88,30 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         return error.to_compile_error().into();
     }
 
-    let mut fields_list = quote! {};
-    let mut field_idents = Vec::new();
-    let mut field_tys = Vec::new();
-    for field in ast.fields.iter() {
-        let f_vis = &field.vis;
-        let f_ident = &field.ident;
-        let f_ty = &field.ty;
-        fields_list = quote! { #fields_list #f_vis #f_ident: #f_ty, };
-        field_idents.push(f_ident);
-        field_tys.push(f_ty);
-    }
+    let field_idents: Vec<_> = ast.fields.iter().map(|field| &field.ident).collect();
+    let field_tys: Vec<_> = ast.fields.iter().map(|field| &field.ty).collect();
+    let struct_attrs = &ast.attrs;
+    let fields = &ast.fields;
+    let struct_semi = matches!(fields, syn::Fields::Unit).then(|| quote! { ; });
+    let user_derives = |name| derive_attr_listing(struct_attrs, name).is_some();
+    let clone = (!user_derives("Clone")).then(|| quote! { core::clone::Clone, });
+    let copy = (!user_derives("Copy")).then(|| quote! { core::marker::Copy, });
+    let has_default = user_derives("Default");
+    let heap_default = (!has_default).then(|| quote! { core::default::Default, });
+    let debug = (!user_derives("Debug"))
+        .then(|| quote! { #[cfg_attr(feature = "debug-mode", derive(Debug))] });
+    let zero_copy_default = (!has_default).then(|| {
+        quote! {
+            #zero_copy_cfg
+            impl Default for #struct_name {
+                fn default() -> Self {
+                    Self {
+                        #( #field_idents: <#field_tys as naclac_lang::prelude::bytemuck::Zeroable>::zeroed(), )*
+                    }
+                }
+            }
+        }
+    });
     let disc_len = disc_bytes.len();
     let layout_checks =
         crate::pod_struct_checks::generate(struct_name, &ast.fields, &zero_copy_cfg);
@@ -97,24 +121,16 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     // and `emit_cpi!` sends the same bytes.
     let expanded = quote! {
         #zero_copy_cfg
-        #[cfg_attr(feature = "debug-mode", derive(Debug))]
-        #[derive(Clone, Copy, naclac_lang::prelude::Pod, naclac_lang::prelude::Zeroable)]
+        #debug
+        #[derive(#clone #copy naclac_lang::prelude::Pod, naclac_lang::prelude::Zeroable)]
         #[bytemuck(crate = "naclac_lang::bytemuck")]
         #[repr(C, packed)]
-        #vis struct #struct_name {
-            #fields_list
-        }
+        #(#struct_attrs)*
+        #vis struct #struct_name #fields #struct_semi
 
         #layout_checks
 
-        #zero_copy_cfg
-        impl Default for #struct_name {
-            fn default() -> Self {
-                Self {
-                    #( #field_idents: <#field_tys as naclac_lang::prelude::bytemuck::Zeroable>::zeroed(), )*
-                }
-            }
-        }
+        #zero_copy_default
 
         #zero_copy_cfg
         impl #struct_name {
@@ -138,8 +154,8 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         }
 
         #borsh_cfg
-        #[derive(Clone, naclac_lang::prelude::BorshSerialize, Default)]
-        #[cfg_attr(feature = "debug-mode", derive(Debug))]
+        #[derive(#clone #heap_default naclac_lang::prelude::BorshSerialize)]
+        #debug
         #[borsh(crate = "naclac_lang::prelude::borsh")]
         #ast
 
@@ -167,8 +183,8 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         }
 
         #wincode_cfg
-        #[derive(Clone, naclac_lang::prelude::SchemaWrite, Default)]
-        #[cfg_attr(feature = "debug-mode", derive(Debug))]
+        #[derive(#clone #heap_default naclac_lang::prelude::SchemaWrite)]
+        #debug
         #[wincode(crate = "naclac_lang::prelude::wincode")]
         #ast
 

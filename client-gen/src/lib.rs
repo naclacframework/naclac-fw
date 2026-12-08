@@ -28,6 +28,7 @@ pub(crate) fn unsupported_type(idl_type: &serde_json::Value, generated_as: &str)
 }
 
 pub mod paths;
+pub mod pda_helpers;
 pub mod rust;
 pub mod typescript;
 

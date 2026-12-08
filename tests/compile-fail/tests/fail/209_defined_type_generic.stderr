@@ -1,0 +1,5 @@
+error: Naclac Error: `#[defined_type]` takes no generic or lifetime parameters, as the IDL names one concrete type. Write one type per use, e.g. `PairU64`.
+ --> tests/fail/209_defined_type_generic.rs:5:17
+  |
+5 | pub struct Pair<T> {
+  |                 ^

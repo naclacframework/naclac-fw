@@ -15,6 +15,7 @@ pub(super) struct PluginInit<'a> {
     pub(super) members: &'a [(&'a Ident, &'a syn::Expr)],
     pub(super) payer_ref: &'a TokenStream,
     pub(super) signer_seeds_logic: &'a TokenStream,
+    pub(super) create_signer_seeds_logic: &'a TokenStream,
     pub(super) system_program_idx: usize,
 }
 
@@ -31,6 +32,7 @@ impl PluginInit<'_> {
             members,
             payer_ref,
             signer_seeds_logic,
+            create_signer_seeds_logic,
             system_program_idx,
         } = self;
         let idx = field.index;
@@ -59,10 +61,13 @@ impl PluginInit<'_> {
             quote! { naclac_lang::prelude::system_program::create_account_checked_for_init }
         };
 
+        let mark_created = super::mark_created(field);
         quote! {
             #existence_check
             if info.data_is_empty()? {
+                #mark_created
                 #signer_seeds_logic
+                #create_signer_seeds_logic
 
                 let __sys_info = &accounts[#system_program_idx];
                 if (__sys_info).address() != naclac_lang::prelude::SYSTEM_PROGRAM_ID {
@@ -84,7 +89,7 @@ impl PluginInit<'_> {
                         lamports,
                         __space as u64,
                         &__owner,
-                        signer_seeds,
+                        create_signer_seeds,
                     )?;
                 }
                 #[cfg(not(feature = "solana"))]
@@ -96,11 +101,11 @@ impl PluginInit<'_> {
                         __lamports,
                         __space as u64,
                         &__owner,
-                        signer_seeds,
+                        create_signer_seeds,
                     )?;
                 }
 
-                #init::initialize(info, #idx, &__init_args, signer_seeds)?;
+                #init::initialize(info, #idx, &__init_args, __signer_seeds)?;
             }
         }
     }

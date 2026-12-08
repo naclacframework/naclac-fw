@@ -1,3 +1,4 @@
+#![allow(unexpected_cfgs)]
 // The pinocchio runtime reads at most 64 accounts, so a struct declaring 65 is rejected.
 use naclac_lang::prelude::*;
 

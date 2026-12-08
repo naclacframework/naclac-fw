@@ -82,7 +82,7 @@ pub fn generate_realloc_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
 
 /// Builds the size-computing block for `realloc::any_of = [Type, ...]`:
 /// reads the field's own raw discriminator bytes and looks up the matching
-/// type's current compiled size, rejecting any discriminator not in the
+/// type's `SPACE` in the crate's layout, rejecting any discriminator not in the
 /// list. `field_name` must already be bound in scope as the field's raw
 /// `UncheckedAccount` local (true for every field inside `load_and_validate`,
 /// where this is spliced — see `accounts/field_loaders.rs`'s per-field
@@ -107,8 +107,7 @@ pub fn generate_any_of_space_expr(
                 && &__data[..<#ty as naclac_lang::prelude::Discriminator>::DISCRIMINATOR.len()]
                     == <#ty as naclac_lang::prelude::Discriminator>::DISCRIMINATOR
             {
-                <#ty as naclac_lang::prelude::Discriminator>::DISCRIMINATOR.len()
-                    + core::mem::size_of::<#ty>()
+                <#ty>::SPACE
             }
         }
     });
@@ -159,3 +158,7 @@ pub fn generate_any_of_space_expr(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/accounts/field/realloc.rs"]
+mod tests;

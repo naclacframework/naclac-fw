@@ -3,7 +3,27 @@
 //! another account's address. `owner = other_field` is checked as the account
 //! loads (`address_owner`); only its optional-target rejection is here.
 
-use {crate::accounts::field::parser::ParsedField, proc_macro2::TokenStream, quote::quote};
+use {
+    crate::accounts::field::parser::ParsedField,
+    proc_macro2::TokenStream,
+    quote::{format_ident, quote},
+};
+
+/// The local recording whether this instruction created an `init_if_needed`
+/// field's account, for a field with relations: a fresh account's data is
+/// zeroed, so its relations are checked only when the account already existed.
+/// `None` for every other field.
+pub(crate) fn created_flag(field: &ParsedField) -> Option<syn::Ident> {
+    (field.is_init_if_needed && !field.relations.is_empty())
+        .then(|| format_ident!("__created_{}", field.ident))
+}
+
+/// The `let mut <flag> = false;` of every `created_flag`, placed before the
+/// field loaders so a loader nested in an optional field's block can set it.
+pub(crate) fn created_flag_decls(fields: &[ParsedField]) -> TokenStream {
+    let flags = fields.iter().filter_map(created_flag);
+    quote! { #( let mut #flags = false; )* }
+}
 
 /// Relational checks for every field of the struct.
 ///
@@ -61,8 +81,7 @@ pub fn generate_relational_checks(fields: &[ParsedField], prefix: TokenStream) -
                 }
             }
 
-            // We do NOT check relation if the account is being newly initialized!
-            if field.init_config.is_none() {
+            if field.init_config.is_none() || field.is_init_if_needed {
                 let idx = field.index;
                 let error_logic = if let Some(custom_error) = &config.custom_error {
                     quote! { #custom_error.into() }
@@ -93,6 +112,10 @@ pub fn generate_relational_checks(fields: &[ParsedField], prefix: TokenStream) -
                     }
                 };
 
+                let check_logic = match created_flag(field) {
+                    Some(flag) => quote! { if !#flag { #check_logic } },
+                    None => check_logic,
+                };
                 checks.push(check_logic);
             }
         }

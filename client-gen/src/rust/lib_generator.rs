@@ -1,6 +1,6 @@
 use {
     super::map_type_to_rust,
-    crate::{Idl, IdlInstruction, IdlPda, IdlSeed},
+    crate::{Idl, IdlSeed},
     heck::{AsSnakeCase, ToUpperCamelCase},
     std::{fs, path::Path},
 };
@@ -60,63 +60,10 @@ pub fn generate_lib(
     ));
 
     // PDA Helper Functions
-    let mut account_pdas: std::collections::HashMap<String, Vec<(&IdlInstruction, &IdlPda)>> =
-        std::collections::HashMap::new();
-    for ix in &idl.instructions {
-        for acc in &ix.accounts {
-            if let Some(pda) = &acc.pda {
-                account_pdas
-                    .entry(acc.name.clone())
-                    .or_default()
-                    .push((ix, pda));
-            }
-        }
-    }
-
-    let mut sorted_acc_names: Vec<String> = account_pdas.keys().cloned().collect();
-    sorted_acc_names.sort();
-
-    for acc_name in sorted_acc_names {
-        let pdas = &account_pdas[&acc_name];
-
-        let (ix, pda) = pdas
-            .iter()
-            .max_by_key(|(ix, pda)| {
-                let mut score: i64 = 0;
-                if ix.name.starts_with("create") || ix.name.starts_with("init") {
-                    score += 50;
-                }
-                let pda_count = ix.accounts.iter().filter(|a| a.pda.is_some()).count() as i64;
-                score -= pda_count * 10;
-
-                for seed in &pda.seeds {
-                    match seed {
-                        IdlSeed::Arg { path } => {
-                            if ix.args.iter().any(|a| a.name == *path) {
-                                score += 10;
-                            } else {
-                                score -= 5;
-                            }
-                        }
-                        IdlSeed::Account { path, .. } => {
-                            if *path == acc_name {
-                                score -= 30;
-                            } else if ix
-                                .accounts
-                                .iter()
-                                .any(|a| a.name == *path && a.pda.is_none())
-                            {
-                                score += 5;
-                            } else if ix.accounts.iter().any(|a| a.name == *path) {
-                                score += 2;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                score
-            })
-            .unwrap();
+    for helper in crate::pda_helpers::pda_helpers(idl) {
+        let acc_name = helper.account;
+        let helper_name = AsSnakeCase(helper.base_name()).to_string();
+        let (ix, pda) = (helper.ix, helper.pda);
 
         // A `seeds::program = X` override means this PDA is derived under a
         // *different* program than the current one — the derivation program
@@ -135,7 +82,7 @@ pub fn generate_lib(
                     "// get_{}_pda intentionally not generated: this PDA's `seeds::program`\n\
                      // override isn't a plain constant, so there's no fixed address to\n\
                      // derive against. Derive it manually.\n\n",
-                    AsSnakeCase(&acc_name)
+                    helper_name
                 ));
                 continue;
             }
@@ -246,7 +193,7 @@ pub fn generate_lib(
                         continue;
                     }
                     let param_name = AsSnakeCase(path).to_string();
-                    if param_name == AsSnakeCase(&acc_name).to_string() {
+                    if param_name == AsSnakeCase(acc_name).to_string() {
                         continue;
                     }
                     if !seen_params.contains(&param_name) {
@@ -267,7 +214,7 @@ pub fn generate_lib(
                  // reliable way to generate correct code. Derive it manually — fetch the\n\
                  // account, read the field, and call Address::find_program_address\n\
                  // yourself with the correct byte conversion for that field's type.\n\n",
-                AsSnakeCase(&acc_name),
+                helper_name,
                 field_path
             ));
             continue;
@@ -281,7 +228,7 @@ pub fn generate_lib(
         lib_content.push_str(&format!(
             "#[cfg(feature = \"offchain\")]\n\
              pub fn get_{}_pda({}) -> (naclac_client::Address, u8) {{\n",
-            AsSnakeCase(&acc_name),
+            helper_name,
             params_str
         ));
         for def in &local_defs {

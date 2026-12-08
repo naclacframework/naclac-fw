@@ -1,3 +1,4 @@
+#![allow(unexpected_cfgs)]
 // 64 accounts, the most the pinocchio runtime reads, is valid.
 use naclac_lang::prelude::*;
 

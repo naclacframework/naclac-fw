@@ -31,23 +31,24 @@ pub(super) fn has_safety_doc_comment(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
-/// The most seeds a PDA derivation takes; mirrors `naclac_lang`'s
-/// `MAX_PDA_SEEDS`, which the derivation functions `assert!` at runtime.
-const MAX_PDA_SEEDS: usize = 16;
+/// The most seeds a `seeds = [...]` list may hold. The bump is one more, and
+/// with it a PDA takes at most `naclac_lang`'s `MAX_PDA_SEEDS` (16), the
+/// runtime's limit for `create_program_address`.
+const MAX_LIST_SEEDS: usize = 15;
 
 /// The longest single PDA seed, in bytes.
 const MAX_PDA_SEED_LEN: usize = 32;
 
-/// Rejects a `seeds = [...]` list with more than `MAX_PDA_SEEDS` entries or a
+/// Rejects a `seeds = [...]` list with more than `MAX_LIST_SEEDS` entries or a
 /// literal entry (`b"..."` or `"..."`) longer than `MAX_PDA_SEED_LEN` bytes.
 /// Non-literal entries can't be measured at expansion time and are not checked.
 fn check_seed_limits(seed_array: &syn::ExprArray) -> syn::Result<()> {
-    if seed_array.elems.len() > MAX_PDA_SEEDS {
+    if seed_array.elems.len() > MAX_LIST_SEEDS {
         return Err(syn::Error::new_spanned(
             seed_array,
             format!(
-                "Naclac Error: `seeds` lists {} seeds, but a PDA takes at most {MAX_PDA_SEEDS}. \
-                 Remove some or combine them into one seed.",
+                "Naclac Error: `seeds` lists {} seeds, but a PDA takes at most {MAX_LIST_SEEDS} \
+                 besides the bump. Remove some or combine them into one seed.",
                 seed_array.elems.len()
             ),
         ));
@@ -258,6 +259,7 @@ pub(super) fn finish(
         ));
     }
 
+    let address_written = address.is_some();
     let mut final_address = address;
     if final_address.is_none() {
         if crate::type_classify::is_exactly(&ty, "Program") {
@@ -304,6 +306,7 @@ pub(super) fn finish(
         relations,
         owner,
         address: final_address,
+        address_written,
         realloc,
         extra_accounts,
         plugin_constraints,

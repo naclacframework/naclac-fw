@@ -129,6 +129,7 @@ fn loadable_impl(shared: &Shared, cfg: &TokenStream, variant: &Variant) -> Token
     let field_loaders = &variant.field_loaders;
     let struct_instantiation = shared.struct_instantiation();
     let relational_checks = &shared.relational_checks;
+    let created_flag_decls = crate::accounts::field::checks::created_flag_decls(shared.fields);
     let remaining_dup_check = remaining_dup_check(shared);
     quote! {
         #cfg
@@ -151,6 +152,7 @@ fn loadable_impl(shared: &Shared, cfg: &TokenStream, variant: &Variant) -> Token
                 let __views = accounts;
                 #ix_deserializer
                 let __naclac_rent = naclac_lang::prelude::LazyRent::default();
+                #created_flag_decls
                 #(#field_loaders)*
                 let remaining_accounts = &accounts[#n_declared_accounts..];
                 let mut __me = Self { #(#struct_instantiation),* };
