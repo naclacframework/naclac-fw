@@ -1,0 +1,68 @@
+# Builds tests/layout-bench for SBF and writes the per-operation instruction
+# counts (native repr(C), alignment-1 wrapper types, repr(C, packed)) to the
+# job summary. Runs on pushes to pending that touch the bench, or by hand.
+
+name: Layout bench
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - pending
+    paths:
+      - tests/layout-bench/**
+      - .github/workflows/layout-bench.yml
+
+concurrency:
+  group: layout-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bench:
+    name: layout bench (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [v3]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Solana toolchain
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: solana-${{ runner.os }}-platform-tools-v1.58
+
+      - name: Install Solana CLI
+        run: |
+          if [ ! -x "$HOME/.local/share/solana/install/active_release/bin/cargo-build-sbf" ]; then
+            sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
+          fi
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+
+      - name: Run the bench
+        env:
+          TOOLS_VERSION: v1.58
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -o pipefail
+          bash tests/layout-bench/run.sh | tee "$RUNNER_TEMP/bench.txt"
+          {
+            echo "### Layout bench, platform-tools v1.58, arch ${{ matrix.arch }}"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/bench.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

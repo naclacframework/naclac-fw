@@ -1,9 +1,9 @@
 //! Compares what the same account-field operations cost on SBF in three
-//! layouts: native fields (`Native`, naclac's current layout), alignment-1
+//! layouts: native fields in a `#[repr(C)]` struct (`Native`), alignment-1
 //! wrapper fields (`Packed`, Quasar's layout: every integer is a byte array
 //! read and written with `from_le_bytes`/`to_le_bytes`, as in zeropod's
 //! `PodU64`), and plain integer fields in a `#[repr(C, packed)]` struct
-//! (`Repacked`, alignment 1 with no wrapper types).
+//! (`Repacked`, naclac's layout: alignment 1 with no wrapper types).
 //!
 //! Each function is exported unmangled and never inlined so `run.sh` can count
 //! the instructions of its compiled body. For every operation the functions

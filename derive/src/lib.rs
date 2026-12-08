@@ -34,7 +34,7 @@ use proc_macro::TokenStream;
 
 /// Defines an on-chain account data structure.
 ///
-/// In the `bytemuck` layout (on either runtime), generates a `#[repr(C)]`
+/// In the `bytemuck` layout (on either runtime), generates a `#[repr(C, packed)]`
 /// struct with `Pod`/`Zeroable`/`NaclacPod` impls for raw byte-cast access. In
 /// the `borsh` layout, generates standard `BorshSerialize`/`BorshDeserialize` impls instead.
 ///
@@ -66,8 +66,8 @@ pub fn account(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// floats, checked-math-rewrites arithmetic operators, catches literal
 /// overflow/div-by-zero at compile time, and (via attribute args) supports
 /// rounding control, decimal-scale tracking, proptest fuzz-test generation,
-/// and Kani proof-harness generation. See `system.rs`'s module docs for the
-/// full attribute syntax.
+/// and Kani proof-harness generation. See `system/mod.rs`'s module docs for
+/// the full attribute syntax.
 #[proc_macro_attribute]
 pub fn system(attr: TokenStream, item: TokenStream) -> TokenStream {
     system::expand(attr, item)
@@ -107,8 +107,8 @@ pub fn error_code(attr: TokenStream, item: TokenStream) -> TokenStream {
 
 /// Defines an event struct.
 ///
-/// In the `bytemuck` layout, generates allocator-free event emission logic
-/// directly into the Solana runtime via `sol_invoke`.
+/// In the `bytemuck` layout, `emit` logs the discriminator and the struct's
+/// bytes with `sol_log_data` without allocating.
 #[proc_macro_attribute]
 pub fn event(attr: TokenStream, item: TokenStream) -> TokenStream {
     event::expand(attr, item)
