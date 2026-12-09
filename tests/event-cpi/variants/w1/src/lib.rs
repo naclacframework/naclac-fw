@@ -10,8 +10,8 @@ use instructions::*;
 
 // Instruction discriminators are 1 byte and the event's is 4: the two
 // categories' widths are independent, and the reserved event-CPI tag takes the
-// instruction width. `emit_a` and `emit_b` share one `#[event_cpi]` accounts
-// struct; `quiet` uses a struct without it.
+// instruction width. `emit_a`, `emit_b` and `emit_bulky` share one
+// `#[event_cpi]` accounts struct; `quiet` uses a struct without it.
 #[program]
 pub mod event_cpi_widths_borsh {
     #[discriminator = 1]
@@ -27,5 +27,10 @@ pub mod event_cpi_widths_borsh {
     #[discriminator = 3]
     pub fn quiet(ctx: Context<Quiet>) -> Result {
         quiet::quiet(ctx)
+    }
+
+    #[discriminator = 4]
+    pub fn emit_bulky(ctx: Context<EmitTick>) -> Result {
+        emit_tick::emit_bulky(ctx)
     }
 }

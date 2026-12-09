@@ -1,16 +1,11 @@
-//! # Event Emission Routing
+//! # Event emission support
 //!
-//! Exposes a unified `emit_event` function that dynamically routes event logging
-//! to the backend selected by the runtime and layout features.
+//! The runtime helpers behind `#[event]`'s generated `emit` and `emit_cpi!`.
 
 #[cfg(feature = "borsh")]
 mod borsh;
-#[cfg(all(feature = "bytemuck", feature = "pinocchio"))]
-mod pinocchio;
 #[cfg(feature = "wincode")]
 mod wincode;
-#[cfg(all(feature = "bytemuck", not(feature = "pinocchio")))]
-mod zero_copy;
 
 #[cfg(feature = "borsh")]
 pub fn emit_event<T: crate::borsh::BorshSerialize>(event: &T, discriminator: &[u8]) {
@@ -40,54 +35,31 @@ where
     wincode::with_frame(tag, discriminator, event, send)
 }
 
-#[cfg(all(feature = "bytemuck", not(feature = "pinocchio")))]
-pub fn emit_event<T: bytemuck::Pod>(event: &T, discriminator: &[u8]) {
-    zero_copy::emit(event, discriminator);
-}
+/// The widest self-CPI dispatch tag: it is as wide as an instruction
+/// discriminator, which is at most 8 bytes.
+pub const MAX_EVENT_CPI_TAG_LEN: usize = 8;
 
-#[cfg(all(feature = "bytemuck", feature = "pinocchio"))]
-pub fn emit_event<T: bytemuck::Pod>(event: &T, discriminator: &[u8]) {
-    pinocchio::emit(event, discriminator);
-}
-
-/// Joined self-CPI payloads up to this many bytes are built on the stack (no
-/// heap allocation); a fixed-size zero-copy event is far below it. Uninitialised
-/// stack costs nothing to reserve, so the size only bounds frame usage, which
-/// SBF caps at 4 KiB per frame.
-const EVENT_CPI_STACK_BYTES: usize = 512;
-
-/// Calls `send` with `parts` joined into one contiguous slice. Joins on the
-/// stack when it fits `EVENT_CPI_STACK_BYTES`, otherwise panics.
+/// Calls `send` with `parts` joined into one contiguous slice built in a stack
+/// buffer of `N` bytes. A caller sizes `N` from the parts' own maximum, so the
+/// join cannot overflow; it panics if it would.
 #[inline(always)]
-pub fn with_concat<R>(parts: &[&[u8]], send: impl FnOnce(&[u8]) -> R) -> R {
-    match try_with_concat(parts, send) {
-        Some(result) => result,
-        None => panic!("event too large"),
-    }
-}
-
-/// Like [`with_concat`], but returns `None` without calling `send` when the
-/// joined length exceeds `EVENT_CPI_STACK_BYTES`, so the caller can fall back.
-#[inline(always)]
-pub fn try_with_concat<R>(parts: &[&[u8]], send: impl FnOnce(&[u8]) -> R) -> Option<R> {
+pub fn with_concat<const N: usize, R>(parts: &[&[u8]], send: impl FnOnce(&[u8]) -> R) -> R {
     let mut total: usize = 0;
     for part in parts {
-        total = total.checked_add(part.len())?;
+        total = total.checked_add(part.len()).expect("event too large");
     }
-    if total > EVENT_CPI_STACK_BYTES {
-        return None;
-    }
-    let mut buffer = [core::mem::MaybeUninit::<u8>::uninit(); EVENT_CPI_STACK_BYTES];
+    assert!(total <= N, "event too large");
+    let mut buffer = [core::mem::MaybeUninit::<u8>::uninit(); N];
     let base = buffer.as_mut_ptr().cast::<u8>();
     let mut offset = 0;
     for part in parts {
-        // SAFETY: `offset + part.len() <= total <= EVENT_CPI_STACK_BYTES`,
-        // and `part` cannot overlap this local buffer.
+        // SAFETY: `offset + part.len() <= total <= N`, and `part` cannot
+        // overlap this local buffer.
         unsafe { core::ptr::copy_nonoverlapping(part.as_ptr(), base.add(offset), part.len()) };
         offset += part.len();
     }
     // SAFETY: the copies above initialised exactly `buffer[..total]`.
-    Some(send(unsafe { core::slice::from_raw_parts(base, total) }))
+    send(unsafe { core::slice::from_raw_parts(base, total) })
 }
 
 /// A stack buffer of exactly `LEN` bytes, filled front to back by `push`/
@@ -341,18 +313,28 @@ mod event_frame_tests {
     }
 
     #[test]
-    fn try_with_concat_joins_parts() {
+    fn with_concat_joins_parts() {
         let mut out = [0u8; 3];
-        let joined = try_with_concat(&[&[1u8, 2][..], &[3u8][..]], |bytes| {
+        let joined = with_concat::<8, _>(&[&[1u8, 2][..], &[3u8][..]], |bytes| {
             out.copy_from_slice(bytes);
             bytes.len()
         });
-        assert!(joined == Some(3) && out == [1, 2, 3]);
+        assert!(joined == 3 && out == [1, 2, 3]);
     }
 
     #[test]
-    fn try_with_concat_declines_oversized_input() {
-        let big = [0u8; EVENT_CPI_STACK_BYTES + 1];
-        assert!(try_with_concat(&[&big[..]], |_| ()).is_none());
+    fn with_concat_holds_a_join_of_exactly_n_bytes() {
+        let big = [7u8; 1_500];
+        let joined = with_concat::<1_503, _>(&[&[1u8, 2][..], &[3u8][..], &big[..]], |bytes| {
+            (bytes.len(), bytes[0], bytes[2], bytes[1_502])
+        });
+        assert!(joined == (1_503, 1, 3, 7));
+    }
+
+    #[test]
+    #[should_panic(expected = "event too large")]
+    fn with_concat_panics_when_the_join_exceeds_n() {
+        let big = [0u8; 5];
+        with_concat::<4, _>(&[&big[..]], |_| ());
     }
 }

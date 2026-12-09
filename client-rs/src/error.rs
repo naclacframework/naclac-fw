@@ -1,6 +1,6 @@
 use {
     naclac_core::error::FRAMEWORK_ERROR_BASE, solana_instruction_error::InstructionError,
-    thiserror::Error,
+    solana_transaction::TransactionError, thiserror::Error,
 };
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -213,6 +213,12 @@ pub enum NaclacClientError {
         instruction_err: InstructionError,
         logs: Vec<String>,
         translated_msg: String,
+    },
+
+    #[error("Transaction rejected: {error} (logs: {logs:?})")]
+    TransactionRejected {
+        error: TransactionError,
+        logs: Vec<String>,
     },
 
     #[error("Deserialization error: {0}")]

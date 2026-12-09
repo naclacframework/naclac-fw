@@ -250,7 +250,10 @@ impl<'a> InstructionBuilder<'a> {
                         meta.compute_units_consumed
                     );
                 }
-                Err(NaclacClientError::TransactionFailed { logs, .. }) => {
+                Err(
+                    NaclacClientError::TransactionFailed { logs, .. }
+                    | NaclacClientError::TransactionRejected { logs, .. },
+                ) => {
                     for line in logs {
                         let _ = writeln!(block, "{line}");
                     }
@@ -284,7 +287,10 @@ impl<'a> InstructionBuilder<'a> {
                         meta.compute_units_consumed
                     );
                 }
-                Err(NaclacClientError::TransactionFailed { logs, .. }) => {
+                Err(
+                    NaclacClientError::TransactionFailed { logs, .. }
+                    | NaclacClientError::TransactionRejected { logs, .. },
+                ) => {
                     for line in logs {
                         let _ = writeln!(block, "{line}");
                     }

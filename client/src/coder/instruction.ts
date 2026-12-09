@@ -121,6 +121,30 @@ export function decodeAccountData(
 }
 
 /**
+ * Like `decodeAccountData`, for an event: the fields must use up `data`
+ * exactly. An account may be larger than its struct; an event written by the
+ * program never is, so bytes left over mean the client is out of date.
+ *
+ * @throws If `data` is shorter than the fields, or bytes remain after them.
+ */
+export function decodeEventData(
+  fields: readonly { name: string; type: string | Record<string, unknown> }[],
+  data: Uint8Array,
+  definedTypes?: readonly any[],
+  isZeroCopy = false,
+  dataOffset = 8
+): Record<string, unknown> {
+  const codec = getStructFieldsCodec(fields as any[], definedTypes, isZeroCopy);
+  const [value, end] = codec.read(data, dataOffset);
+  if (end !== data.length) {
+    throw new Error(
+      `[Naclac] ${data.length - end} unexpected byte(s) follow the event's fields; regenerate the client from the program's current IDL.`
+    );
+  }
+  return value as Record<string, unknown>;
+}
+
+/**
  * Like `decodeAccountData`, but first requires `data` to start with
  * `discriminator`, so an account of a different type (or an uninitialized
  * one) is rejected instead of being decoded as garbage.

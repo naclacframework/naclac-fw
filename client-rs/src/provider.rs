@@ -149,54 +149,141 @@ fn inner_instructions_from_rpc(
     resolve_ui_inner_instructions(&keys, list)
 }
 
-/// Splits one `Program data:` log line into `(discriminator, payload)`. A
-/// single base64 chunk carries both concatenated, split at `disc_len`; two or
-/// more chunks are `[discriminator, payload]` as emitted by the zero-copy path.
-fn extract_event_bytes(parts: &[&str], disc_len: usize) -> Option<(Vec<u8>, Vec<u8>)> {
-    use base64::Engine;
-    if parts.is_empty() {
-        return None;
+/// The metadata of an already-processed transaction fetched with binary
+/// encoding. A failed transaction is an error, and so is a response whose node
+/// omitted the metadata, the logs or the compute units.
+#[cfg(feature = "rpc")]
+fn metadata_from_rpc_transaction(
+    signature: Signature,
+    encoded: solana_transaction_status_client_types::EncodedTransactionWithStatusMeta,
+) -> Result<NaclacTransactionMetadata, NaclacClientError> {
+    use {
+        base64::Engine,
+        solana_transaction_status_client_types::option_serializer::OptionSerializer,
+    };
+    let omitted = |what: &str| {
+        NaclacClientError::RpcError(format!(
+            "The node returned no {what} for transaction {signature}"
+        ))
+    };
+    let inner_instructions = inner_instructions_from_rpc(&encoded);
+    let Some(meta) = encoded.meta else {
+        return Err(omitted("metadata"));
+    };
+    let OptionSerializer::Some(logs) = meta.log_messages else {
+        return Err(omitted("log messages"));
+    };
+    if let Some(err) = meta.err {
+        let err: TransactionError = err.into();
+        return Err(translate_transaction_failure(&err, logs, None));
     }
-    if parts.len() == 1 {
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(parts[0])
-            .ok()?;
-        if bytes.len() >= disc_len {
-            let disc = bytes[..disc_len].to_vec();
-            let payload = bytes[disc_len..].to_vec();
-            Some((disc, payload))
-        } else {
-            None
+    let OptionSerializer::Some(compute_units_consumed) = meta.compute_units_consumed else {
+        return Err(omitted("compute units"));
+    };
+    let return_data = match meta.return_data {
+        OptionSerializer::Some(data) => base64::engine::general_purpose::STANDARD
+            .decode(&data.data.0)
+            .map_err(|error| {
+                NaclacClientError::RpcError(format!(
+                    "The return data of transaction {signature} is not valid base64: {error}"
+                ))
+            })?,
+        _ => Vec::new(),
+    };
+    Ok(NaclacTransactionMetadata {
+        signature,
+        logs,
+        compute_units_consumed,
+        return_data,
+        inner_instructions,
+    })
+}
+
+/// The `Program data:` lines that `program` itself wrote, as their base64 field
+/// lists, in log order. The runtime brackets each program's output with
+/// `Program <id> invoke [n]` and `Program <id> success` / `failed`, and a line
+/// belongs to the program on top of that stack. A program cannot forge a
+/// bracket: everything it logs is prefixed `Program log:` or `Program data:`,
+/// and a bracket carries a base58 program id.
+fn program_data_fields<'a>(logs: &'a [String], program: &Address) -> Vec<&'a str> {
+    let program = program.to_string();
+    let mut stack: Vec<&str> = Vec::new();
+    let mut fields = Vec::new();
+    for line in logs {
+        if let Some(data) = line.strip_prefix("Program data: ") {
+            if stack.last().copied() == Some(program.as_str()) {
+                fields.push(data);
+            }
+            continue;
         }
-    } else {
-        let disc = base64::engine::general_purpose::STANDARD
-            .decode(parts[0])
-            .ok()?;
-        let payload = base64::engine::general_purpose::STANDARD
-            .decode(parts[1])
-            .ok()?;
-        Some((disc, payload))
+        let Some((id, tail)) = line
+            .strip_prefix("Program ")
+            .and_then(|rest| rest.split_once(' '))
+        else {
+            continue;
+        };
+        if !bs58::decode(id)
+            .into_vec()
+            .is_ok_and(|bytes| bytes.len() == 32)
+        {
+            continue;
+        }
+        if tail.starts_with("invoke [") {
+            stack.push(id);
+        } else if tail == "success" || tail.starts_with("failed") {
+            stack.pop();
+        }
     }
+    fields
+}
+
+/// The payload after `discriminator` in one `Program data:` line's fields, or
+/// `None` when the line is not an event with that discriminator. A line whose
+/// first field starts with `discriminator` but carries more than one field is
+/// an error: a naclac event is always logged as one field.
+fn event_payload(fields: &str, discriminator: &[u8]) -> Result<Option<Vec<u8>>, NaclacClientError> {
+    use base64::Engine;
+    let mut chunks = fields.split_whitespace();
+    let Some(first) = chunks.next() else {
+        return Ok(None);
+    };
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(first) else {
+        return Ok(None);
+    };
+    if !bytes.starts_with(discriminator) {
+        return Ok(None);
+    }
+    if chunks.next().is_some() {
+        return Err(NaclacClientError::DeserializationError(
+            "An event is logged as one data field, but this line has several".to_string(),
+        ));
+    }
+    Ok(Some(bytes[discriminator.len()..].to_vec()))
+}
+
+fn trailing_bytes_error<T>(remaining: usize) -> NaclacClientError {
+    NaclacClientError::DeserializationError(format!(
+        "{remaining} unexpected byte(s) after the fields of event {}; regenerate the client",
+        std::any::type_name::<T>()
+    ))
 }
 
 impl NaclacTransactionMetadata {
-    /// Every `(discriminator, payload)` pair in this transaction that could
-    /// be an event of `T`'s program: first those `emit()` wrote to the logs
-    /// (in log order), then those `emit_cpi!` sent as self-CPIs (in execution
-    /// order). A CPI-emitted event is accepted only from an invocation of
-    /// `T::PROGRAM_ID` whose first account is that program's own
-    /// `event_authority` PDA and whose data starts with `T::CPI_TAG` — the
-    /// program's receive arm rejects the call unless that PDA actually signed.
-    fn event_frames<T: NaclacEvent>(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
-        let disc_len = T::DISCRIMINATOR.len();
-        let mut frames = Vec::new();
+    /// The payload, after the discriminator, of every event of `T` in this
+    /// transaction: first those `emit()` wrote to the logs (in log order), then
+    /// those `emit_cpi!` sent as self-CPIs (in execution order). A log line
+    /// counts only when `T::PROGRAM_ID` itself wrote it. A CPI-emitted event is
+    /// accepted only from an invocation of `T::PROGRAM_ID` whose first account
+    /// is that program's own `event_authority` PDA and whose data starts with
+    /// `T::CPI_TAG` — the program's receive arm rejects the call unless that
+    /// PDA actually signed.
+    fn event_payloads<T: NaclacEvent>(&self) -> Result<Vec<Vec<u8>>, NaclacClientError> {
+        let discriminator = T::DISCRIMINATOR;
+        let mut payloads = Vec::new();
 
-        for log in &self.logs {
-            if let Some(data_str) = log.strip_prefix("Program data: ") {
-                let parts: Vec<&str> = data_str.split_whitespace().collect();
-                if let Some(frame) = extract_event_bytes(&parts, disc_len) {
-                    frames.push(frame);
-                }
+        for fields in program_data_fields(&self.logs, &T::PROGRAM_ID) {
+            if let Some(payload) = event_payload(fields, discriminator)? {
+                payloads.push(payload);
             }
         }
 
@@ -210,89 +297,94 @@ impl NaclacTransactionMetadata {
                 if call.program_id == T::PROGRAM_ID
                     && call.accounts.first() == Some(&event_authority)
                     && call.data.starts_with(tag)
-                    && call.data.len() >= tag.len() + disc_len
+                    && call.data.len() >= tag.len() + discriminator.len()
                 {
                     let body = &call.data[tag.len()..];
-                    frames.push((body[..disc_len].to_vec(), body[disc_len..].to_vec()));
+                    if body.starts_with(discriminator) {
+                        payloads.push(body[discriminator.len()..].to_vec());
+                    }
                 }
             }
         }
-        frames
+        Ok(payloads)
     }
 
     /// Parses Borsh-serialized events of type `T` from the transaction's
     /// logs and, for a program using `#[event_cpi]`, its inner instructions. An
-    /// event of type `T` that does not decode is an error, not a left-out event.
+    /// event of type `T` that does not decode, or that leaves bytes unread after
+    /// its fields, is an error, not a left-out event.
     pub fn parse_events_borsh<T: borsh::BorshDeserialize + NaclacEvent>(
         &self,
     ) -> Result<Vec<T>, NaclacClientError> {
         let mut events = Vec::new();
-        for (disc_bytes, payload_bytes) in self.event_frames::<T>() {
-            if disc_bytes == T::DISCRIMINATOR {
-                let mut reader = &payload_bytes[..];
-                let event = T::deserialize(&mut reader).map_err(|error| {
-                    NaclacClientError::DeserializationError(format!(
-                        "Event data failed to decode: {error:?}"
-                    ))
-                })?;
-                events.push(event);
+        for payload in self.event_payloads::<T>()? {
+            let mut reader = &payload[..];
+            let event = T::deserialize(&mut reader).map_err(|error| {
+                NaclacClientError::DeserializationError(format!(
+                    "Event data failed to decode: {error:?}"
+                ))
+            })?;
+            if !reader.is_empty() {
+                return Err(trailing_bytes_error::<T>(reader.len()));
             }
+            events.push(event);
         }
         Ok(events)
     }
 
     /// Parses Wincode-serialized events of type `T` from the transaction's
     /// logs and, for a program using `#[event_cpi]`, its inner instructions. An
-    /// event of type `T` that does not decode is an error, not a left-out event.
+    /// event of type `T` that does not decode, or that leaves bytes unread after
+    /// its fields, is an error, not a left-out event.
     pub fn parse_events_wincode<
         T: wincode::SchemaReadOwned<crate::wincode_config::Config, Dst = T> + NaclacEvent,
     >(
         &self,
     ) -> Result<Vec<T>, NaclacClientError> {
         let mut events = Vec::new();
-        for (disc_bytes, payload_bytes) in self.event_frames::<T>() {
-            if disc_bytes == T::DISCRIMINATOR {
-                let mut reader = &payload_bytes[..];
-                let decoded: Result<T, _> =
-                    wincode::config::deserialize_from(&mut reader, crate::wincode_config::CONFIG);
-                let event = decoded.map_err(|error| {
-                    NaclacClientError::DeserializationError(format!(
-                        "Event data failed to decode: {error:?}"
-                    ))
-                })?;
-                events.push(event);
+        for payload in self.event_payloads::<T>()? {
+            let mut reader = &payload[..];
+            let decoded: Result<T, _> =
+                wincode::config::deserialize_from(&mut reader, crate::wincode_config::CONFIG);
+            let event = decoded.map_err(|error| {
+                NaclacClientError::DeserializationError(format!(
+                    "Event data failed to decode: {error:?}"
+                ))
+            })?;
+            if !reader.is_empty() {
+                return Err(trailing_bytes_error::<T>(reader.len()));
             }
+            events.push(event);
         }
         Ok(events)
     }
 
     /// Parses Zero-Copy (bytemuck Pod) events of type `T` from the
     /// transaction's logs and, for a program using `#[event_cpi]`, its inner
-    /// instructions. An event of type `T` whose bytes fail validation (a length
-    /// above a list's capacity, a flag byte other than 0 or 1) is an error, not
-    /// a left-out or reinterpreted event.
+    /// instructions. An event of type `T` whose payload is not exactly the size
+    /// of `T`, or whose bytes fail validation (a length above a list's
+    /// capacity, a flag byte other than 0 or 1), is an error, not a left-out or
+    /// reinterpreted event.
     pub fn parse_events_zero_copy<T: bytemuck::Pod + naclac_pod::PodValidate + NaclacEvent>(
         &self,
     ) -> Result<Vec<T>, NaclacClientError> {
         let mut events = Vec::new();
-        for (disc_bytes, payload_bytes) in self.event_frames::<T>() {
-            if disc_bytes == T::DISCRIMINATOR {
-                let size = std::mem::size_of::<T>();
-                if payload_bytes.len() < size {
-                    return Err(NaclacClientError::DeserializationError(format!(
-                        "Event data is {} bytes, shorter than the {size} bytes expected",
-                        payload_bytes.len()
-                    )));
-                }
-                let bytes = &payload_bytes[0..size];
-                T::validate_bytes(bytes).map_err(|error| {
-                    NaclacClientError::DeserializationError(format!(
-                        "Event data failed validation: {}",
-                        error.description()
-                    ))
-                })?;
-                events.push(bytemuck::pod_read_unaligned(bytes));
+        for payload in self.event_payloads::<T>()? {
+            let size = std::mem::size_of::<T>();
+            if payload.len() != size {
+                return Err(NaclacClientError::DeserializationError(format!(
+                    "Event data is {} bytes, expected exactly {size} for event {}",
+                    payload.len(),
+                    std::any::type_name::<T>()
+                )));
             }
+            T::validate_bytes(&payload).map_err(|error| {
+                NaclacClientError::DeserializationError(format!(
+                    "Event data failed validation: {}",
+                    error.description()
+                ))
+            })?;
+            events.push(bytemuck::pod_read_unaligned(&payload));
         }
         Ok(events)
     }
@@ -441,24 +533,18 @@ pub fn translate_transaction_failure(
     logs: Vec<String>,
     account_names: Option<&[&str]>,
 ) -> NaclacClientError {
-    let (ins_err, err_code) = match err {
-        TransactionError::InstructionError(_idx, ix_err) => {
-            let code = if let InstructionError::Custom(c) = ix_err {
-                Some(*c)
-            } else {
-                None
-            };
-            (ix_err.clone(), code)
-        }
-        _ => (InstructionError::GenericError, None),
+    let TransactionError::InstructionError(_idx, ix_err) = err else {
+        return NaclacClientError::TransactionRejected {
+            error: err.clone(),
+            logs,
+        };
     };
-    let translated_msg = if let Some(code) = err_code {
-        translate_error_code(code, account_names, &logs)
-    } else {
-        format!("{:?}", err)
+    let translated_msg = match ix_err {
+        InstructionError::Custom(code) => translate_error_code(*code, account_names, &logs),
+        _ => format!("{:?}", err),
     };
     NaclacClientError::TransactionFailed {
-        instruction_err: ins_err,
+        instruction_err: ix_err.clone(),
         logs,
         translated_msg,
     }
@@ -619,9 +705,15 @@ impl NaclacProvider {
                             vtx.message.static_account_keys(),
                             &meta.inner_instructions,
                         );
-                        if let Ok(mut cache) = self.inner_instruction_cache.lock() {
-                            cache.insert(meta.signature, inner_instructions.clone());
-                        }
+                        self.inner_instruction_cache
+                            .lock()
+                            .map_err(|e| {
+                                NaclacClientError::General(format!(
+                                    "Failed to lock the inner-instruction cache: {}",
+                                    e
+                                ))
+                            })?
+                            .insert(meta.signature, inner_instructions.clone());
                         Ok(NaclacTransactionMetadata {
                             signature: meta.signature,
                             logs: meta.logs,
@@ -643,99 +735,44 @@ impl NaclacProvider {
                     .send_and_confirm_transaction_with_spinner_and_commitment(vtx, self.commitment)
                 {
                     Ok(sig) => {
-                        let mut logs = Vec::new();
-                        let mut compute_units_consumed = 0;
-                        let mut return_data = Vec::new();
-                        let mut inner_instructions = None;
-                        if let Ok(tx_response) = client.get_transaction_with_config(
-                            &sig,
-                            solana_rpc_client_api::config::RpcTransactionConfig {
-                                encoding: Some(
-                                    solana_transaction_status_client_types::UiTransactionEncoding::Base64,
-                                ),
-                                commitment: Some(self.commitment),
-                                max_supported_transaction_version: Some(1),
-                            },
-                        ) {
-                            inner_instructions =
-                                inner_instructions_from_rpc(&tx_response.transaction);
-                            if let Some(meta) = tx_response.transaction.meta {
-                                if let solana_transaction_status_client_types::option_serializer::OptionSerializer::Some(l) = meta.log_messages {
-                                    logs = l;
-                                }
-                                compute_units_consumed = meta.compute_units_consumed.unwrap_or(0);
-                                if let solana_transaction_status_client_types::option_serializer::OptionSerializer::Some(rd) = meta.return_data {
-                                    use base64::Engine;
-                                    return_data = base64::engine::general_purpose::STANDARD
-                                        .decode(&rd.data.0)
-                                        .unwrap_or_default();
-                                }
-                            }
-                        }
-                        Ok(NaclacTransactionMetadata {
-                            signature: sig,
-                            logs,
-                            compute_units_consumed,
-                            return_data,
-                            inner_instructions,
-                        })
+                        let tx_response = client
+                            .get_transaction_with_config(
+                                &sig,
+                                solana_rpc_client_api::config::RpcTransactionConfig {
+                                    encoding: Some(
+                                        solana_transaction_status_client_types::UiTransactionEncoding::Base64,
+                                    ),
+                                    commitment: Some(self.commitment),
+                                    max_supported_transaction_version: Some(1),
+                                },
+                            )
+                            .map_err(|e| {
+                                NaclacClientError::RpcError(format!(
+                                    "Transaction {sig} was confirmed, but fetching it failed: {e}. \
+                                     Call get_transaction to retry."
+                                ))
+                            })?;
+                        metadata_from_rpc_transaction(sig, tx_response.transaction)
                     }
                     Err(client_err) => {
-                        let mut translated = format!("{:?}", client_err);
-                        let mut ins_err = InstructionError::GenericError;
-                        let mut tx_err_opt = None;
-                        let mut tx_logs = Vec::new();
-
-                        if let solana_rpc_client_api::client_error::ErrorKind::TransactionError(
-                            tx_err,
-                        ) = &*client_err.kind
-                        {
-                            tx_err_opt = Some(tx_err.clone());
-                        } else if let solana_rpc_client_api::client_error::ErrorKind::RpcError(
-                            rpc_err,
-                        ) = &*client_err.kind
-                        {
-                            let err_str = format!("{:?}", rpc_err);
-                            if let Some(custom_idx) = err_str.find("Custom(") {
-                                let start = custom_idx + "Custom(".len();
-                                if let Some(end) = err_str[start..].find(')') {
-                                    if let Ok(code) = err_str[start..start + end].parse::<u32>() {
-                                        tx_err_opt = Some(TransactionError::InstructionError(
-                                            0,
-                                            InstructionError::Custom(code),
-                                        ));
-                                    }
-                                }
-                            }
-                            if let Some(logs_idx) = err_str.find("logs: Some([") {
-                                let start = logs_idx + "logs: Some([".len();
-                                if let Some(end) = err_str[start..].find("])") {
-                                    let logs_block = &err_str[start..start + end];
-                                    for log_line in logs_block.split("\", \"") {
-                                        let clean_line =
-                                            log_line.trim_matches('"').replace("\\\"", "\"");
-                                        if !clean_line.is_empty() {
-                                            tx_logs.push(clean_line);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if let Some(TransactionError::InstructionError(_ix_index, ix_err)) =
-                            tx_err_opt
-                        {
-                            ins_err = ix_err.clone();
-                            if let InstructionError::Custom(code) = ix_err {
-                                translated = translate_error_code(code, account_names, &tx_logs);
-                            }
-                        }
-
-                        Err(NaclacClientError::TransactionFailed {
-                            instruction_err: ins_err,
-                            logs: tx_logs,
-                            translated_msg: translated,
-                        })
+                        use solana_rpc_client_api::{
+                            client_error::ErrorKind,
+                            request::{RpcError, RpcResponseErrorData},
+                        };
+                        let Some(tx_err) = client_err.kind.get_transaction_error() else {
+                            return Err(NaclacClientError::RpcError(format!(
+                                "Sending the transaction failed: {client_err}"
+                            )));
+                        };
+                        let logs = match &*client_err.kind {
+                            ErrorKind::RpcError(RpcError::RpcResponseError {
+                                data:
+                                    RpcResponseErrorData::SendTransactionPreflightFailure(failure),
+                                ..
+                            }) => failure.logs.clone().unwrap_or_default(),
+                            _ => Vec::new(),
+                        };
+                        Err(translate_transaction_failure(&tx_err, logs, account_names))
                     }
                 }
             }
@@ -797,21 +834,38 @@ impl NaclacProvider {
                         ))
                     })?;
                 let sim = response.value;
-                let logs = sim.logs.unwrap_or_default();
                 if let Some(err) = sim.err {
                     let err: TransactionError = err.into();
-                    return Err(translate_transaction_failure(&err, logs, account_names));
+                    return Err(translate_transaction_failure(
+                        &err,
+                        sim.logs.unwrap_or_default(),
+                        account_names,
+                    ));
                 }
-                let compute_units_consumed = sim.units_consumed.unwrap_or(0);
-                let return_data = sim
-                    .return_data
-                    .map(|rd| {
+                let omitted = |what: &str| {
+                    NaclacClientError::RpcError(format!(
+                        "The node returned no {what} for the simulation"
+                    ))
+                };
+                let Some(logs) = sim.logs else {
+                    return Err(omitted("logs"));
+                };
+                let Some(compute_units_consumed) = sim.units_consumed else {
+                    return Err(omitted("compute units"));
+                };
+                let return_data = match sim.return_data {
+                    Some(data) => {
                         use base64::Engine;
                         base64::engine::general_purpose::STANDARD
-                            .decode(&rd.data.0)
-                            .unwrap_or_default()
-                    })
-                    .unwrap_or_default();
+                            .decode(&data.data.0)
+                            .map_err(|error| {
+                                NaclacClientError::RpcError(format!(
+                                    "The simulation's return data is not valid base64: {error}"
+                                ))
+                            })?
+                    }
+                    None => Vec::new(),
+                };
                 let inner_instructions = sim.inner_instructions.as_ref().and_then(|list| {
                     let keys: Vec<solana_address::Address> = vtx
                         .message
@@ -849,18 +903,27 @@ impl NaclacProvider {
                     NaclacClientError::General(format!("Failed to lock LiteSVM: {}", e))
                 })?;
                 match svm.get_transaction(signature) {
-                    Some(Ok(meta)) => Ok(NaclacTransactionMetadata {
-                        signature: meta.signature,
-                        logs: meta.logs.clone(),
-                        compute_units_consumed: meta.compute_units_consumed,
-                        return_data: meta.return_data.data.clone(),
-                        inner_instructions: self
+                    Some(Ok(meta)) => {
+                        let inner_instructions = self
                             .inner_instruction_cache
                             .lock()
-                            .ok()
-                            .and_then(|cache| cache.get(signature).cloned())
-                            .flatten(),
-                    }),
+                            .map_err(|e| {
+                                NaclacClientError::General(format!(
+                                    "Failed to lock the inner-instruction cache: {}",
+                                    e
+                                ))
+                            })?
+                            .get(signature)
+                            .cloned()
+                            .flatten();
+                        Ok(NaclacTransactionMetadata {
+                            signature: meta.signature,
+                            logs: meta.logs.clone(),
+                            compute_units_consumed: meta.compute_units_consumed,
+                            return_data: meta.return_data.data.clone(),
+                            inner_instructions,
+                        })
+                    }
                     Some(Err(failed_meta)) => Err(translate_transaction_failure(
                         &failed_meta.err,
                         failed_meta.meta.logs.clone(),
@@ -891,34 +954,7 @@ impl NaclacProvider {
                             signature, e
                         ))
                     })?;
-                let mut logs = Vec::new();
-                let mut compute_units_consumed = 0;
-                let mut return_data = Vec::new();
-                let inner_instructions = inner_instructions_from_rpc(&tx_response.transaction);
-                if let Some(meta) = tx_response.transaction.meta {
-                    if let solana_transaction_status_client_types::option_serializer::OptionSerializer::Some(l) =
-                        meta.log_messages
-                    {
-                        logs = l;
-                    }
-                    compute_units_consumed = meta.compute_units_consumed.unwrap_or(0);
-                    if let solana_transaction_status_client_types::option_serializer::OptionSerializer::Some(
-                        rd,
-                    ) = meta.return_data
-                    {
-                        use base64::Engine;
-                        return_data = base64::engine::general_purpose::STANDARD
-                            .decode(&rd.data.0)
-                            .unwrap_or_default();
-                    }
-                }
-                Ok(NaclacTransactionMetadata {
-                    signature: *signature,
-                    logs,
-                    compute_units_consumed,
-                    return_data,
-                    inner_instructions,
-                })
+                metadata_from_rpc_transaction(*signature, tx_response.transaction)
             }
         }
     }
@@ -992,6 +1028,7 @@ impl NaclacProvider {
             #[cfg(feature = "rpc")]
             ClientBackend::Rpc(client) => {
                 use {
+                    base64::Engine,
                     solana_account_decoder_client_types::{UiAccountData, UiAccountEncoding},
                     solana_rpc_client_api::{
                         config::{RpcAccountInfoConfig, RpcProgramAccountsConfig},
@@ -1024,15 +1061,18 @@ impl NaclacProvider {
                     })?;
                 let mut results = Vec::new();
                 for (pk, ui_acct) in ui_accounts {
-                    let bytes = match &ui_acct.data {
-                        UiAccountData::Binary(encoded, _) => {
-                            use base64::Engine;
-                            base64::engine::general_purpose::STANDARD
-                                .decode(encoded)
-                                .unwrap_or_default()
-                        }
-                        UiAccountData::Json(_) | UiAccountData::LegacyBinary(_) => continue,
+                    let UiAccountData::Binary(encoded, _) = &ui_acct.data else {
+                        return Err(NaclacClientError::RpcError(format!(
+                            "The node returned account {pk} in an encoding other than base64"
+                        )));
                     };
+                    let bytes = base64::engine::general_purpose::STANDARD
+                        .decode(encoded)
+                        .map_err(|e| {
+                            NaclacClientError::RpcError(format!(
+                                "The data of account {pk} is not valid base64: {e}"
+                            ))
+                        })?;
                     let addr = solana_address::Address::new_from_array(pk.to_bytes());
                     results.push((addr, bytes));
                 }
@@ -1041,6 +1081,8 @@ impl NaclacProvider {
         }
     }
 
+    /// The lamport balance of `address`; an account that does not exist has a
+    /// balance of 0.
     pub fn get_balance(&self, address: &solana_address::Address) -> Result<u64, NaclacClientError> {
         let pubkey = Address::new_from_array(address.to_bytes());
         match &self.backend {
@@ -1249,7 +1291,9 @@ impl NaclacProvider {
     /// leave a new account underfunded. Only supported on a local backend
     /// (litesvm, or a custom one that implements [`Backend::set_account`]),
     /// since it writes ledger state that isn't reachable through a real
-    /// transaction.
+    /// transaction. An account that does not exist is created empty and owned
+    /// by the System Program, which is how a test makes a new account that
+    /// `airdrop` would refuse as underfunded.
     pub fn set_account_lamports(
         &self,
         address: &solana_address::Address,

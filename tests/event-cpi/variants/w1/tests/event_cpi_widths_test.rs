@@ -7,15 +7,18 @@
 
 use event_cpi_widths_borsh_client::{
     instructions::{
-        build_emit_a, build_emit_b, build_quiet, EmitAAccounts, EmitBAccounts, QuietAccounts,
+        build_emit_a, build_emit_b, build_emit_bulky, build_quiet, EmitAAccounts, EmitBAccounts,
+        EmitBulkyAccounts, QuietAccounts,
     },
-    types::{Ticked, PROGRAM_ID},
+    types::{Bulky, Ticked, PROGRAM_ID},
 };
 use naclac_client::*;
 
 /// `naclac_syn::discriminator::event_dispatch_tag(1)`.
 const TAG: [u8; 1] = [34];
 const EVENT_DISCRIMINATOR: [u8; 4] = [9, 8, 7, 6];
+const BULKY_DISCRIMINATOR: [u8; 4] = [5, 4, 3, 2];
+const BULKY_PAYLOAD_LEN: usize = 19 * 32;
 
 fn setup() -> NaclacProvider {
     let payer = load_node_wallet().expect("Failed to load local Solana keypair");
@@ -23,6 +26,16 @@ fn setup() -> NaclacProvider {
 }
 
 fn events_of(meta: &NaclacTransactionMetadata) -> Vec<Ticked> {
+    #[cfg(feature = "bytemuck")]
+    let events = meta.parse_events_zero_copy();
+    #[cfg(feature = "borsh")]
+    let events = meta.parse_events_borsh();
+    #[cfg(feature = "wincode")]
+    let events = meta.parse_events_wincode();
+    events.expect("the transaction's events must parse")
+}
+
+fn bulky_events_of(meta: &NaclacTransactionMetadata) -> Vec<Bulky> {
     #[cfg(feature = "bytemuck")]
     let events = meta.parse_events_zero_copy();
     #[cfg(feature = "borsh")]
@@ -99,6 +112,40 @@ fn two_handlers_sharing_one_accounts_struct_both_emit() {
     let second_events = events_of(&second);
     assert_eq!(first_events.iter().map(|e| e.n).collect::<Vec<_>>(), vec![11]);
     assert_eq!(second_events.iter().map(|e| e.n).collect::<Vec<_>>(), vec![22]);
+}
+
+#[test]
+fn an_event_over_512_bytes_is_sent_and_decoded_on_every_layout() {
+    let provider = setup();
+    let meta = build_emit_bulky(
+        &provider,
+        PROGRAM_ID,
+        EmitBulkyAccounts {
+            event_authority: event_authority(),
+            program: PROGRAM_ID,
+        },
+    )
+    .send_and_confirm()
+    .expect("emit_bulky should succeed");
+
+    let inner = meta
+        .inner_instructions
+        .as_ref()
+        .expect("litesvm must supply inner instructions");
+    assert_eq!(inner.len(), 1);
+    let data = &inner[0].data;
+    assert_eq!(
+        data.len(),
+        TAG.len() + BULKY_DISCRIMINATOR.len() + BULKY_PAYLOAD_LEN
+    );
+    assert!(data.len() > 512);
+    assert_eq!(&data[..1], &TAG[..]);
+    assert_eq!(&data[1..5], &BULKY_DISCRIMINATOR[..]);
+
+    let events = bulky_events_of(&meta);
+    assert_eq!(events.len(), 1);
+    let payload = events[0].payload;
+    assert_eq!(payload, [[7u8; 32]; 19]);
 }
 
 #[test]

@@ -1,16 +1,54 @@
 import type { NaclacIdl } from "./idl";
 import { resolveDiscriminator } from "./utils/hash";
-import { decodeAccountData } from "./coder/instruction";
+import { decodeEventData } from "./coder/instruction";
 import { decodeBase64 } from "./utils/common";
 import { getBase58Codec } from "@solana/codecs";
 
+const PROGRAM_DATA_PREFIX = "Program data: ";
+const PROGRAM_ID_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
 /**
- * Decodes a single "Program data: ..." log line as `eventName`, returning
- * `null` if the line isn't a program-data log or its discriminator doesn't
- * match. Shared by the Legacy and Kit clients' live subscription paths
- * (`Program.addEventListener`) and the race-free `parseEventsFromLogs` path
- * below, so there's exactly one place that knows how a Naclac event is
- * actually encoded in a log line.
+ * The `Program data:` lines `programId` itself wrote, in log order. The runtime
+ * brackets each program's output with `Program <id> invoke [n]` and
+ * `Program <id> success` / `failed`, and a line belongs to the program on top
+ * of that stack. A program cannot forge a bracket: everything it logs is
+ * prefixed `Program log:` or `Program data:`, and a bracket carries a base58
+ * program id.
+ */
+export function logsWrittenBy(programId: string, logs: readonly string[]): string[] {
+  const stack: string[] = [];
+  const written: string[] = [];
+  for (const log of logs) {
+    if (log.startsWith(PROGRAM_DATA_PREFIX)) {
+      if (stack[stack.length - 1] === programId) written.push(log);
+      continue;
+    }
+    if (!log.startsWith("Program ")) continue;
+    const rest = log.slice("Program ".length);
+    const space = rest.indexOf(" ");
+    if (space < 0) continue;
+    const id = rest.slice(0, space);
+    const tail = rest.slice(space + 1);
+    if (!PROGRAM_ID_PATTERN.test(id)) continue;
+    if (tail.startsWith("invoke [")) {
+      stack.push(id);
+    } else if (tail === "success" || tail.startsWith("failed")) {
+      stack.pop();
+    }
+  }
+  return written;
+}
+
+/**
+ * Decodes a single "Program data: ..." log line as `eventDef`'s event,
+ * returning `null` if the line isn't a program-data log or its discriminator
+ * doesn't match. Callers pass only lines `logsWrittenBy` returned for the
+ * event's program. Shared by the Legacy and Kit clients' live subscription
+ * paths and the race-free `parseEventsFromLogs` path below, so there's exactly
+ * one place that knows how a Naclac event is actually encoded in a log line.
+ *
+ * @throws If the line carries the event's discriminator but is not exactly
+ * that event: more than one data field, or bytes left after the event's fields.
  */
 export function tryDecodeEventLog(
   eventDef: { fields: unknown },
@@ -19,34 +57,62 @@ export function tryDecodeEventLog(
   definedTypes?: readonly any[],
   isZeroCopy = false,
 ): any | null {
-  if (!log.startsWith("Program data: ")) return null;
+  if (!log.startsWith(PROGRAM_DATA_PREFIX)) return null;
 
-  const base64Data = log.replace("Program data: ", "").trim();
-  const parts = base64Data.split(" ");
-  const chunks = parts.map((p: string) => decodeBase64(p));
-  const totalLength = chunks.reduce(
-    (acc: number, curr: Uint8Array) => acc + curr.length,
-    0,
-  );
-  const rawBytes = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const chunk of chunks) {
-    rawBytes.set(chunk, offset);
-    offset += chunk.length;
+  const fields = log.slice(PROGRAM_DATA_PREFIX.length).trim().split(/\s+/);
+  let first: Uint8Array;
+  try {
+    first = decodeBase64(fields[0]);
+  } catch {
+    return null;
   }
-
   const match =
-    rawBytes.length >= discriminator.length &&
-    discriminator.every((b, i) => rawBytes[i] === b);
+    first.length >= discriminator.length &&
+    discriminator.every((b, i) => first[i] === b);
   if (!match) return null;
 
-  return decodeAccountData(
+  if (fields.length !== 1) {
+    throw new Error(
+      `[Naclac] An event is logged as one data field, but this line has ${fields.length}.`,
+    );
+  }
+  return decodeEventData(
     eventDef.fields as any,
-    new Uint8Array(rawBytes),
+    new Uint8Array(first),
     definedTypes,
     isZeroCopy,
     discriminator.length,
   );
+}
+
+/**
+ * The events of one kind in the lines `programId` wrote to `logs`, for a live
+ * subscription. A line that carries the event's discriminator but does not
+ * decode is reported with `console.error` and skipped, so one bad line never
+ * ends the subscription.
+ */
+export function decodeLiveEventLogs(
+  programId: string,
+  eventName: string,
+  eventDef: { fields: unknown },
+  discriminator: Uint8Array,
+  logs: readonly string[],
+  definedTypes?: readonly any[],
+  isZeroCopy = false,
+): any[] {
+  const decoded: any[] = [];
+  for (const log of logsWrittenBy(programId, logs)) {
+    try {
+      const event = tryDecodeEventLog(eventDef, discriminator, log, definedTypes, isZeroCopy);
+      if (event !== null) decoded.push(event);
+    } catch (error) {
+      console.error(
+        `[Naclac] A "${eventName}" event line from ${programId} could not be decoded:`,
+        error,
+      );
+    }
+  }
+  return decoded;
 }
 
 /**
@@ -76,7 +142,7 @@ export function parseEventsFromLogs<T = any>(
   const discriminator = resolveDiscriminator(eventDef.discriminator, "event", eventName);
   const results: T[] = [];
 
-  for (const log of logs) {
+  for (const log of logsWrittenBy(idl.address, logs)) {
     const decoded = tryDecodeEventLog(eventDef as any, discriminator, log, idl.definedTypes, isZeroCopy);
     if (decoded !== null) results.push(decoded as T);
   }
@@ -179,7 +245,7 @@ export function parseEventsFromInnerInstructions<T = any>(
     if (!discriminator.every((b, i) => body[i] === b)) continue;
 
     results.push(
-      decodeAccountData(
+      decodeEventData(
         eventDef.fields as any,
         new Uint8Array(body),
         idl.definedTypes,

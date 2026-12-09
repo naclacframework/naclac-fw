@@ -8,7 +8,7 @@ import { resolveDiscriminator } from "../utils/hash";
 import { resolvePdas } from "../utils/pda";
 import { resolveSlots } from "../slots";
 import {
-  tryDecodeEventLog,
+  decodeLiveEventLogs,
   parseEventsFromLogs,
   parseEventsFromTransaction,
   type NaclacInnerInstruction,
@@ -174,9 +174,15 @@ export class Program<TIdl extends NaclacIdl = NaclacIdl> {
       const nativeListenerId = this.provider.litesvm.addLogsListener(
         this.idl.address,
         (_programId: string, logs: string[], signature: string, slot: number) => {
-          for (const log of logs) {
-            const decoded = tryDecodeEventLog(eventDef as any, discriminator, log, this.idl.definedTypes, zeroCopyLayout);
-            if (decoded === null) continue;
+          for (const decoded of decodeLiveEventLogs(
+            this.idl.address,
+            eventName,
+            eventDef as any,
+            discriminator,
+            logs,
+            this.idl.definedTypes,
+            zeroCopyLayout,
+          )) {
             callback(decoded, slot, signature);
           }
         },
@@ -198,12 +204,19 @@ export class Program<TIdl extends NaclacIdl = NaclacIdl> {
           .subscribe({ abortSignal: abortController.signal });
 
         for await (const notification of subscription) {
+          if (notification.value.err) continue;
           const logs = notification.value.logs;
           if (!logs) continue;
 
-          for (const log of logs) {
-            const decoded = tryDecodeEventLog(eventDef as any, discriminator, log, this.idl.definedTypes, zeroCopyLayout);
-            if (decoded === null) continue;
+          for (const decoded of decodeLiveEventLogs(
+            this.idl.address,
+            eventName,
+            eventDef as any,
+            discriminator,
+            logs,
+            this.idl.definedTypes,
+            zeroCopyLayout,
+          )) {
             callback(
               decoded,
               notification.context.slot,

@@ -149,7 +149,14 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             fn with_cpi_payload<R>(&self, tag: &[u8], send: impl FnOnce(&[u8]) -> R) -> R {
                 let discriminator: &[u8] = #disc_tokens;
                 let data = naclac_lang::prelude::bytemuck::bytes_of(self);
-                naclac_lang::event::with_concat(&[tag, discriminator, data], send)
+                naclac_lang::event::with_concat::<
+                    {
+                        naclac_lang::event::MAX_EVENT_CPI_TAG_LEN
+                            + #disc_len
+                            + core::mem::size_of::<#struct_name>()
+                    },
+                    _,
+                >(&[tag, discriminator, data], send)
             }
         }
 

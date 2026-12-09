@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 
 /// `(programId, logs, signature, slot)` — the same raw shape a real
 /// `onLogs`/`logsSubscribe` push notification already hands to
-/// `addEventListener`'s existing decode step (`tryDecodeEventLog`), so that
+/// `addEventListener`'s existing decode step, so that
 /// TypeScript-side decoding logic stays completely unchanged whether it's
 /// listening against a real cluster or this emulated litesvm source.
 ///

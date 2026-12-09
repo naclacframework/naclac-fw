@@ -67,6 +67,12 @@ function call(
 
 const values = (events: any[]) => events.map((event) => event.value);
 
+const scopedLog = (value: bigint) => [
+  `Program ${PROGRAM} invoke [1]`,
+  `Program data: ${Buffer.from([...DISCRIMINATOR, ...u64(value)]).toString("base64")}`,
+  `Program ${PROGRAM} success`,
+];
+
 describe("self-CPI events", () => {
   it("decodes a genuine self-CPI event", () => {
     const events = parseEventsFromInnerInstructions(
@@ -107,13 +113,11 @@ describe("self-CPI events", () => {
   });
 
   it("returns log events first, then CPI events in execution order", () => {
-    const b64 = (bytes: number[]) => Buffer.from(bytes).toString("base64");
-    const log = `Program data: ${b64(DISCRIMINATOR)} ${b64(u64(10n))}`;
     const events = parseEventsFromTransaction(
       idl,
       "Counter",
       {
-        logs: [log],
+        logs: scopedLog(10n),
         innerInstructions: [
           call(PROGRAM, AUTHORITY, payload(TAG, 20n)),
           call(PROGRAM, AUTHORITY, payload(TAG, 30n)),
@@ -125,12 +129,11 @@ describe("self-CPI events", () => {
   });
 
   it("skips inner instructions when unavailable or when no authority is supplied", () => {
-    const b64 = (bytes: number[]) => Buffer.from(bytes).toString("base64");
-    const log = `Program data: ${b64(DISCRIMINATOR)} ${b64(u64(10n))}`;
+    const logs = scopedLog(10n);
     const calls = [call(PROGRAM, AUTHORITY, payload(TAG, 20n))];
-    assert.deepEqual(values(parseEventsFromTransaction(idl, "Counter", { logs: [log] })), [10n]);
+    assert.deepEqual(values(parseEventsFromTransaction(idl, "Counter", { logs })), [10n]);
     assert.deepEqual(
-      values(parseEventsFromTransaction(idl, "Counter", { logs: [log], innerInstructions: calls })),
+      values(parseEventsFromTransaction(idl, "Counter", { logs, innerInstructions: calls })),
       [10n],
     );
   });

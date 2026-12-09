@@ -24,7 +24,7 @@ import { translateRpcError } from "../utils/rpc";
 import { resolveDiscriminator } from "../utils/hash";
 import { toCamelCase } from "../utils/case";
 import {
-  tryDecodeEventLog,
+  decodeLiveEventLogs,
   parseEventsFromLogs,
   parseEventsFromTransaction,
   resolveRpcInnerInstructions,
@@ -775,15 +775,15 @@ export class LegacyProgram<TIdl extends NaclacIdl = NaclacIdl> {
       this.programId,
       (logs, ctx) => {
         if (logs.err) return;
-        for (const log of logs.logs) {
-          const decoded = tryDecodeEventLog(
-            eventDef as any,
-            discriminator,
-            log,
-            this.idl.definedTypes,
-            this.isZeroCopy,
-          );
-          if (decoded === null) continue;
+        for (const decoded of decodeLiveEventLogs(
+          this.idl.address,
+          eventName,
+          eventDef as any,
+          discriminator,
+          logs.logs,
+          this.idl.definedTypes,
+          this.isZeroCopy,
+        )) {
           callback(decoded, ctx.slot, logs.signature);
         }
       },

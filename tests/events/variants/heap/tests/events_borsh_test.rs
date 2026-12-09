@@ -18,7 +18,7 @@ fn setup() -> NaclacProvider {
 /// the field value round-trips correctly and the discriminator the
 /// generated client expects (`sha256("event:CounterIncremented")[..8]`,
 /// computed independently inside `parse_events_borsh` itself) actually
-/// matches what the on-chain `emit_event` call produced.
+/// matches what the on-chain `emit!` call produced.
 #[test]
 fn event_round_trips_correctly_across_multiple_emissions() {
     let provider = setup();

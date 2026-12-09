@@ -39,7 +39,9 @@ pub trait Backend: Send + Sync {
         -> Result<u64, NaclacClientError>;
 
     /// Executes `transaction` and commits its effects. A failed transaction
-    /// is returned as `NaclacClientError::TransactionFailed`, built with
+    /// is returned as `NaclacClientError::TransactionFailed` (an instruction
+    /// error) or `NaclacClientError::TransactionRejected` (any other
+    /// transaction error), built with
     /// [`translate_transaction_failure`](crate::provider::translate_transaction_failure)
     /// so program error codes are translated to their names via `account_names`.
     fn send_transaction(

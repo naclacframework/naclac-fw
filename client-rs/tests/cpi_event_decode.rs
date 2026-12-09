@@ -157,13 +157,15 @@ fn an_event_type_without_a_tag_never_reads_inner_instructions() {
 fn log_events_come_first_then_cpi_events_in_execution_order() {
     use base64::Engine;
     let engine = base64::engine::general_purpose::STANDARD;
-    let log = format!(
-        "Program data: {} {}",
-        engine.encode(DISCRIMINATOR),
-        engine.encode(10u64.to_le_bytes())
-    );
+    let mut frame = DISCRIMINATOR.to_vec();
+    frame.extend_from_slice(&10u64.to_le_bytes());
+    let logs = vec![
+        format!("Program {PROGRAM} invoke [1]"),
+        format!("Program data: {}", engine.encode(frame)),
+        format!("Program {PROGRAM} success"),
+    ];
     let meta = meta(
-        vec![log],
+        logs,
         Some(vec![
             call(PROGRAM, event_authority(), payload(&TAG, 20)),
             call(PROGRAM, event_authority(), payload(&TAG, 30)),

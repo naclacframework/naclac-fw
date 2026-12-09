@@ -14,6 +14,15 @@ use {
 };
 
 const DISCRIMINATOR: [u8; 8] = [1, 2, 3, 4, 5, 6, 7, 8];
+const PROGRAM: Address = Address::new_from_array([7; 32]);
+
+fn scoped(log: String) -> Vec<String> {
+    vec![
+        format!("Program {PROGRAM} invoke [1]"),
+        log,
+        format!("Program {PROGRAM} success"),
+    ]
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
@@ -109,7 +118,7 @@ fn a_packed_event_decodes_from_a_log_line() {
     );
     let metadata = NaclacTransactionMetadata {
         signature: Signature::default(),
-        logs: vec![log],
+        logs: scoped(log),
         compute_units_consumed: 0,
         return_data: Vec::new(),
         inner_instructions: None,
@@ -150,7 +159,7 @@ fn an_event_that_fails_validation_is_an_error() {
         );
         NaclacTransactionMetadata {
             signature: Signature::default(),
-            logs: vec![log],
+            logs: scoped(log),
             compute_units_consumed: 0,
             return_data: Vec::new(),
             inner_instructions: None,
