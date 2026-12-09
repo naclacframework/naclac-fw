@@ -195,10 +195,10 @@ describe("custom-width discriminators", () => {
     new DataView(payload.buffer).setBigUint64(0, 123n, true);
     const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
-    const matching = `Program data: ${b64(Uint8Array.from([4]))} ${b64(payload)}`;
+    const matching = `Program data: ${b64(Uint8Array.from([4, ...payload]))}`;
     assert.equal(tryDecodeEventLog(eventDef, Uint8Array.from([4]), matching)?.value, 123n);
 
-    const other = `Program data: ${b64(Uint8Array.from([5]))} ${b64(payload)}`;
+    const other = `Program data: ${b64(Uint8Array.from([5, ...payload]))}`;
     assert.equal(tryDecodeEventLog(eventDef, Uint8Array.from([4]), other), null);
 
     const tooShort = `Program data: ${b64(Uint8Array.from([4]))}`;
