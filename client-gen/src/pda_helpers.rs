@@ -78,7 +78,7 @@ pub fn pda_helpers(idl: &Idl) -> Vec<PdaHelper<'_>> {
             }
         }
     }
-    by_account.sort_by(|(a, _), (b, _)| a.cmp(b));
+    by_account.sort_by_key(|(account, _)| *account);
     by_account
         .into_iter()
         .flat_map(|(account, distinct)| {
