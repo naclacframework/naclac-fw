@@ -158,8 +158,7 @@ fn metadata_from_rpc_transaction(
     encoded: solana_transaction_status_client_types::EncodedTransactionWithStatusMeta,
 ) -> Result<NaclacTransactionMetadata, NaclacClientError> {
     use {
-        base64::Engine,
-        solana_transaction_status_client_types::option_serializer::OptionSerializer,
+        base64::Engine, solana_transaction_status_client_types::option_serializer::OptionSerializer,
     };
     let omitted = |what: &str| {
         NaclacClientError::RpcError(format!(
@@ -766,8 +765,7 @@ impl NaclacProvider {
                         };
                         let logs = match &*client_err.kind {
                             ErrorKind::RpcError(RpcError::RpcResponseError {
-                                data:
-                                    RpcResponseErrorData::SendTransactionPreflightFailure(failure),
+                                data: RpcResponseErrorData::SendTransactionPreflightFailure(failure),
                                 ..
                             }) => failure.logs.clone().unwrap_or_default(),
                             _ => Vec::new(),

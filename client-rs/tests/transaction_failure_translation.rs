@@ -39,7 +39,10 @@ fn a_builtin_instruction_error_is_still_a_failed_instruction() {
             ..
         } => {
             assert_eq!(instruction_err, InstructionError::InvalidArgument);
-            assert!(translated_msg.contains("InvalidArgument"), "{translated_msg}");
+            assert!(
+                translated_msg.contains("InvalidArgument"),
+                "{translated_msg}"
+            );
         }
         other => panic!("expected TransactionFailed, got {other:?}"),
     }
