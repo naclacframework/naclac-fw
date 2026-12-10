@@ -46,7 +46,11 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     }
     for arg in &ix.args {
         let arg_snake = heck::AsSnakeCase(&arg.name).to_string();
-        let arg_ty = crate::rust::map_type_to_rust_cpi(&arg.ty, idl.is_zero_copy, "crate::types::");
+        let arg_ty = if crate::rust::is_trailing_bytes_type(&arg.ty) {
+            "&'a [u8]".to_string()
+        } else {
+            crate::rust::map_type_to_rust_cpi(&arg.ty, idl.is_zero_copy, "crate::types::")
+        };
         cpi_content.push_str(&format!("    pub {}: {},\n", arg_snake, arg_ty));
     }
     cpi_content.push_str("    pub signer_seeds: &'a [crate::sdk_core_cpi::CpiSigner<'a, 'a>],\n");
@@ -69,7 +73,11 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
 
     for arg in &ix.args {
         let arg_snake = heck::AsSnakeCase(&arg.name).to_string();
-        let arg_ty = crate::rust::map_type_to_rust_cpi(&arg.ty, idl.is_zero_copy, "crate::types::");
+        let arg_ty = if crate::rust::is_trailing_bytes_type(&arg.ty) {
+            "&[u8]".to_string()
+        } else {
+            crate::rust::map_type_to_rust_cpi(&arg.ty, idl.is_zero_copy, "crate::types::")
+        };
         params.push(format!("{}: {}", arg_snake, arg_ty));
         params_signed.push(format!("{}: {}", arg_snake, arg_ty));
     }
@@ -172,11 +180,14 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     ));
 
     // internal body
-    let args_struct_init = if ix.args.is_empty() {
+    let encoded = crate::rust::encoded_args(ix);
+    let tail = crate::rust::trailing_bytes_arg(ix);
+    let tail = tail.map(|arg| AsSnakeCase(&arg.name).to_string());
+    let args_struct_init = if encoded.is_empty() {
         "".to_string()
     } else {
         let mut arg_fields = Vec::new();
-        for arg in &ix.args {
+        for arg in encoded {
             let arg_snake = heck::AsSnakeCase(&arg.name).to_string();
             arg_fields.push(format!("            {},", arg_snake));
         }
@@ -195,11 +206,16 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
         .map(|b| b.to_string())
         .collect::<Vec<_>>()
         .join(", ");
-    let serializing_code = if ix.args.is_empty() {
+    let tail_write_solana = tail
+        .as_ref()
+        .map(|name| format!("        ix_data.extend_from_slice({name});\n"))
+        .unwrap_or_default();
+    let serializing_code = if encoded.is_empty() {
         format!(
             "        let mut ix_data = crate::sdk_core_cpi::Vec::new();\n\
-             \x20       ix_data.extend_from_slice(&[{}]);\n",
-            disc_str
+             \x20       ix_data.extend_from_slice(&[{}]);\n\
+             {}",
+            disc_str, tail_write_solana
         )
     } else {
         let zc_writes = crate::rust::generate_zero_copy_arg_bytes(
@@ -222,13 +238,22 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
              \x20       #[cfg(feature = \"wincode\")]\n\
              \x20       {{\n\
              \x20           crate::sdk_core_cpi::wincode::config::serialize_into(&mut ix_data, &args, crate::sdk_core_cpi::wincode_config::CONFIG).map_err(|_| crate::sdk_core_cpi::NaclacError::SerializationFailed)?;\n\
-             \x20       }}\n",
-            disc_str, zc_writes
+             \x20       }}\n\
+             {}",
+            disc_str, zc_writes, tail_write_solana
         )
     };
 
     let pinocchio_data_code = if ix.args.is_empty() {
         format!("            let ix_data: &[u8] = &[{}];\n", disc_str)
+    } else if let (true, Some(tail)) = (encoded.is_empty(), tail.as_ref()) {
+        let disc_len = ix.discriminator.len();
+        format!(
+            "            let mut ix_data = crate::sdk_core_cpi::cpi::CpiHeapBuffer::with_len({disc_len} + {tail}.len())?;\n\
+             \x20           ix_data.extend_from_slice(&[{disc_str}]);\n\
+             \x20           ix_data.extend_from_slice({tail});\n\
+             \x20           let ix_data = ix_data.bytes()?;\n"
+        )
     } else {
         let disc_len = ix.discriminator.len();
         let zc_writes = crate::rust::generate_zero_copy_arg_bytes(
@@ -237,14 +262,23 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
             idl.is_zero_copy,
             &idl.defined_types,
         );
-        let fixed_sizes = ix
-            .args
+        let fixed_sizes = encoded
             .iter()
             .map(|arg| {
                 crate::rust::fixed_wire_size_expr(&arg.ty, &idl.defined_types, idl.is_zero_copy)
             })
             .collect::<Option<Vec<_>>>();
-        let zero_copy_code = if crate::rust::is_pod_only_args(ix, &idl.defined_types) {
+        let tail_size = tail
+            .as_ref()
+            .map(|name| format!(" + {name}.len()"))
+            .unwrap_or_default();
+        let tail_write = tail
+            .as_ref()
+            .map(|name| format!("        ix_data.extend_from_slice({name});\n"))
+            .unwrap_or_default();
+        let zero_copy_code = if tail.is_none()
+            && crate::rust::is_pod_only_args(ix, &idl.defined_types)
+        {
             format!(
                 "            #[cfg(not(feature = \"wincode\"))]\n\
                  \x20           #[derive(Clone, Copy)]\n\
@@ -262,7 +296,7 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
                  \x20           #[cfg(not(feature = \"wincode\"))]\n\
                  \x20           let ix_data = crate::sdk_core_cpi::bytemuck::bytes_of(&ix_wire);\n"
             )
-        } else if let Some(sizes) = fixed_sizes {
+        } else if let (true, Some(sizes)) = (tail.is_none(), fixed_sizes) {
             format!(
                 "            #[cfg(not(feature = \"wincode\"))]\n\
                  \x20           let mut ix_data = crate::sdk_core_cpi::cpi::CpiDataBuffer::<{{ {disc_len} + {sizes} }}>::new();\n\
@@ -276,8 +310,7 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
                 sizes = sizes.join(" + ")
             )
         } else {
-            let sizes = ix
-                .args
+            let sizes = encoded
                 .iter()
                 .map(|arg| {
                     crate::rust::wire_size_expr(
@@ -291,22 +324,31 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
                 .join(" + ");
             format!(
                 "            #[cfg(not(feature = \"wincode\"))]\n\
-                 \x20           let mut ix_data = crate::sdk_core_cpi::cpi::CpiHeapBuffer::with_len({disc_len} + {sizes})?;\n\
+                 \x20           let mut ix_data = crate::sdk_core_cpi::cpi::CpiHeapBuffer::with_len({disc_len} + {sizes}{tail_size})?;\n\
                  \x20           #[cfg(not(feature = \"wincode\"))]\n\
                  \x20           {{\n\
                  \x20       ix_data.extend_from_slice(&[{disc_str}]);\n\
                  {zc_writes}\
+                 {tail_write}\
                  \x20           }}\n\
                  \x20           #[cfg(not(feature = \"wincode\"))]\n\
                  \x20           let ix_data = ix_data.bytes()?;\n"
             )
         };
-        let wincode_code = format!(
-            "            #[cfg(feature = \"wincode\")]\n\
-             \x20           let ix_owned = crate::sdk_core_cpi::cpi::wincode_cpi_data(&[{disc_str}], &args)?;\n\
-             \x20           #[cfg(feature = \"wincode\")]\n\
-             \x20           let ix_data = ix_owned.bytes()?;\n"
-        );
+        let wincode_code = match &tail {
+            Some(name) => format!(
+                "            #[cfg(feature = \"wincode\")]\n\
+                 \x20           let ix_owned = crate::sdk_core_cpi::cpi::wincode_cpi_data_with_tail(&[{disc_str}], &args, {name})?;\n\
+                 \x20           #[cfg(feature = \"wincode\")]\n\
+                 \x20           let ix_data = ix_owned.bytes()?;\n"
+            ),
+            None => format!(
+                "            #[cfg(feature = \"wincode\")]\n\
+                 \x20           let ix_owned = crate::sdk_core_cpi::cpi::wincode_cpi_data(&[{disc_str}], &args)?;\n\
+                 \x20           #[cfg(feature = \"wincode\")]\n\
+                 \x20           let ix_data = ix_owned.bytes()?;\n"
+            ),
+        };
         format!("{zero_copy_code}{wincode_code}")
     };
 
@@ -730,6 +772,45 @@ mod tests {
             "{block}"
         );
         assert!(!block.contains("Vec::new()"), "{block}");
+    }
+
+    #[test]
+    fn a_trailing_bytes_arg_is_sized_and_written_raw_into_the_heap_buffer() {
+        let block = pinocchio_block(json!([
+            { "name": "tag", "type": "u64" },
+            { "name": "payload", "type": "bytes" }
+        ]));
+        assert!(
+            block.contains(
+                "CpiHeapBuffer::with_len(1 + (core::mem::size_of::<u64>()) + payload.len())?"
+            ),
+            "{block}"
+        );
+        assert!(block.contains("ix_data.extend_from_slice(payload);"), "{block}");
+        assert!(block.contains("wincode_cpi_data_with_tail(&[1], &args, payload)?"), "{block}");
+        assert!(!block.contains("bytes_of(&ix_wire)"), "{block}");
+        assert!(!block.contains("CpiDataBuffer"), "{block}");
+    }
+
+    #[test]
+    fn a_lone_trailing_bytes_arg_is_the_discriminator_then_the_raw_bytes() {
+        let block = pinocchio_block(json!([{ "name": "payload", "type": "bytes" }]));
+        assert!(block.contains("CpiHeapBuffer::with_len(1 + payload.len())?"), "{block}");
+        assert!(block.contains("ix_data.extend_from_slice(payload);"), "{block}");
+        assert!(!block.contains("wincode_cpi_data"), "{block}");
+        assert!(!block.contains("IxArgs"), "{block}");
+    }
+
+    #[test]
+    fn the_call_struct_and_methods_borrow_a_trailing_bytes_arg() {
+        let code = generated(json!([
+            { "name": "tag", "type": "u64" },
+            { "name": "payload", "type": "bytes" }
+        ]));
+        assert!(code.contains("pub payload: &'a [u8],"), "{code}");
+        assert!(code.contains("payload: &[u8]"), "{code}");
+        let solana = &code[code.find("#[cfg(feature = \"solana\")]").unwrap()..];
+        assert!(solana.contains("ix_data.extend_from_slice(payload);"), "{solana}");
     }
 
     fn accounts_written_by(block: &str, marker: &str) -> Vec<String> {

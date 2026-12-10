@@ -266,3 +266,55 @@ describe("Vec codec matches Borsh's wire format", () => {
     assert.deepEqual(Array.from(codec.encode([])), [0, 0, 0, 0]);
   });
 });
+
+describe("a trailing bytes argument is the raw rest of the instruction data", () => {
+  const withTag: IdlInstruction = {
+    name: "send",
+    discriminator: [9, 8],
+    accounts: [],
+    args: [
+      { name: "tag", type: "u16" },
+      { name: "payload", type: "bytes" },
+    ],
+  };
+  const alone: IdlInstruction = {
+    name: "send_alone",
+    discriminator: [9, 8],
+    accounts: [],
+    args: [{ name: "payload", type: "bytes" }],
+  };
+
+  for (const zeroCopy of [false, true]) {
+    const mode = zeroCopy ? "zero-copy" : "borsh/wincode";
+
+    it(`follows the encoded arguments with no length prefix (${mode})`, () => {
+      const data = encodeInstructionData(
+        withTag,
+        { tag: 258, payload: Uint8Array.from([1, 2, 3]) },
+        undefined,
+        zeroCopy
+      );
+      assert.deepEqual(Array.from(data), [9, 8, 2, 1, 1, 2, 3]);
+    });
+
+    it(`is the only thing after the discriminator when it is the sole argument (${mode})`, () => {
+      const data = encodeInstructionData(
+        alone,
+        { payload: Uint8Array.from([7, 7]) },
+        undefined,
+        zeroCopy
+      );
+      assert.deepEqual(Array.from(data), [9, 8, 7, 7]);
+    });
+
+    it(`may be empty (${mode})`, () => {
+      const data = encodeInstructionData(
+        alone,
+        { payload: new Uint8Array(0) },
+        undefined,
+        zeroCopy
+      );
+      assert.deepEqual(Array.from(data), [9, 8]);
+    });
+  }
+});

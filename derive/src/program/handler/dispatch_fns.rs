@@ -24,13 +24,14 @@ pub(super) fn dispatch_items(
     let ctx_struct = &sig.ctx_struct;
     let args_deserialization = &args.deserialization;
     let slice_arg_names = &args.slice_arg_names;
+    let slice_start = &args.slice_start;
     let arg_names = &sig.arg_names;
     let mut items: Vec<Item> = Vec::new();
 
     // Args are now local variables — reference directly (no __args.name)
     let arg_injections = arg_names.iter().map(|name| {
         if slice_arg_names.contains(name) {
-            quote! { , &instruction_data[#ix_disc_len..] }
+            quote! { , &instruction_data[#slice_start..] }
         } else {
             quote! { , #name }
         }

@@ -72,6 +72,18 @@ impl InstructionArgs {
                 Err(err) => args.parse_error = Some(err),
             }
         }
+        for (index, (name, ty)) in args.names.iter().zip(&args.types).enumerate() {
+            if type_classify::is_byte_slice_ref(ty)
+                && index + 1 != args.names.len()
+                && args.parse_error.is_none()
+            {
+                let message = format!(
+                    "Naclac Error: `&[u8]` argument '{name}' takes the rest of the instruction \
+                     data, so it must be the last argument."
+                );
+                args.parse_error = Some(syn::Error::new_spanned(name, message));
+            }
+        }
         args
     }
 
@@ -98,22 +110,54 @@ impl InstructionArgs {
                     #(let _ = &#names;)*
                 }
             }
-            Layout::Borsh => quote! {
-                let mut __r: &[u8] = &instruction_data[__NACLAC_IX_DISC_LEN..];
-                #(
-                    let #names = <#types as naclac_lang::prelude::BorshDeserialize>::deserialize(&mut __r)
-                        .map_err(|_| naclac_lang::prelude::NaclacError::InvalidInstructionData.err(0))?;
-                )*
-                #(let _ = &#names;)*
-            },
-            Layout::Wincode => quote! {
-                let mut __r: &[u8] = &instruction_data[__NACLAC_IX_DISC_LEN..];
-                #(
-                    let #names : #types = naclac_lang::prelude::wincode::config::deserialize_from(&mut __r, naclac_lang::prelude::wincode_config::CONFIG)
-                        .map_err(|_| naclac_lang::prelude::NaclacError::InvalidInstructionData.err(0))?;
-                )*
-                #(let _ = &#names;)*
-            },
+            Layout::Borsh => {
+                let reads = names.iter().zip(types.iter()).map(|(name, ty)| {
+                    if type_classify::is_byte_slice_ref(ty) {
+                        return quote! { let #name: &[u8] = __r; };
+                    }
+                    quote! {
+                        let #name = <#ty as naclac_lang::prelude::BorshDeserialize>::deserialize(&mut __r)
+                            .map_err(|_| naclac_lang::prelude::NaclacError::InvalidInstructionData.err(0))?;
+                    }
+                });
+                let reader = self.reader_binding();
+                quote! {
+                    #reader
+                    #(#reads)*
+                    #(let _ = &#names;)*
+                }
+            }
+            Layout::Wincode => {
+                let reads = names.iter().zip(types.iter()).map(|(name, ty)| {
+                    if type_classify::is_byte_slice_ref(ty) {
+                        return quote! { let #name: &[u8] = __r; };
+                    }
+                    quote! {
+                        let #name : #ty = naclac_lang::prelude::wincode::config::deserialize_from(&mut __r, naclac_lang::prelude::wincode_config::CONFIG)
+                            .map_err(|_| naclac_lang::prelude::NaclacError::InvalidInstructionData.err(0))?;
+                    }
+                });
+                let reader = self.reader_binding();
+                quote! {
+                    #reader
+                    #(#reads)*
+                    #(let _ = &#names;)*
+                }
+            }
+        }
+    }
+
+    /// The binding of the unread instruction data `__r` the Borsh and Wincode
+    /// reads advance. It is mutable only when some argument is read through it.
+    fn reader_binding(&self) -> TokenStream {
+        if self
+            .types
+            .iter()
+            .all(|ty| type_classify::is_byte_slice_ref(ty))
+        {
+            quote! { let __r: &[u8] = &instruction_data[__NACLAC_IX_DISC_LEN..]; }
+        } else {
+            quote! { let mut __r: &[u8] = &instruction_data[__NACLAC_IX_DISC_LEN..]; }
         }
     }
 

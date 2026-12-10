@@ -21,6 +21,9 @@ pub(super) struct ArgsCode<'a> {
     /// Arguments typed `&[u8]`, which borrow the rest of `instruction_data`
     /// instead of being deserialized.
     pub(super) slice_arg_names: Vec<&'a Ident>,
+    /// The offset in `instruction_data` where a `&[u8]` argument starts: right
+    /// after the other arguments, or after the discriminator when there are none.
+    pub(super) slice_start: TokenStream,
 }
 
 /// Whether an argument's declared type is a zero-copy view, which only the
@@ -60,9 +63,17 @@ pub(super) fn deserialize<'a>(
     // `__ix_offset` is declared only when some argument needs it, so an
     // instruction with no arguments gets no dead code.
     let mut has_non_slice_args = false;
+    let mut misplaced_slices = Vec::new();
 
-    for (name, ty) in arg_names.iter().zip(arg_types.iter()) {
+    for (index, (name, ty)) in arg_names.iter().zip(arg_types.iter()).enumerate() {
         if type_classify::is_byte_slice_ref(ty) {
+            if index + 1 != arg_names.len() {
+                let message = format!(
+                    "Naclac Error: `&[u8]` argument '{name}' takes the rest of the instruction \
+                     data, so it must be the last argument."
+                );
+                misplaced_slices.push(syn::Error::new_spanned(name, message).to_compile_error());
+            }
             slice_arg_names.push(*name);
             continue;
         }
@@ -91,15 +102,25 @@ pub(super) fn deserialize<'a>(
 
     let deserialization = if has_non_slice_args {
         quote! {
+            #( #misplaced_slices )*
             let mut __ix_offset: usize = #ix_disc_len;
             #( #deserialization_logic )*
         }
     } else {
-        quote! { #( #deserialization_logic )* }
+        quote! {
+            #( #misplaced_slices )*
+            #( #deserialization_logic )*
+        }
+    };
+    let slice_start = if has_non_slice_args {
+        quote! { __ix_offset }
+    } else {
+        quote! { #ix_disc_len }
     };
     ArgsCode {
         deserialization,
         slice_arg_names,
+        slice_start,
     }
 }
 
@@ -170,3 +191,7 @@ fn wincode_stmt(name: &Ident, ty: &Type, kind: &ArgKind) -> TokenStream {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/program/handler/args.rs"]
+mod tests;

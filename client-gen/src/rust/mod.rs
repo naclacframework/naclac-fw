@@ -353,8 +353,42 @@ pub fn classify_arg_wire_kind(idl_type: &serde_json::Value) -> ArgWireKind {
     }
 }
 
+/// True for the IDL type of a `&[u8]` instruction argument.
+pub fn is_trailing_bytes_type(ty: &serde_json::Value) -> bool {
+    matches!(ty.as_str(), Some("bytes" | "&[u8]" | "[u8]"))
+}
+
+/// The arguments the layout's own encoder writes: every argument except a
+/// trailing `&[u8]`, which is appended raw after them.
+pub fn encoded_args(ix: &crate::IdlInstruction) -> &[crate::IdlField] {
+    match ix.args.split_last() {
+        Some((last, rest)) if is_trailing_bytes_type(&last.ty) => rest,
+        _ => &ix.args,
+    }
+}
+
+/// The instruction's trailing `&[u8]` argument, if it has one.
+pub fn trailing_bytes_arg(ix: &crate::IdlInstruction) -> Option<&crate::IdlField> {
+    let last = ix.args.last()?;
+    is_trailing_bytes_type(&last.ty).then_some(last)
+}
+
+/// Fails when a `&[u8]` argument is not the instruction's last argument: it
+/// takes the rest of the instruction data, so nothing can follow it.
+pub fn check_trailing_bytes(ix: &crate::IdlInstruction) -> Result<(), String> {
+    for arg in encoded_args(ix) {
+        if is_trailing_bytes_type(&arg.ty) {
+            return Err(format!(
+                "Naclac Error: argument '{}' of instruction '{}' is a `&[u8]` but not the last argument. Move it last.",
+                arg.name, ix.name
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn is_pod_only_args(ix: &crate::IdlInstruction, defined_types: &[crate::IdlType]) -> bool {
-    ix.args
+    encoded_args(ix)
         .iter()
         .all(|arg| is_type_pod(&arg.ty, defined_types))
 }
@@ -572,7 +606,7 @@ pub fn generate_zero_copy_arg_bytes(
     }
 
     let mut writes = String::new();
-    for arg in &ix.args {
+    for arg in encoded_args(ix) {
         let arg_snake = heck::AsSnakeCase(&arg.name).to_string();
         let expr = format!("args.{}", arg_snake);
         write_field_bytes(
@@ -880,4 +914,55 @@ naclac-lang = {{ version = "0.1.0", optional = true, default-features = false{na
     lib_generator::generate_lib(&idl, &clients_dir, header)?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use {super::*, serde_json::json};
+
+    fn idl_with_args(args: serde_json::Value) -> Idl {
+        let idl = json!({
+            "address": "11111111111111111111111111111111",
+            "metadata": {
+                "name": "p", "version": "0.1.0", "description": "d",
+                "serialization": "bytemuck"
+            },
+            "instructions": [{
+                "name": "act", "discriminator": [1], "accounts": [], "args": args
+            }],
+            "accounts": [], "events": [], "errors": [], "constants": [],
+        })
+        .to_string();
+        Idl::from_json(&idl).unwrap()
+    }
+
+    #[test]
+    fn a_last_bytes_arg_is_the_trailing_payload() {
+        let idl = idl_with_args(json!([
+            { "name": "tag", "type": "u64" },
+            { "name": "payload", "type": "bytes" }
+        ]));
+        let ix = &idl.instructions[0];
+        assert!(check_trailing_bytes(ix).is_ok());
+        assert!(encoded_args(ix).len() == 1);
+        assert!(trailing_bytes_arg(ix).is_some_and(|arg| arg.name == "payload"));
+    }
+
+    #[test]
+    fn an_instruction_without_bytes_has_no_trailing_payload() {
+        let idl = idl_with_args(json!([{ "name": "tag", "type": "u64" }]));
+        let ix = &idl.instructions[0];
+        assert!(encoded_args(ix).len() == 1);
+        assert!(trailing_bytes_arg(ix).is_none());
+    }
+
+    #[test]
+    fn a_bytes_arg_before_another_arg_is_rejected() {
+        let idl = idl_with_args(json!([
+            { "name": "payload", "type": "bytes" },
+            { "name": "tag", "type": "u64" }
+        ]));
+        let error = check_trailing_bytes(&idl.instructions[0]).unwrap_err();
+        assert!(error.contains("'payload'") && error.contains("last"), "{error}");
+    }
 }

@@ -425,17 +425,40 @@ pub fn wincode_cpi_data<T>(discriminator: &[u8], args: &T) -> crate::prelude::Re
 where
     T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>,
 {
+    wincode_cpi_data_with_tail(discriminator, args, &[])
+}
+
+/// `discriminator`, the wincode encoding of `args`, then `tail` verbatim with
+/// no length prefix: the wire form of a trailing `&[u8]` instruction argument.
+#[cfg(feature = "wincode")]
+pub fn wincode_cpi_data_with_tail<T>(
+    discriminator: &[u8],
+    args: &T,
+    tail: &[u8],
+) -> crate::prelude::Result<CpiHeapBuffer>
+where
+    T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>,
+{
     let args_len = crate::wincode::config::serialized_size(args, crate::wincode_config::CONFIG)
         .map_err(|_| crate::prelude::NaclacError::SerializationFailed)?;
-    let len = usize::try_from(args_len)
-        .ok()
-        .and_then(|args_len| discriminator.len().checked_add(args_len))
+    let args_len = usize::try_from(args_len)
+        .map_err(|_| crate::prelude::NaclacError::SerializationFailed)?;
+    let len = discriminator
+        .len()
+        .checked_add(args_len)
+        .and_then(|len| len.checked_add(tail.len()))
         .ok_or(crate::prelude::NaclacError::SerializationFailed)?;
     let mut buf = CpiHeapBuffer::with_len(len)?;
     buf.extend_from_slice(discriminator);
     buf.fill_rest(|rest| {
-        crate::wincode::config::serialize_into(rest, args, crate::wincode_config::CONFIG)
-            .map_err(|_| crate::prelude::NaclacError::SerializationFailed.into())
+        if rest.len() != args_len + tail.len() {
+            return Err(crate::prelude::NaclacError::SerializationFailed.into());
+        }
+        let (encoded, raw) = rest.split_at_mut(args_len);
+        crate::wincode::config::serialize_into(encoded, args, crate::wincode_config::CONFIG)
+            .map_err(|_| crate::prelude::NaclacError::SerializationFailed)?;
+        raw.copy_from_slice(tail);
+        Ok(())
     })?;
     Ok(buf)
 }
@@ -490,7 +513,7 @@ mod cpi_heap_buffer_tests {
 
 #[cfg(all(test, feature = "wincode"))]
 mod wincode_cpi_data_tests {
-    use super::wincode_cpi_data;
+    use super::{wincode_cpi_data, wincode_cpi_data_with_tail};
 
     #[test]
     fn the_data_is_the_discriminator_then_the_encoded_args() {
@@ -517,6 +540,23 @@ mod wincode_cpi_data_tests {
     fn an_empty_discriminator_leaves_only_the_args() {
         let buf = wincode_cpi_data(&[], &[1u8, 2]).ok().unwrap();
         assert!(buf.bytes().ok() == Some(&[1u8, 2][..]));
+    }
+
+    #[test]
+    fn a_tail_follows_the_encoded_args_with_no_length_prefix() {
+        let buf = wincode_cpi_data_with_tail(&[7], &0x0102u16, &[0xAA, 0xBB, 0xCC])
+            .ok()
+            .unwrap();
+        assert!(buf.bytes().ok() == Some(&[7u8, 2, 1, 0xAA, 0xBB, 0xCC][..]));
+    }
+
+    #[test]
+    fn an_empty_tail_matches_the_plain_encoding() {
+        let plain = wincode_cpi_data(&[7], &0x0102u16).ok().unwrap();
+        let tailed = wincode_cpi_data_with_tail(&[7], &0x0102u16, &[])
+            .ok()
+            .unwrap();
+        assert!(plain.bytes().ok() == tailed.bytes().ok());
     }
 }
 

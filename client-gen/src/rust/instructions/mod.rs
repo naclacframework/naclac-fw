@@ -34,6 +34,8 @@ pub fn generate_instructions(
         let ix_snake = AsSnakeCase(&ix.name).to_string();
         let ix_camel = ix.name.to_upper_camel_case();
 
+        super::check_trailing_bytes(ix)?;
+
         let mut file_content = header.to_string();
 
         // 1. Generate the offchain and cpi IxArgs structs — always both,
@@ -45,7 +47,7 @@ pub fn generate_instructions(
         // needs both `offchain` and `cpi` active at once (e.g. its own tests
         // CPI-calling a different program) would otherwise get whichever
         // variant's cfg happened to win, silently breaking the other.
-        if !ix.args.is_empty() {
+        if !super::encoded_args(ix).is_empty() {
             let pod_only = super::is_pod_only_args(ix, &idl.defined_types);
 
             for (for_cpi, cfg_gate, struct_suffix) in [
@@ -83,7 +85,7 @@ pub fn generate_instructions(
                     ));
                 }
 
-                for arg in &ix.args {
+                for arg in super::encoded_args(ix) {
                     let arg_snake = AsSnakeCase(&arg.name).to_string();
                     let arg_ty = if for_cpi {
                         super::map_type_to_rust_cpi(&arg.ty, idl.is_zero_copy, "crate::types::")

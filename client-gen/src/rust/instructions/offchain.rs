@@ -47,8 +47,11 @@ pub fn generate_offchain_ix(ix: &IdlInstruction, idl: &Idl) -> String {
 
     for arg in &ix.args {
         let arg_snake = AsSnakeCase(&arg.name).to_string();
-        let arg_ty =
-            super::super::map_type_to_rust_with_prefix(&arg.ty, idl.is_zero_copy, "crate::types::");
+        let arg_ty = if super::super::is_trailing_bytes_type(&arg.ty) {
+            "&[u8]".to_string()
+        } else {
+            super::super::map_type_to_rust_with_prefix(&arg.ty, idl.is_zero_copy, "crate::types::")
+        };
         builder_args.push(format!("{}: {}", arg_snake, arg_ty));
     }
 
@@ -96,9 +99,10 @@ pub fn generate_offchain_ix(ix: &IdlInstruction, idl: &Idl) -> String {
         offchain_content.push_str(&format!("    let {arg_snake}_len = {arg_snake}.len();\n"));
     }
 
-    if !ix.args.is_empty() {
+    let encoded = super::super::encoded_args(ix);
+    if !encoded.is_empty() {
         offchain_content.push_str(&format!("    let args = {}IxArgs {{\n", ix_camel));
-        for arg in &ix.args {
+        for arg in encoded {
             let arg_snake = AsSnakeCase(&arg.name).to_string();
             offchain_content.push_str(&format!("        {},\n", arg_snake));
         }
@@ -123,6 +127,12 @@ pub fn generate_offchain_ix(ix: &IdlInstruction, idl: &Idl) -> String {
              \x20       crate::sdk_core_offchain::wincode::config::serialize_into(&mut ix_data, &args, crate::sdk_core_offchain::wincode_config::CONFIG).unwrap();\n\
              \x20   }\n"
         );
+    }
+    if let Some(tail) = super::super::trailing_bytes_arg(ix) {
+        offchain_content.push_str(&format!(
+            "    ix_data.extend_from_slice({});\n",
+            AsSnakeCase(&tail.name)
+        ));
     }
 
     // Build the instruction builder. Single pass, in declared order — an
@@ -197,6 +207,26 @@ mod tests {
             code.contains(".arg_limits(&[(\"title\", 32, title_len), (\"tags\", 8, tags_len)])"),
             "{code}"
         );
+    }
+
+    #[test]
+    fn a_trailing_bytes_arg_is_appended_raw_after_the_encoded_args() {
+        let code = generated(json!([
+            { "name": "tag", "type": "u64" },
+            { "name": "payload", "type": "bytes" }
+        ]));
+        assert!(code.contains("payload: &[u8]"), "{code}");
+        assert!(code.contains("let args = SetTitleIxArgs {\n        tag,\n    };"), "{code}");
+        assert!(code.contains("ix_data.extend_from_slice(payload);"), "{code}");
+        assert!(!code.contains("bytes_of(&args.payload)"), "{code}");
+    }
+
+    #[test]
+    fn a_lone_trailing_bytes_arg_has_no_args_struct() {
+        let code = generated(json!([{ "name": "payload", "type": "bytes" }]));
+        assert!(code.contains("let mut ix_data"), "{code}");
+        assert!(!code.contains("IxArgs"), "{code}");
+        assert!(code.contains("ix_data.extend_from_slice(payload);"), "{code}");
     }
 
     #[test]
