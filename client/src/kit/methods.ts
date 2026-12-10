@@ -71,6 +71,33 @@ export function innerInstructionsFromKitTransaction(
 }
 
 /**
+ * An account passed after the declared ones. A bare address is writable and
+ * not a signer; an object sets either flag explicitly (`isWritable` defaults to
+ * `true`, `isSigner` to `false`).
+ */
+export type RemainingAccount =
+  | Address
+  | string
+  | { address: Address | string; isWritable?: boolean; isSigner?: boolean };
+
+interface ResolvedRemainingAccount {
+  address: Address;
+  isWritable: boolean;
+  isSigner: boolean;
+}
+
+function resolveRemainingAccount(account: RemainingAccount): ResolvedRemainingAccount {
+  if (typeof account === "string") {
+    return { address: address(account), isWritable: true, isSigner: false };
+  }
+  return {
+    address: address(account.address as string),
+    isWritable: account.isWritable ?? true,
+    isSigner: account.isSigner ?? false,
+  };
+}
+
+/**
  * MethodsBuilder — the fluent instruction pipeline.
  */
 export class MethodsBuilder {
@@ -83,7 +110,7 @@ export class MethodsBuilder {
 
   private _userAccounts: Record<string, Address> = {};
   private _extraSigners: TransactionSigner[] = [];
-  private _remainingAccounts: Address[] = [];
+  private _remainingAccounts: ResolvedRemainingAccount[] = [];
   private _preInstructions: Instruction<string>[] = [];
   private _postInstructions: Instruction<string>[] = [];
   private _txVersion?: TxVersion;
@@ -141,8 +168,8 @@ export class MethodsBuilder {
     return this;
   }
 
-  remainingAccounts(addresses: (Address | string)[]): this {
-    this._remainingAccounts.push(...addresses.map((a) => address(a as string)));
+  remainingAccounts(accounts: RemainingAccount[]): this {
+    this._remainingAccounts.push(...accounts.map(resolveRemainingAccount));
     return this;
   }
 
@@ -264,11 +291,30 @@ export class MethodsBuilder {
       },
     );
 
-    for (const addr of this._remainingAccounts) {
+    for (const remaining of this._remainingAccounts) {
+      let role: AccountRole;
+      if (remaining.isSigner && remaining.isWritable) role = AccountRole.WRITABLE_SIGNER;
+      else if (remaining.isSigner) role = AccountRole.READONLY_SIGNER;
+      else if (remaining.isWritable) role = AccountRole.WRITABLE;
+      else role = AccountRole.READONLY;
+
+      if (!remaining.isSigner) {
+        accountMetas.push({ address: remaining.address, role } as AccountMeta<Address>);
+        continue;
+      }
+
+      const signer = this._extraSigners.find((s) => s.address === remaining.address);
+      if (!signer) {
+        throw new Error(
+          `[Naclac] Remaining account "${remaining.address}" is marked as a signer, but no signer ` +
+            `for it was passed to .signers([...]).`,
+        );
+      }
       accountMetas.push({
-        address: addr,
-        role: AccountRole.WRITABLE,
-      } as AccountMeta<Address>);
+        address: signer.address,
+        signer,
+        role,
+      } as unknown as AccountSignerMeta<Address, TransactionSigner<Address>>);
     }
 
     return { data, accountMetas };

@@ -187,6 +187,34 @@ export class LegacyAccountFetcher {
 }
 
 /**
+ * An account passed after the declared ones. A bare address is writable and
+ * not a signer; an object sets either flag explicitly (`isWritable` defaults to
+ * `true`, `isSigner` to `false`).
+ */
+export type LegacyRemainingAccount =
+  | PublicKey
+  | string
+  | { address: PublicKey | string; isWritable?: boolean; isSigner?: boolean };
+
+interface ResolvedRemainingAccount {
+  address: PublicKey;
+  isWritable: boolean;
+  isSigner: boolean;
+}
+
+function resolveRemainingAccount(account: LegacyRemainingAccount): ResolvedRemainingAccount {
+  if (typeof account === "string" || account instanceof PublicKey) {
+    const address = typeof account === "string" ? new PublicKey(account) : account;
+    return { address, isWritable: true, isSigner: false };
+  }
+  return {
+    address: typeof account.address === "string" ? new PublicKey(account.address) : account.address,
+    isWritable: account.isWritable ?? true,
+    isSigner: account.isSigner ?? false,
+  };
+}
+
+/**
  * LegacyMethodsBuilder — the legacy Web3.js instruction pipeline.
  */
 export class LegacyMethodsBuilder {
@@ -199,7 +227,7 @@ export class LegacyMethodsBuilder {
 
   private _userAccounts: Record<string, PublicKey> = {};
   private _extraSigners: Keypair[] = [];
-  private _remainingAccounts: PublicKey[] = [];
+  private _remainingAccounts: ResolvedRemainingAccount[] = [];
   private _preInstructions: TransactionInstruction[] = [];
   private _postInstructions: TransactionInstruction[] = [];
   private _txVersion?: TxVersion;
@@ -258,8 +286,8 @@ export class LegacyMethodsBuilder {
     return this;
   }
 
-  remainingAccounts(addresses: (PublicKey | string)[]): this {
-    this._remainingAccounts.push(...addresses.map((a) => typeof a === "string" ? new PublicKey(a) : a));
+  remainingAccounts(accounts: LegacyRemainingAccount[]): this {
+    this._remainingAccounts.push(...accounts.map(resolveRemainingAccount));
     return this;
   }
 
@@ -367,11 +395,20 @@ export class LegacyMethodsBuilder {
       };
     });
 
-    for (const addr of this._remainingAccounts) {
+    for (const remaining of this._remainingAccounts) {
+      if (
+        remaining.isSigner &&
+        !this._extraSigners.some((signer) => signer.publicKey.equals(remaining.address))
+      ) {
+        throw new Error(
+          `[Naclac] Remaining account "${remaining.address.toBase58()}" is marked as a signer, ` +
+            `but no signer for it was passed to .signers([...]).`,
+        );
+      }
       accountMetas.push({
-        pubkey: addr,
-        isWritable: true,
-        isSigner: false,
+        pubkey: remaining.address,
+        isWritable: remaining.isWritable,
+        isSigner: remaining.isSigner,
       });
     }
 

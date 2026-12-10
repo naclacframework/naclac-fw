@@ -38,7 +38,7 @@ export function createProvider(
     url = "https://api.devnet.solana.com";
   } else if (cluster === "testnet") {
     url = "https://api.testnet.solana.com";
-  } else if (cluster === "localnet" || cluster.includes("localhost") || cluster.includes("127.0.0.1")) {
+  } else if (cluster === "localnet") {
     url = "http://127.0.0.1:8899";
   } else {
     url = cluster;

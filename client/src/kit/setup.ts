@@ -23,6 +23,7 @@ import {
 } from "../tx-config";
 import { createLiteSvmProvider, registerSignerSecretKey } from "./provider-litesvm";
 import { SYSTEM_PROGRAM_ID } from "../constants";
+import { websocketUrlFor } from "../utils/endpoint";
 
 export type Cluster =
   | "mainnet"
@@ -61,12 +62,12 @@ export function createProvider(
   } else if (cluster === "testnet") {
     httpUrl = "https://api.testnet.solana.com";
     wsUrl = "wss://api.testnet.solana.com";
-  } else if (cluster === "localnet" || cluster.includes("localhost") || cluster.includes("127.0.0.1")) {
+  } else if (cluster === "localnet") {
     httpUrl = "http://127.0.0.1:8899";
     wsUrl = "ws://127.0.0.1:8900";
   } else {
     httpUrl = cluster;
-    wsUrl = cluster.replace("https://", "wss://").replace("http://", "ws://");
+    wsUrl = websocketUrlFor(cluster);
   }
 
   const rpc = createSolanaRpc(httpUrl);

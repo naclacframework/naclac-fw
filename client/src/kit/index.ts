@@ -1,6 +1,10 @@
 export * from "../index";
 export { Program } from "./program";
-export { MethodsBuilder, innerInstructionsFromKitTransaction } from "./methods";
+export {
+  MethodsBuilder,
+  innerInstructionsFromKitTransaction,
+  type RemainingAccount,
+} from "./methods";
 export { AccountFetcher, fetchAllAccountsByProgram } from "./account";
 export { type NaclacProvider, type TxVersion, normalizeTxVersion } from "./provider";
 export { createProvider, loadNodeWallet, transferSol } from "./setup";

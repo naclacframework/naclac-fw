@@ -4,6 +4,7 @@ export {
   LegacyMethodsBuilder,
   LegacyAccountFetcher,
   innerInstructionsFromLegacyTransaction,
+  type LegacyRemainingAccount,
 } from "./program";
 export { type LegacyProvider, type TxVersion, normalizeTxVersion } from "./provider";
 export * from "./token";
