@@ -150,11 +150,7 @@ impl InstructionArgs {
     /// The binding of the unread instruction data `__r` the Borsh and Wincode
     /// reads advance. It is mutable only when some argument is read through it.
     fn reader_binding(&self) -> TokenStream {
-        if self
-            .types
-            .iter()
-            .all(|ty| type_classify::is_byte_slice_ref(ty))
-        {
+        if self.types.iter().all(type_classify::is_byte_slice_ref) {
             quote! { let __r: &[u8] = &instruction_data[__NACLAC_IX_DISC_LEN..]; }
         } else {
             quote! { let mut __r: &[u8] = &instruction_data[__NACLAC_IX_DISC_LEN..]; }

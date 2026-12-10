@@ -786,8 +786,14 @@ mod tests {
             ),
             "{block}"
         );
-        assert!(block.contains("ix_data.extend_from_slice(payload);"), "{block}");
-        assert!(block.contains("wincode_cpi_data_with_tail(&[1], &args, payload)?"), "{block}");
+        assert!(
+            block.contains("ix_data.extend_from_slice(payload);"),
+            "{block}"
+        );
+        assert!(
+            block.contains("wincode_cpi_data_with_tail(&[1], &args, payload)?"),
+            "{block}"
+        );
         assert!(!block.contains("bytes_of(&ix_wire)"), "{block}");
         assert!(!block.contains("CpiDataBuffer"), "{block}");
     }
@@ -795,8 +801,14 @@ mod tests {
     #[test]
     fn a_lone_trailing_bytes_arg_is_the_discriminator_then_the_raw_bytes() {
         let block = pinocchio_block(json!([{ "name": "payload", "type": "bytes" }]));
-        assert!(block.contains("CpiHeapBuffer::with_len(1 + payload.len())?"), "{block}");
-        assert!(block.contains("ix_data.extend_from_slice(payload);"), "{block}");
+        assert!(
+            block.contains("CpiHeapBuffer::with_len(1 + payload.len())?"),
+            "{block}"
+        );
+        assert!(
+            block.contains("ix_data.extend_from_slice(payload);"),
+            "{block}"
+        );
         assert!(!block.contains("wincode_cpi_data"), "{block}");
         assert!(!block.contains("IxArgs"), "{block}");
     }
@@ -810,7 +822,10 @@ mod tests {
         assert!(code.contains("pub payload: &'a [u8],"), "{code}");
         assert!(code.contains("payload: &[u8]"), "{code}");
         let solana = &code[code.find("#[cfg(feature = \"solana\")]").unwrap()..];
-        assert!(solana.contains("ix_data.extend_from_slice(payload);"), "{solana}");
+        assert!(
+            solana.contains("ix_data.extend_from_slice(payload);"),
+            "{solana}"
+        );
     }
 
     fn accounts_written_by(block: &str, marker: &str) -> Vec<String> {

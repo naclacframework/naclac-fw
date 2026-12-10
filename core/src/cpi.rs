@@ -441,8 +441,8 @@ where
 {
     let args_len = crate::wincode::config::serialized_size(args, crate::wincode_config::CONFIG)
         .map_err(|_| crate::prelude::NaclacError::SerializationFailed)?;
-    let args_len = usize::try_from(args_len)
-        .map_err(|_| crate::prelude::NaclacError::SerializationFailed)?;
+    let args_len =
+        usize::try_from(args_len).map_err(|_| crate::prelude::NaclacError::SerializationFailed)?;
     let len = discriminator
         .len()
         .checked_add(args_len)

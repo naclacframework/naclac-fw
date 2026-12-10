@@ -58,15 +58,9 @@ pub fn generate_instructions(
                 let struct_name = format!("{}{}", ix_camel, struct_suffix);
 
                 file_content.push_str(cfg_gate);
-                file_content.push_str(&format!(
-                    "#[cfg(feature = \"borsh\")]\nuse {}::borsh::BorshSerialize;\n",
-                    sdk_core
-                ));
-
-                file_content.push_str(cfg_gate);
                 if pod_only {
                     file_content.push_str(&format!(
-                        "#[cfg_attr(feature = \"borsh\", derive(Clone, Debug, BorshSerialize))]\n\
+                        "#[cfg_attr(feature = \"borsh\", derive(Clone, Debug, {sdk_core}::borsh::BorshSerialize))]\n\
                          #[cfg_attr(feature = \"borsh\", borsh(crate = \"{sdk_core}::borsh\"))]\n\
                          #[cfg_attr(feature = \"wincode\", derive(Clone, Debug, {sdk_core}::wincode::SchemaWrite))]\n\
                          #[cfg_attr(feature = \"wincode\", wincode(crate = \"{sdk_core}::wincode\"))]\n\
@@ -76,7 +70,7 @@ pub fn generate_instructions(
                     ));
                 } else {
                     file_content.push_str(&format!(
-                        "#[cfg_attr(feature = \"borsh\", derive(Clone, Debug, BorshSerialize))]\n\
+                        "#[cfg_attr(feature = \"borsh\", derive(Clone, Debug, {sdk_core}::borsh::BorshSerialize))]\n\
                          #[cfg_attr(feature = \"borsh\", borsh(crate = \"{sdk_core}::borsh\"))]\n\
                          #[cfg_attr(feature = \"wincode\", derive(Clone, Debug, {sdk_core}::wincode::SchemaWrite))]\n\
                          #[cfg_attr(feature = \"wincode\", wincode(crate = \"{sdk_core}::wincode\"))]\n\

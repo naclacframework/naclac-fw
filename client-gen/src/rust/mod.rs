@@ -963,6 +963,9 @@ mod tests {
             { "name": "tag", "type": "u64" }
         ]));
         let error = check_trailing_bytes(&idl.instructions[0]).unwrap_err();
-        assert!(error.contains("'payload'") && error.contains("last"), "{error}");
+        assert!(
+            error.contains("'payload'") && error.contains("last"),
+            "{error}"
+        );
     }
 }

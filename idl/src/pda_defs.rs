@@ -13,23 +13,55 @@ fn same_seed(a: &IdlSeed, b: &IdlSeed) -> bool {
     }
 }
 
-fn same_pda(a: &IdlPda, b: &IdlPda) -> bool {
-    let same_program = match (&a.program, &b.program) {
+fn same_program(a: &IdlPda, b: &IdlPda) -> bool {
+    match (&a.program, &b.program) {
         (None, None) => true,
         (Some(x), Some(y)) => same_seed(x, y),
         _ => false,
-    };
-    same_program
+    }
+}
+
+fn same_pda(a: &IdlPda, b: &IdlPda) -> bool {
+    same_program(a, b)
         && a.seeds.len() == b.seeds.len()
         && a.seeds.iter().zip(&b.seeds).all(|(x, y)| same_seed(x, y))
+}
+
+/// Whether `seed` is a field read from the data of `account` itself.
+fn is_own_field(account: &str, seed: &IdlSeed) -> bool {
+    let IdlSeed::Account { path, .. } = seed else {
+        return false;
+    };
+    let field = path.strip_prefix(account);
+    field.is_some_and(|rest| rest.starts_with('.'))
+}
+
+/// Whether `pda` is `other` read back from the stored fields of `account`: the
+/// two differ only in seeds `pda` reads from the account's own data and
+/// `other` takes as inputs. Such a PDA is no new address, because the account
+/// must exist at `other` before its fields can be read.
+fn rederives(account: &str, pda: &IdlPda, other: &IdlPda) -> bool {
+    if same_pda(pda, other) || !same_program(pda, other) || pda.seeds.len() != other.seeds.len() {
+        return false;
+    }
+    for (own, seed) in pda.seeds.iter().zip(&other.seeds) {
+        let is_input = !matches!(seed, IdlSeed::Const { .. }) && !is_own_field(account, seed);
+        let read_back = is_own_field(account, own) && is_input;
+        if !read_back && !same_seed(own, seed) {
+            return false;
+        }
+    }
+    true
 }
 
 /// One `IdlPdaDef` per distinct PDA `instructions` declare. An account whose
 /// PDA is the same in every instruction is named after the account; an
 /// account given different seeds by different instructions gets one entry per
 /// distinct seed set, named `{instruction}_{account}` after the first
-/// instruction that uses it. naclac-client-gen's `pda_helpers` names the
-/// clients' PDA helpers by the same rule, so the two must change together.
+/// instruction that uses it. A seed set that only reads another one back from
+/// the account's own fields is not distinct. naclac-client-gen's `pda_helpers`
+/// names the clients' PDA helpers by the same rule, so the two must change
+/// together.
 pub fn pda_defs(instructions: &[IdlInstruction]) -> Vec<IdlPdaDef> {
     let mut by_account: Vec<(&str, Vec<(&str, &IdlPda)>)> = Vec::new();
     for ix in instructions {
@@ -56,8 +88,14 @@ pub fn pda_defs(instructions: &[IdlInstruction]) -> Vec<IdlPdaDef> {
     by_account
         .into_iter()
         .flat_map(|(account, distinct)| {
-            let qualified = distinct.len() > 1;
-            distinct.into_iter().map(move |(ix_name, pda)| IdlPdaDef {
+            let mut kept = Vec::new();
+            for (ix_name, pda) in &distinct {
+                if !distinct.iter().any(|(_, o)| rederives(account, pda, o)) {
+                    kept.push((*ix_name, *pda));
+                }
+            }
+            let qualified = kept.len() > 1;
+            kept.into_iter().map(move |(ix_name, pda)| IdlPdaDef {
                 name: if qualified {
                     format!("{ix_name}_{account}")
                 } else {

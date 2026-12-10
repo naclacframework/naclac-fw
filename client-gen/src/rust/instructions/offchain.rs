@@ -216,8 +216,14 @@ mod tests {
             { "name": "payload", "type": "bytes" }
         ]));
         assert!(code.contains("payload: &[u8]"), "{code}");
-        assert!(code.contains("let args = SetTitleIxArgs {\n        tag,\n    };"), "{code}");
-        assert!(code.contains("ix_data.extend_from_slice(payload);"), "{code}");
+        assert!(
+            code.contains("let args = SetTitleIxArgs {\n        tag,\n    };"),
+            "{code}"
+        );
+        assert!(
+            code.contains("ix_data.extend_from_slice(payload);"),
+            "{code}"
+        );
         assert!(!code.contains("bytes_of(&args.payload)"), "{code}");
     }
 
@@ -226,7 +232,10 @@ mod tests {
         let code = generated(json!([{ "name": "payload", "type": "bytes" }]));
         assert!(code.contains("let mut ix_data"), "{code}");
         assert!(!code.contains("IxArgs"), "{code}");
-        assert!(code.contains("ix_data.extend_from_slice(payload);"), "{code}");
+        assert!(
+            code.contains("ix_data.extend_from_slice(payload);"),
+            "{code}"
+        );
     }
 
     #[test]

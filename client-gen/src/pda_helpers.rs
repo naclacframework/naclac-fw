@@ -37,24 +37,55 @@ fn same_seed(a: &IdlSeed, b: &IdlSeed) -> bool {
     }
 }
 
-fn same_pda(a: &IdlPda, b: &IdlPda) -> bool {
-    let same_program = match (&a.program, &b.program) {
+fn same_program(a: &IdlPda, b: &IdlPda) -> bool {
+    match (&a.program, &b.program) {
         (None, None) => true,
         (Some(x), Some(y)) => same_seed(x, y),
         _ => false,
-    };
-    same_program
+    }
+}
+
+fn same_pda(a: &IdlPda, b: &IdlPda) -> bool {
+    same_program(a, b)
         && a.seeds.len() == b.seeds.len()
         && a.seeds.iter().zip(&b.seeds).all(|(x, y)| same_seed(x, y))
+}
+
+/// Whether `seed` is a field read from the data of `account` itself.
+fn is_own_field(account: &str, seed: &IdlSeed) -> bool {
+    let IdlSeed::Account { path, .. } = seed else {
+        return false;
+    };
+    let field = path.strip_prefix(account);
+    field.is_some_and(|rest| rest.starts_with('.'))
+}
+
+/// Whether `pda` is `other` read back from the stored fields of `account`: the
+/// two differ only in seeds `pda` reads from the account's own data and
+/// `other` takes as inputs. Such a PDA is no new address, because the account
+/// must exist at `other` before its fields can be read.
+fn rederives(account: &str, pda: &IdlPda, other: &IdlPda) -> bool {
+    if same_pda(pda, other) || !same_program(pda, other) || pda.seeds.len() != other.seeds.len() {
+        return false;
+    }
+    for (own, seed) in pda.seeds.iter().zip(&other.seeds) {
+        let is_input = !matches!(seed, IdlSeed::Const { .. }) && !is_own_field(account, seed);
+        let read_back = is_own_field(account, own) && is_input;
+        if !read_back && !same_seed(own, seed) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Every distinct PDA the instructions of `idl` declare, sorted by account
 /// name and then by instruction order. An account whose PDA is the same in
 /// every instruction gets one helper under its own name; an account given
 /// different seeds by different instructions gets one helper per distinct
-/// seed set, named after the first instruction that uses it. The IDL's own
-/// `pdas` list (`naclac_idl::pda_defs::pda_defs`) follows the same rule, so the
-/// two must change together.
+/// seed set, named after the first instruction that uses it. A seed set that
+/// only reads another one back from the account's own fields is not distinct.
+/// The IDL's own `pdas` list (`naclac_idl::pda_defs::pda_defs`) follows the
+/// same rule, so the two must change together.
 pub fn pda_helpers(idl: &Idl) -> Vec<PdaHelper<'_>> {
     let mut by_account: Vec<(&str, Vec<(&IdlInstruction, &IdlPda)>)> = Vec::new();
     for ix in &idl.instructions {
@@ -82,8 +113,14 @@ pub fn pda_helpers(idl: &Idl) -> Vec<PdaHelper<'_>> {
     by_account
         .into_iter()
         .flat_map(|(account, distinct)| {
-            let qualified = distinct.len() > 1;
-            distinct.into_iter().map(move |(ix, pda)| PdaHelper {
+            let mut kept = Vec::new();
+            for (ix, pda) in &distinct {
+                if !distinct.iter().any(|(_, o)| rederives(account, pda, o)) {
+                    kept.push((*ix, *pda));
+                }
+            }
+            let qualified = kept.len() > 1;
+            kept.into_iter().map(move |(ix, pda)| PdaHelper {
                 account,
                 ix,
                 pda,
@@ -149,5 +186,49 @@ mod tests {
             vault_ix("admin_sweep", "admin"),
         ]));
         assert_eq!(names(&idl), ["deposit_vault", "admin_sweep_vault"]);
+    }
+
+    #[test]
+    fn seeds_read_back_from_the_account_itself_make_no_second_helper() {
+        let idl = idl(json!([
+            vault_ix("sweep", "vault.owner"),
+            vault_ix("deposit", "user"),
+        ]));
+        let helpers = pda_helpers(&idl);
+        assert_eq!(names(&idl), ["vault"]);
+        assert_eq!(helpers[0].ix.name, "deposit");
+    }
+
+    #[test]
+    fn an_account_only_ever_read_back_from_itself_keeps_its_helper() {
+        let idl = idl(json!([vault_ix("sweep", "vault.owner")]));
+        assert_eq!(names(&idl), ["vault"]);
+    }
+
+    #[test]
+    fn the_helpers_are_named_like_the_idls_pda_list() {
+        for seeds in [
+            ["user", "user", "user"],
+            ["user", "admin", "user"],
+            ["user", "vault.owner", "user"],
+            ["vault.owner", "user", "vault.owner"],
+            ["vault.owner", "vault.owner", "vault.owner"],
+            ["user", "vault_config.owner", "user"],
+            ["user", "vault.owner", "admin"],
+        ] {
+            let instructions: Vec<serde_json::Value> = seeds
+                .iter()
+                .enumerate()
+                .map(|(i, seed)| vault_ix(&format!("ix{i}"), seed))
+                .collect();
+            let instructions = serde_json::Value::from(instructions);
+            let parsed: Vec<naclac_idl::IdlInstruction> =
+                serde_json::from_value(instructions.clone()).unwrap();
+            let listed: Vec<String> = naclac_idl::pda_defs::pda_defs(&parsed)
+                .into_iter()
+                .map(|def| def.name)
+                .collect();
+            assert_eq!(names(&idl(instructions)), listed, "{seeds:?}");
+        }
     }
 }
