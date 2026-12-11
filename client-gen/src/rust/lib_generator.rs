@@ -118,7 +118,12 @@ pub fn generate_lib(
                     let param_name = AsSnakeCase(path).to_string();
                     let arg_ty = crate::resolve_leaf_type(path, &ix.args, &idl.defined_types)
                         .map(|ty| map_type_to_rust(&ty, idl.is_zero_copy))
-                        .unwrap_or_else(|| "u64".to_string());
+                        .ok_or_else(|| {
+                            format!(
+                                "Naclac Error: PDA seed '{path}' of account '{acc_name}' in instruction '{}' names no argument of that instruction. Pass it as an instruction argument.",
+                                ix.name
+                            )
+                        })?;
 
                     if !seen_params.contains(&param_name) {
                         seen_params.insert(param_name.clone());
@@ -279,4 +284,55 @@ pub fn generate_lib(
 
     fs::write(clients_dir.join("src/lib.rs"), lib_content).unwrap();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use {super::generate_lib, crate::Idl, serde_json::json};
+
+    fn idl_with_seed_arg(path: &str) -> Idl {
+        let idl = json!({
+            "address": "11111111111111111111111111111111",
+            "metadata": {
+                "name": "p", "version": "0.1.0", "description": "d",
+                "serialization": "bytemuck"
+            },
+            "instructions": [{
+                "name": "act",
+                "discriminator": [1],
+                "accounts": [{
+                    "name": "thing",
+                    "pda": { "seeds": [
+                        { "kind": "const", "value": [116] },
+                        { "kind": "arg", "path": path },
+                    ] },
+                }],
+                "args": [{ "name": "id", "type": "u64" }],
+            }],
+            "accounts": [], "events": [], "errors": [], "constants": [],
+        });
+        Idl::from_json(&idl.to_string()).unwrap()
+    }
+
+    fn generate(idl: &Idl, test: &str) -> Result<String, String> {
+        let dir = std::env::temp_dir().join(format!("naclac_lib_{test}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        let result = generate_lib(idl, &dir, "// header\n\n").map_err(|e| e.to_string());
+        let source = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        result.map(|()| source)
+    }
+
+    #[test]
+    fn a_seed_naming_an_argument_of_the_instruction_is_typed_from_it() {
+        let source = generate(&idl_with_seed_arg("id"), "known").unwrap();
+        assert!(source.contains("id: u64"), "{source}");
+    }
+
+    #[test]
+    fn a_seed_naming_no_argument_fails_instead_of_defaulting_its_type() {
+        let error = generate(&idl_with_seed_arg("missing"), "unknown").unwrap_err();
+        assert!(error.contains("'missing'") && error.contains("'act'"), "{error}");
+    }
 }

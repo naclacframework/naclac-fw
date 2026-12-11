@@ -116,28 +116,22 @@ pub fn generate_legacy_client(
         for seed in &pda.seeds {
             match seed {
                 IdlSeed::Arg { path } => {
-                    let (root, is_nested) = if path.contains('.') {
-                        (path.split('.').next().unwrap(), true)
-                    } else {
-                        (path.as_str(), false)
-                    };
+                    let root = path.split('.').next().unwrap_or(path.as_str());
                     if seen_seeds.contains(root) {
                         continue;
                     }
                     seen_seeds.insert(root.to_string());
-                    let mut arg_ty = if is_nested {
-                        ix.args
-                            .iter()
-                            .find(|a| a.name == root)
-                            .map(|a| map_type_to_ts(&a.ty, idl.is_zero_copy))
-                            .unwrap_or_else(|| "any".to_string())
-                    } else {
-                        ix.args
-                            .iter()
-                            .find(|a| a.name == *path)
-                            .map(|a| map_type_to_ts(&a.ty, idl.is_zero_copy))
-                            .unwrap_or_else(|| "any".to_string())
-                    };
+                    let mut arg_ty = ix
+                        .args
+                        .iter()
+                        .find(|a| a.name == root)
+                        .map(|a| map_type_to_ts(&a.ty, idl.is_zero_copy))
+                        .ok_or_else(|| {
+                            format!(
+                                "Naclac Error: PDA seed '{path}' of account '{acc_name}' in instruction '{}' names no argument of that instruction. Pass it as an instruction argument.",
+                                ix.name
+                            )
+                        })?;
                     if idl.defined_types.iter().any(|t| t.name == arg_ty) {
                         arg_ty = format!("types.{}", arg_ty);
                     }
