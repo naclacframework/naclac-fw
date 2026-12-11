@@ -102,8 +102,8 @@ describe("remaining accounts: legacy builder", () => {
   const builder = () => new LegacyMethodsBuilder(idl, idl.instructions[0], {}, provider);
 
   it("keeps a bare address writable and not a signer", async () => {
-    const admin = Keypair.generate();
-    const bet = Keypair.generate();
+    const admin = await Keypair.generate();
+    const bet = await Keypair.generate();
     const ix = await builder()
       .accounts({ admin: admin.publicKey })
       .remainingAccounts([bet.publicKey])
@@ -114,9 +114,9 @@ describe("remaining accounts: legacy builder", () => {
   });
 
   it("marks an account read-only when asked, in the order given", async () => {
-    const admin = Keypair.generate();
-    const bet = Keypair.generate();
-    const stake = Keypair.generate();
+    const admin = await Keypair.generate();
+    const bet = await Keypair.generate();
+    const stake = await Keypair.generate();
     const ix = await builder()
       .accounts({ admin: admin.publicKey })
       .remainingAccounts([bet.publicKey.toString(), { address: stake.publicKey, isWritable: false }])
@@ -131,8 +131,8 @@ describe("remaining accounts: legacy builder", () => {
   });
 
   it("flags a remaining signer account when its signer was passed", async () => {
-    const admin = Keypair.generate();
-    const extra = Keypair.generate();
+    const admin = await Keypair.generate();
+    const extra = await Keypair.generate();
     const ix = await builder()
       .accounts({ admin: admin.publicKey })
       .signers([extra])
@@ -143,8 +143,8 @@ describe("remaining accounts: legacy builder", () => {
   });
 
   it("rejects a signer account that no signer was passed for", async () => {
-    const admin = Keypair.generate();
-    const extra = Keypair.generate();
+    const admin = await Keypair.generate();
+    const extra = await Keypair.generate();
     await assert.rejects(
       builder()
         .accounts({ admin: admin.publicKey })

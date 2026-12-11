@@ -333,6 +333,9 @@ mod tests {
     #[test]
     fn a_seed_naming_no_argument_fails_instead_of_defaulting_its_type() {
         let error = generate(&idl_with_seed_arg("missing"), "unknown").unwrap_err();
-        assert!(error.contains("'missing'") && error.contains("'act'"), "{error}");
+        assert!(
+            error.contains("'missing'") && error.contains("'act'"),
+            "{error}"
+        );
     }
 }
