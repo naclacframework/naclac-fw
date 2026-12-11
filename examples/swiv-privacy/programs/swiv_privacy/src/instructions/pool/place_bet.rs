@@ -1,0 +1,57 @@
+//! `place_bet`: records a user's prediction on their open bet.
+
+use {
+    crate::{
+        errors::CustomError,
+        state::{Bet, BetStatus, Pool, Protocol},
+        utils::pool::require_open,
+    },
+    naclac_lang::prelude::*,
+};
+
+#[derive(Accounts)]
+pub struct PlaceBet {
+    pub user: Signer,
+
+    #[account(
+        seeds = Protocol::seeds(),
+        bump,
+    )]
+    pub protocol: Account<Protocol>,
+
+    #[account(
+        seeds = Pool::seeds(pool.created_by, pool.pool_id),
+        bump = pool.bump,
+    )]
+    pub pool: Account<Pool>,
+
+    #[account(
+        mut,
+        seeds = Bet::seeds(pool.address(), user.address()),
+        bump = bet.bump,
+    )]
+    pub bet: Account<Bet>,
+}
+
+/// Records a public prediction and counts it as a prediction update.
+pub fn place_bet(ctx: Context<PlaceBet>, prediction: u64) -> Result {
+    let accounts = &mut *ctx.accounts;
+
+    require!(!accounts.protocol.paused.get(), CustomError::Paused);
+    require_open(&accounts.pool, Clock::get()?.unix_timestamp)?;
+
+    let bet = &mut accounts.bet;
+    let status = bet.status.get().map_err(|_| CustomError::InvalidBet)?;
+    require!(
+        status == BetStatus::Active,
+        CustomError::BetAlreadyInitialized
+    );
+
+    bet.prediction = prediction;
+    bet.update_count = bet
+        .update_count
+        .checked_add(1)
+        .ok_or(CustomError::MathOverflow)?;
+
+    Ok(())
+}
