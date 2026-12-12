@@ -120,10 +120,12 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
             }
             let instruction_discriminator = #disc_read;
             let mut __lookup_storage =
-                [core::mem::MaybeUninit::<naclac_lang::pinocchio::AccountView>::uninit(); 64];
+                [core::mem::MaybeUninit::<naclac_lang::pinocchio::AccountView>::uninit();
+                    naclac_lang::prelude::MAX_ACCOUNT_ENTRIES];
             // SAFETY: `__lookup_storage` lives in this frame, which outlives every
             // dispatch call below, and nothing else borrows it.
-            let __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>; 64] =
+            let __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>;
+                naclac_lang::prelude::MAX_ACCOUNT_ENTRIES] =
                 unsafe { &mut *(&mut __lookup_storage as *mut _) };
             match instruction_discriminator {
                 #(#direct_return_arms,)*
@@ -196,10 +198,12 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
             // Accounts are walked by the matched arm's own `load_and_validate`,
             // into this frame's lookup buffer.
             let mut __lookup_storage =
-                [core::mem::MaybeUninit::<naclac_lang::pinocchio::AccountView>::uninit(); 64];
+                [core::mem::MaybeUninit::<naclac_lang::pinocchio::AccountView>::uninit();
+                    naclac_lang::prelude::MAX_ACCOUNT_ENTRIES];
             // SAFETY: `__lookup_storage` lives in this frame, which outlives every
             // dispatch call below, and nothing else borrows it.
-            let __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>; 64] =
+            let __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>;
+                naclac_lang::prelude::MAX_ACCOUNT_ENTRIES] =
                 unsafe { &mut *(&mut __lookup_storage as *mut _) };
             match instruction_discriminator {
                 #(#match_arms),*

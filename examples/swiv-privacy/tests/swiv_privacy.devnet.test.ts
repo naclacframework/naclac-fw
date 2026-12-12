@@ -1,10 +1,23 @@
 // End-to-end settlement of a swiv_privacy pool on devnet, with bets placed and scored privately in the
 // MagicBlock TEE. Needs the program deployed at its Naclac.toml address and a funded devnet wallet at
-// ~/.config/solana/id.json, which is also the protocol admin and sponsor.
+// ~/.config/solana/id.json, which is also the protocol admin and sponsor. The devnet RPC URL comes from
+// DEVNET_RPC_URL, set in the environment or in examples/swiv-privacy/.env.
 
 import * as naclac from "@naclac-fw/client/kit";
 import * as sdk from "@magicblock-labs/ephemeral-rollups-kit";
+import { existsSync } from "fs";
+import { join } from "path";
 import { SwivPrivacyClient } from "../artifacts/clients/typescript/src/generated/swiv_privacy/client-kit";
+
+const ENV_FILE = join(__dirname, "..", ".env");
+if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
+const DEVNET_RPC_URL = process.env.DEVNET_RPC_URL;
+if (!DEVNET_RPC_URL) {
+  throw new Error(
+    "DEVNET_RPC_URL is not set. Add DEVNET_RPC_URL=https://devnet.helius-rpc.com/?api-key=<key> " +
+      `to ${ENV_FILE}, or set it in the environment.`
+  );
+}
 
 const TEE_URL = "https://devnet-tee.magicblock.app";
 const TEE_VALIDATOR = "MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo";
@@ -14,7 +27,11 @@ const USER_TOKENS = 10_000n;
 const FEE_BPS = 500n;
 const OUTCOME = 100n;
 const PRECISION = 1_000_000n;
-const BETTING_SECONDS = 90;
+const BETTOR_COUNT = Number(process.env.BETTORS ?? 2);
+if (!Number.isInteger(BETTOR_COUNT) || BETTOR_COUNT < 2) {
+  throw new Error("BETTORS must be a whole number of at least 2.");
+}
+const BETTING_SECONDS = 60 + 10 * BETTOR_COUNT;
 const POOL_OPENED_SECONDS_AGO = 60;
 
 interface Tee {
@@ -103,7 +120,28 @@ function expectedWeight(stake: bigint, accuracy: bigint, time: bigint, convictio
   return (stake * accuracy * time * conviction) / PRECISION / PRECISION / PRECISION;
 }
 
+async function withRetries<T>(what: string, attempt: () => Promise<T>, tries = 8): Promise<T> {
+  let last: unknown;
+  for (let number = 1; number <= tries; number++) {
+    try {
+      return await attempt();
+    } catch (error) {
+      last = error;
+      await sleep(2_000 * number);
+    }
+  }
+  throw new Error(`${what} failed ${tries} times: ${describeError(last)}`);
+}
+
 describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () => {
+  let failed = false;
+  beforeEach(function () {
+    if (failed) this.skip();
+  });
+  afterEach(function () {
+    if (this.currentTest?.state === "failed") failed = true;
+  });
+
   let payer: naclac.KeyPairSigner;
   let provider: naclac.NaclacProvider;
   let l1: SwivPrivacyClient;
@@ -123,7 +161,9 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
   let bob: Bettor;
   let bettors: Bettor[];
 
-  async function chainNow(): Promise<bigint> {
+  const chainNow = () => withRetries("reading the devnet time", readChainTime);
+
+  async function readChainTime(): Promise<bigint> {
     const slot = await provider.rpc.getSlot({ commitment: "confirmed" }).send();
     for (let back = 0n; back < 10n; back++) {
       try {
@@ -144,16 +184,24 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
   }
 
   async function tokenBalance(tokens: naclac.Address): Promise<bigint> {
-    const result = await provider.rpc.getTokenAccountBalance(naclac.address(tokens)).send();
+    const result = await withRetries("reading a token balance", () =>
+      provider.rpc.getTokenAccountBalance(naclac.address(tokens)).send()
+    );
     return BigInt(result.value.amount);
   }
 
   async function ownerOf(account: naclac.Address): Promise<string | null> {
-    const info = await provider.rpc
-      .getAccountInfo(naclac.address(account), { encoding: "base64" })
-      .send();
+    const info = await withRetries("reading an account", () =>
+      provider.rpc.getAccountInfo(naclac.address(account), { encoding: "base64" }).send()
+    );
     return info.value === null ? null : String(info.value.owner);
   }
+
+  const readPool = () => withRetries("reading the pool", () => l1.fetchPool(pool));
+  const readBet = (bettor: Bettor) =>
+    withRetries(`reading ${bettor.name}'s bet`, () => l1.fetchBet(bettor.bet));
+  const readStake = (bettor: Bettor) =>
+    withRetries(`reading ${bettor.name}'s stake`, () => l1.fetchStake(bettor.stake));
 
   async function expectClosed(account: naclac.Address, what: string) {
     if ((await ownerOf(account)) !== null) throw new Error(`${what} should have been closed`);
@@ -215,7 +263,7 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
 
   before(async () => {
     payer = await naclac.loadNodeWallet();
-    provider = naclac.createProvider("devnet", payer);
+    provider = naclac.createProvider(DEVNET_RPC_URL, payer);
     l1 = new SwivPrivacyClient(provider);
 
     const identity = await jsonRpc(TEE_URL, "getIdentity", []);
@@ -272,6 +320,10 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
     alice = await newBettor("alice", 100n, 100n);
     bob = await newBettor("bob", 100n, 110n);
     bettors = [alice, bob];
+    for (let number = 3; number <= BETTOR_COUNT; number++) {
+      bettors.push(await newBettor(`bettor${number}`, 100n, 100n + BigInt(number)));
+    }
+    log(`${bettors.length} bettors, betting window ${BETTING_SECONDS}s`);
   });
 
   it("2. creates the pool", async () => {
@@ -365,7 +417,7 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
     expectEqual(BigInt((await l1.fetchStake(bob.stake)).data.amount), bob.deposit, "bob's stake");
     expectEqual(
       BigInt((await l1.fetchPool(pool)).data.totalStaked),
-      alice.deposit + bob.deposit,
+      bettors.reduce((sum, bettor) => sum + bettor.deposit, 0n),
       "pool total staked"
     );
   });
@@ -466,12 +518,12 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
     await adminTee.client
       .batchCalculateWeights()
       .accounts({ admin: payer.address, pool })
-      .remainingAccounts([
-        alice.bet,
-        { address: alice.stake, isWritable: false },
-        bob.bet,
-        { address: bob.stake, isWritable: false },
-      ])
+      .remainingAccounts(
+        bettors.flatMap((bettor) => [
+          bettor.bet,
+          { address: bettor.stake, isWritable: false },
+        ])
+      )
       .sendTo(adminTee.url, { confirm: true, timeoutMs: 90_000 });
 
     for (const bettor of bettors) {
@@ -489,7 +541,7 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
     await adminTee.client
       .batchUndelegateBets()
       .accounts({ payer: payer.address, pool })
-      .remainingAccounts([alice.bet, bob.bet])
+      .remainingAccounts(bettors.map((bettor) => bettor.bet))
       .sendTo(adminTee.url, { confirm: true, timeoutMs: 90_000 });
 
     await adminTee.client
@@ -499,21 +551,21 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
   });
 
   it("9. lands the scored state back on L1 with the stake read from the L1 account", async () => {
-    for (const account of [pool, alice.bet, bob.bet]) {
+    for (const account of [pool, ...bettors.map((bettor) => bettor.bet)]) {
       await waitFor(`${account} to return to the program on L1`, async () =>
         (await ownerOf(account)) === l1.programId ? true : null
       );
     }
 
-    const state = (await l1.fetchPool(pool)).data;
-    expectEqual(BigInt(state.weightsCalculatedCount), 2n, "scored bets");
+    const state = (await readPool()).data;
+    expectEqual(BigInt(state.weightsCalculatedCount), BigInt(bettors.length), "scored bets");
     const poolStart = BigInt(state.startTime);
     const poolCutoff = BigInt(state.cutoffTime);
 
     let total = 0n;
     for (const bettor of bettors) {
-      const bet = (await l1.fetchBet(bettor.bet)).data;
-      const stake = BigInt((await l1.fetchStake(bettor.stake)).data.amount);
+      const bet = (await readBet(bettor)).data;
+      const stake = BigInt((await readStake(bettor)).data.amount);
       expectEqual(stake, bettor.deposit, `${bettor.name}'s stake`);
       const expected = expectedWeight(
         stake,
@@ -532,7 +584,7 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
   });
 
   it("10. finalizes the pool and pays each bettor their share", async () => {
-    const resolvedAt = BigInt((await l1.fetchPool(pool)).data.resolutionTs);
+    const resolvedAt = BigInt((await readPool()).data.resolutionTs);
     await waitForChainTime(resolvedAt + settleWait + 3n);
 
     const treasuryBefore = await tokenBalance(treasuryTokens);
@@ -549,7 +601,7 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
       })
       .rpc();
 
-    const state = (await l1.fetchPool(pool)).data;
+    const state = (await readPool()).data;
     const totalStaked = BigInt(state.totalStaked);
     const distributable = BigInt(state.distributableAmount);
     const fee = (await tokenBalance(treasuryTokens)) - treasuryBefore;
@@ -562,7 +614,7 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
 
     const totalWeight = BigInt(state.totalWeight);
     for (const bettor of bettors) {
-      const weight = BigInt((await l1.fetchBet(bettor.bet)).data.calculatedWeight);
+      const weight = BigInt((await readBet(bettor)).data.calculatedWeight);
       const before = await tokenBalance(bettor.tokens);
       await l1
         .claimReward()

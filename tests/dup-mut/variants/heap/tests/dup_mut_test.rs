@@ -391,3 +391,59 @@ fn boxed_account_field_loads_and_mutates_like_an_unboxed_one() {
         "the boxed field's DerefMut must genuinely persist the mutation back to the account"
     );
 }
+
+/// `count` trailing read-only entries, all the same account (the system
+/// program), so the instruction carries many entries but few unique accounts.
+fn trailing_entries(count: usize) -> Vec<AccountMeta> {
+    (0..count)
+        .map(|_| AccountMeta {
+            address: Address::default(),
+            is_signer: false,
+            is_writable: false,
+        })
+        .collect()
+}
+
+/// Exactly 255 account entries (2 declared + 253 trailing) is the most one
+/// instruction can carry, and must be accepted.
+#[test]
+fn exactly_255_account_entries_are_accepted() {
+    let (provider, vault_a_pda, vault_b_pda) = setup();
+
+    let result = build_touch_pair_no_alias(
+        &provider,
+        PROGRAM_ID,
+        TouchPairNoAliasAccounts {
+            a: vault_a_pda,
+            b: vault_b_pda,
+        },
+    )
+    .remaining_accounts(trailing_entries(253))
+    .send_and_confirm();
+
+    assert!(
+        result.is_ok(),
+        "255 account entries should be accepted: {:?}",
+        result.err()
+    );
+}
+
+/// 256 account entries never succeed: the runtime refuses the instruction
+/// before the program runs.
+#[test]
+fn more_than_255_account_entries_never_succeed() {
+    let (provider, vault_a_pda, vault_b_pda) = setup();
+
+    let result = build_touch_pair_no_alias(
+        &provider,
+        PROGRAM_ID,
+        TouchPairNoAliasAccounts {
+            a: vault_a_pda,
+            b: vault_b_pda,
+        },
+    )
+    .remaining_accounts(trailing_entries(254))
+    .send_and_confirm();
+
+    assert!(result.is_err());
+}

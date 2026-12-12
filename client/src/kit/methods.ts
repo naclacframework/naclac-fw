@@ -34,6 +34,7 @@ import type { NaclacIdl, IdlInstruction } from "../idl";
 import { encodeInstructionData } from "../coder/instruction";
 import { pinnedAddress, resolvePdas } from "../utils/pda";
 import { translateRpcError } from "../utils/rpc";
+import { sendToRemote, type SendToOptions } from "../utils/remote";
 import { toCamelCase } from "../utils/case";
 import {
   parseEventsFromTransaction,
@@ -442,70 +443,10 @@ export class MethodsBuilder {
     }
   }
 
-  async sendTo(
-    url: string,
-    opts: { confirm?: boolean; timeoutMs?: number } = {},
-  ): Promise<string> {
-    const base64Tx = await this.encoded();
-
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "sendTransaction",
-        params: [base64Tx, { encoding: "base64", skipPreflight: true }],
-      }),
-    });
-
-    const data = (await response.json()) as any;
-    if (data.error) {
-      const err = new Error(
-        `[Naclac] Remote RPC error: ${JSON.stringify(data.error)}`,
-      );
-      throw err;
-    }
-
-    const signature = data.result as string;
-
-    if (opts.confirm) {
-      const deadline = Date.now() + (opts.timeoutMs ?? 30000);
-      while (Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 1000));
-        const statusRes = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "getSignatureStatuses",
-            params: [[signature], { searchTransactionHistory: true }],
-          }),
-        });
-        const statusData = (await statusRes.json()) as any;
-        const status = statusData?.result?.value?.[0];
-
-        if (status?.err) {
-          const err = new Error(
-            `[Naclac] tx failed on-chain: ${JSON.stringify(status.err)} | sig: ${signature}`,
-          );
-          translateRpcError(err, this.idl.errors, this.ixDef.accounts);
-          throw err;
-        }
-        if (
-          status?.confirmationStatus === "confirmed" ||
-          status?.confirmationStatus === "finalized"
-        ) {
-          return signature;
-        }
-      }
-      throw new Error(
-        `[Naclac] Transaction confirmation timed out after ${opts.timeoutMs ?? 30000}ms`,
-      );
-    }
-
-    return signature;
+  async sendTo(url: string, opts: SendToOptions = {}): Promise<string> {
+    return sendToRemote(url, await this.encoded(), opts, (error) =>
+      translateRpcError(error, this.idl.errors, this.ixDef.accounts),
+    );
   }
 
   async rpc(): Promise<NaclacRpcResult> {

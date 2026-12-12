@@ -150,6 +150,7 @@ pub fn expand_derive_accounts(item: TokenStream) -> TokenStream {
     let (impl_generics, ty_generics, where_clause) = ast.generics.split_for_impl();
     let bumps_struct_name = &bumps.struct_name;
     let bumps_struct_def = &bumps.struct_def;
+    let declared_count_guard = loadable::declared_count_guard(parsed_fields.len());
     let mut_mask_body = loadable::mut_mask_body(&shared);
     let unique_mask_body = loadable::unique_mask_body(&shared);
     let field_index_consts = loadable::field_index_consts(&shared);
@@ -193,6 +194,7 @@ pub fn expand_derive_accounts(item: TokenStream) -> TokenStream {
             #signer_helper_fns
         }
 
+        #declared_count_guard
         #zc_size_guard_consts
         #borsh_size_guard_consts
         #wincode_size_guard_consts

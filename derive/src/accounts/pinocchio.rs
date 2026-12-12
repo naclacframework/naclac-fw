@@ -40,7 +40,7 @@ fn account_walk(shared: &Shared) -> TokenStream {
                 __cursor.try_declared_dup_fast(
                     __DECLARED_CHECKS[#i].0,
                     __DECLARED_CHECKS[#i].1,
-                    Self::MUT_MASK[0],
+                    &Self::MUT_MASK,
                 )
             }
         } else if field.is_optional {
@@ -71,7 +71,7 @@ fn account_walk(shared: &Shared) -> TokenStream {
         // SAFETY: `__num_accounts >= N` was checked before the walk, so every
         // declared slot exists in the input buffer; the fast checks stop at
         // the first miss, leaving `consumed` at the first slot the slow walk
-        // has not yet seen; `__num_accounts <= 64` is the lookup capacity, and
+        // has not yet seen; `__num_accounts` is within the lookup capacity, and
         // nothing has borrowed an account yet.
         // On `Ok`, `finish_walk_slow` has filled `__lookup[..__num_accounts]`.
         if #needs_slow_walk {
@@ -94,21 +94,16 @@ fn account_walk(shared: &Shared) -> TokenStream {
 }
 
 /// The check on the account count: one unsigned compare covers both bounds,
-/// since `num - N` wraps past `64 - N` exactly when `num < N` or `num > 64`.
+/// since `num - N` wraps past `MAX - N` exactly when `num < N` or `num > MAX`,
+/// where `MAX` is `MAX_ACCOUNT_ENTRIES`. Only meaningful for `N <= MAX`, which
+/// `loadable::declared_count_guard` enforces at compile time.
 fn account_count_check(n_declared_accounts: usize) -> TokenStream {
-    if n_declared_accounts <= 64 {
-        let max_trailing = 64 - n_declared_accounts;
-        quote! {
-            if __num_accounts.wrapping_sub(#n_declared_accounts) > #max_trailing {
-                return Err(naclac_lang::prelude::account_count_error(__num_accounts));
-            }
+    quote! {
+        if __num_accounts.wrapping_sub(#n_declared_accounts)
+            > naclac_lang::prelude::MAX_ACCOUNT_ENTRIES.wrapping_sub(#n_declared_accounts)
+        {
+            return Err(naclac_lang::prelude::account_count_error(__num_accounts));
         }
-    } else {
-        let message = format!(
-            "Naclac Error: this Accounts struct declares {n_declared_accounts} accounts, but the \
-             pinocchio runtime reads at most 64. Split it, or use the solana runtime."
-        );
-        quote! { compile_error!(#message); }
     }
 }
 
@@ -134,8 +129,8 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
         /// Walks the serialized accounts at `__input` itself: each declared
         /// field's signer/writable/executable requirement is checked as the
         /// account is walked, then any trailing accounts are walked into the
-        /// remaining-accounts slice. Rejects more than 64 account entries
-        /// (the capacity of `__lookup`) and fewer than this struct declares.
+        /// remaining-accounts slice. Rejects more account entries than
+        /// `__lookup` holds, and fewer than this struct declares.
         ///
         /// # Safety
         ///
@@ -146,13 +141,14 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
             program_id: &'static naclac_lang::prelude::Address,
             __input: *mut u8,
             __num_accounts: usize,
-            __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>; 64],
+            __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>;
+                naclac_lang::prelude::MAX_ACCOUNT_ENTRIES],
             instruction_data: &[u8],
         ) -> Result<(Self, &'static [naclac_lang::prelude::AccountType], #bumps_struct_name), naclac_lang::prelude::ProgramError> {
             #account_count_check
             let __lookup_ptr = __lookup.as_mut_ptr() as *mut naclac_lang::pinocchio::AccountView;
             // SAFETY: `__input` is the entrypoint buffer (caller contract) and
-            // `__lookup` holds 64 slots, at least `__num_accounts` (checked above).
+            // `__lookup` holds at least `__num_accounts` slots (checked above).
             #cursor_binding = unsafe {
                 naclac_lang::prelude::AccountCursor::new(__input, __lookup_ptr, program_id)
             };

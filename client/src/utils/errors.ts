@@ -59,7 +59,7 @@ export const NACLAC_FRAMEWORK_ERRORS: readonly NaclacFrameworkError[] = [
   { code: 26, name: "ConstraintClose", message: "Cannot close account to itself" },
   { code: 29, name: "TooManyExtraAccounts", message: "Too many extra accounts appended to a CPI (exceeds its fixed maximum)" },
   { code: 30, name: "TooManyCpiAccounts", message: "Too many accounts in one CPI call" },
-  { code: 31, name: "TooManyAccountEntries", message: "Instruction carries more than 64 account entries" },
+  { code: 31, name: "TooManyAccountEntries", message: "Instruction carries more than 255 account entries" },
   { code: 32, name: "CapacityExceeded", message: "Fixed-capacity vector or string is full" },
   { code: 33, name: "InvalidUtf8", message: "Fixed-capacity string holds invalid UTF-8" },
   { code: 34, name: "ConstraintDuplicateAccount", message: "Account repeated in a slot not marked `dup`" },

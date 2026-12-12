@@ -55,7 +55,7 @@ describe("translateRpcError framework errors", () => {
 
   it("decodes the account-entry cap error", () => {
     const msg = translated(10031);
-    assert.match(msg, /more than 64 account entries/);
+    assert.match(msg, /more than 255 account entries/);
   });
 
   it("leaves user error codes (6000 to 9999) to the IDL", () => {

@@ -44,6 +44,19 @@ use pinocchio::account::{AccountView, RuntimeAccount, MAX_PERMITTED_DATA_INCREAS
 /// Any other value (0..=254) is the index of the earlier account it aliases.
 pub const NON_DUP_MARKER: u8 = u8::MAX;
 
+/// The most account entries one instruction can carry, duplicates included
+/// (the loader's `MAX_ACCOUNTS_PER_INSTRUCTION`). Both runtimes reject an
+/// instruction with more.
+pub const MAX_ACCOUNT_ENTRIES: usize = 255;
+const _: () = assert!(MAX_ACCOUNT_ENTRIES <= NON_DUP_MARKER as usize);
+
+/// Whether `slot` is set in `mask`, where slot `s` is bit `s % 64` of word
+/// `s / 64`.
+#[inline(always)]
+pub const fn mask_contains(mask: &[u64; 4], slot: u8) -> bool {
+    (mask[(slot >> 6) as usize] >> (slot & 63)) & 1 != 0
+}
+
 #[cfg(feature = "pinocchio")]
 const STATIC_ACCOUNT_DATA: usize = size_of::<RuntimeAccount>() + MAX_PERMITTED_DATA_INCREASE;
 
@@ -79,8 +92,9 @@ unsafe fn next_record(ptr: *mut u8, account: *mut RuntimeAccount) -> *mut u8 {
 /// entrypoint invocation. Callers must ensure:
 ///
 /// - `lookup` points to `[AccountView; N]` where `N >= max(consumed + 1,
-///   max_dup_index + 1)`. In practice: a `[MaybeUninit<AccountView>; 64]`
-///   allocated in the dispatcher frame and passed as `*mut AccountView`.
+///   max_dup_index + 1)`. In practice: a
+///   `[MaybeUninit<AccountView>; MAX_ACCOUNT_ENTRIES]` allocated in the
+///   dispatcher frame and passed as `*mut AccountView`.
 /// - `next()` is called fewer than `num_accounts` times.
 #[cfg(feature = "pinocchio")]
 pub struct AccountCursor {
@@ -304,7 +318,7 @@ impl AccountCursor {
 
     /// [`try_declared_fast`](AccountCursor::try_declared_fast) for a `dup`
     /// field: also consumes a duplicate record, when it points at an earlier
-    /// slot that is not set in `mut_slots` and whose account carries the
+    /// slot that is not set in `mut_mask` and whose account carries the
     /// required flags. Every other record consumes nothing and returns
     /// `false`, leaving [`finish_walk_slow`](AccountCursor::finish_walk_slow)
     /// to accept it or report it. A duplicate accepted here is not recorded:
@@ -314,15 +328,15 @@ impl AccountCursor {
     /// # Safety
     ///
     /// Must not be called once `consumed` has reached the instruction's
-    /// account count, which must be at most 64, and no account may be
-    /// borrowed yet. `mut_slots` is the first word of the `MUT_MASK` that
+    /// account count, which must be at most [`MAX_ACCOUNT_ENTRIES`], and no
+    /// account may be borrowed yet. `mut_mask` is the `MUT_MASK` that
     /// `finish_walk_slow` receives.
     #[inline(always)]
     pub unsafe fn try_declared_dup_fast(
         &mut self,
         expected: u32,
         mask: u32,
-        mut_slots: u64,
+        mut_mask: &[u64; 4],
     ) -> bool {
         let header = *(self.ptr as *const u32);
         if header & mask == expected {
@@ -335,7 +349,7 @@ impl AccountCursor {
         }
         let view = *self.lookup.add(marker as usize);
         let aliased_header = *(view.account_ptr() as *const u32);
-        if (mut_slots >> marker) & 1 != 0 || aliased_header & mask != expected {
+        if mask_contains(mut_mask, marker) || aliased_header & mask != expected {
             return false;
         }
         self.ptr = self.ptr.add(size_of::<u64>());
@@ -587,13 +601,14 @@ pub unsafe fn parse_ix_context(
 }
 
 /// The error for an instruction whose account count is outside
-/// `declared..=64`: `TooManyAccountEntries` above 64 (the lookup capacity),
-/// otherwise `NotEnoughAccountKeys`.
+/// `declared..=MAX_ACCOUNT_ENTRIES`: `TooManyAccountEntries` above
+/// [`MAX_ACCOUNT_ENTRIES`] (the lookup capacity), otherwise
+/// `NotEnoughAccountKeys`.
 #[cfg(feature = "pinocchio")]
 #[cold]
 #[inline(never)]
 pub fn account_count_error(num_accounts: usize) -> pinocchio::error::ProgramError {
-    if num_accounts > 64 {
+    if num_accounts > MAX_ACCOUNT_ENTRIES {
         crate::error::NaclacError::TooManyAccountEntries.err(0)
     } else {
         crate::error::NaclacError::NotEnoughAccountKeys.err(0)
@@ -878,9 +893,125 @@ mod account_bitvec_tests {
     }
 }
 
+#[cfg(test)]
+mod mask_contains_tests {
+    use super::{mask_contains, mut_mask_set_bit};
+
+    #[test]
+    fn reports_exactly_the_slots_set_in_the_mask() {
+        for set in 0..=255usize {
+            let mask = mut_mask_set_bit([0u64; 4], set);
+            for slot in 0..=255u8 {
+                assert!(mask_contains(&mask, slot) == (slot as usize == set));
+            }
+        }
+    }
+}
+
+#[cfg(all(test, feature = "pinocchio"))]
+mod dup_fast_tests {
+    use {
+        super::{
+            account_header_check, mut_mask_set_bit, AccountCursor, MAX_ACCOUNT_ENTRIES,
+            NON_DUP_MARKER, STATIC_ACCOUNT_DATA,
+        },
+        alloc::{boxed::Box, vec, vec::Vec},
+        core::mem::{size_of, MaybeUninit},
+        pinocchio::account::AccountView,
+    };
+
+    const RECORD_WORDS: usize = (size_of::<u64>() + STATIC_ACCOUNT_DATA) / size_of::<u64>();
+    const _: () = assert!(
+        RECORD_WORDS * size_of::<u64>() == size_of::<u64>() + STATIC_ACCOUNT_DATA
+    );
+
+    fn input_with_trailing_dup(non_dup: usize, dup_of: u8) -> Vec<u64> {
+        let words = 1 + non_dup * RECORD_WORDS + 1;
+        let mut input = vec![0u64; words];
+        input[0] = (non_dup + 1) as u64;
+        for account in 0..non_dup {
+            input[1 + account * RECORD_WORDS] = NON_DUP_MARKER as u64;
+        }
+        input[words - 1] = dup_of as u64;
+        input
+    }
+
+    /// Walks `dup_of + 1` read-only accounts, then offers the fast dup path a
+    /// duplicate of slot `dup_of` against a `MUT_MASK` holding `mut_slots`,
+    /// returning whether it consumed the duplicate.
+    fn dup_fast_accepts(dup_of: u8, mut_slots: &[usize]) -> bool {
+        let non_dup = dup_of as usize + 1;
+        let mut input = input_with_trailing_dup(non_dup, dup_of);
+        let mut lookup = vec![MaybeUninit::<AccountView>::uninit(); MAX_ACCOUNT_ENTRIES];
+        let program_id: &'static crate::prelude::Address =
+            Box::leak(Box::<crate::prelude::Address>::default());
+        let mut_mask = mut_slots
+            .iter()
+            .fold([0u64; 4], |mask, &slot| mut_mask_set_bit(mask, slot));
+        let (expected, mask) = account_header_check(false, false, false);
+        unsafe {
+            let mut cursor = AccountCursor::new(
+                input.as_mut_ptr() as *mut u8,
+                lookup.as_mut_ptr() as *mut AccountView,
+                program_id,
+            );
+            for _ in 0..non_dup {
+                assert!(cursor.try_declared_fast(expected, mask));
+            }
+            let accepted = cursor.try_declared_dup_fast(expected, mask, &mut_mask);
+            assert!(cursor.consumed() as usize == non_dup + accepted as usize);
+            accepted
+        }
+    }
+
+    #[test]
+    fn a_duplicate_of_a_mutable_slot_is_never_accepted_fast() {
+        for dup_of in [0u8, 63, 64, 65, 127, 128, 200, 253] {
+            assert!(!dup_fast_accepts(dup_of, &[dup_of as usize]));
+        }
+    }
+
+    #[test]
+    fn a_duplicate_of_a_read_only_slot_is_accepted_fast_whatever_other_slots_are_mutable() {
+        for dup_of in [0u8, 63, 64, 65, 127, 128, 200, 253] {
+            let other_mut: Vec<usize> = (0..=255).filter(|&s| s != dup_of as usize).collect();
+            assert!(dup_fast_accepts(dup_of, &other_mut));
+        }
+    }
+}
+
+#[cfg(all(test, feature = "pinocchio"))]
+mod account_count_error_tests {
+    use {
+        super::{account_count_error, MAX_ACCOUNT_ENTRIES},
+        crate::error::NaclacError,
+    };
+
+    #[test]
+    fn only_a_count_above_the_limit_is_too_many_entries() {
+        let above = account_count_error(MAX_ACCOUNT_ENTRIES + 1);
+        assert!(above == NaclacError::TooManyAccountEntries.err(0));
+        let at_limit = account_count_error(MAX_ACCOUNT_ENTRIES);
+        assert!(at_limit == NaclacError::NotEnoughAccountKeys.err(0));
+        let none = account_count_error(0);
+        assert!(none == NaclacError::NotEnoughAccountKeys.err(0));
+    }
+}
+
 #[cfg(kani)]
 mod kani_proofs {
     use super::*;
+
+    /// A mask built with `mut_mask_set_bit` contains exactly that slot.
+    #[kani::proof]
+    fn prove_mask_contains_matches_mut_mask_set_bit() {
+        let slot: u8 = kani::any();
+        let mask = mut_mask_set_bit([0u64; 4], slot as usize);
+        assert!(mask_contains(&mask, slot));
+        let other: u8 = kani::any();
+        kani::assume(other != slot);
+        assert!(!mask_contains(&mask, other));
+    }
 
     /// Proves `get`/`set`/`intersects` never panic for any `u8` index —
     /// `arr_index = index / 64` must stay `< 4` for the full `0..=255` range,

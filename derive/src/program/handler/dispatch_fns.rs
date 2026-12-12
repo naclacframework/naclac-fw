@@ -55,7 +55,8 @@ pub(super) fn dispatch_items(
             program_id: &'static naclac_lang::prelude::Address,
             __input: *mut u8,
             __num_accounts: usize,
-            __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>; 64],
+            __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>;
+                naclac_lang::prelude::MAX_ACCOUNT_ENTRIES],
             instruction_data: &'static [u8],
         ) -> naclac_lang::prelude::ProgramResult {
             #args_deserialization

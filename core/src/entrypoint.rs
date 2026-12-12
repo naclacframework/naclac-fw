@@ -12,7 +12,10 @@
 //! offset arithmetic can overflow `usize`.
 
 use {
-    crate::{cursor::DuplicateSlots, prelude::Vec},
+    crate::{
+        cursor::{DuplicateSlots, MAX_ACCOUNT_ENTRIES},
+        prelude::Vec,
+    },
     core::{
         alloc::{GlobalAlloc, Layout},
         mem::size_of,
@@ -73,12 +76,6 @@ unsafe impl GlobalAlloc for BumpAllocator {
 
 const NON_DUP_MARKER: u8 = u8::MAX;
 const BPF_ALIGN_OF_U128: usize = 8;
-
-/// The loader's per-instruction account limit
-/// (`solana_transaction_context::MAX_ACCOUNTS_PER_INSTRUCTION`). Bounding the
-/// count keeps the account list's allocation size provably small.
-const MAX_ACCOUNTS: usize = 255;
-const _: () = assert!(MAX_ACCOUNTS <= u8::MAX as usize);
 
 /// # Safety
 ///
@@ -151,8 +148,9 @@ pub type Deserialized<'a> = (
 
 /// Parses `input` into the program id, the accounts, the instruction data and
 /// the repeated accounts. Returns `None` if the account count exceeds
-/// [`MAX_ACCOUNTS`] or a duplicate marker does not name an earlier account,
-/// neither of which the loader produces.
+/// [`MAX_ACCOUNT_ENTRIES`] or a duplicate marker does not name an earlier
+/// account, neither of which the loader produces. Bounding the count keeps the
+/// account list's allocation size provably small.
 ///
 /// A slot with a duplicate marker repeats the slot the marker names, which
 /// the loader always sets to the first slot holding that account. A repeat of
@@ -165,7 +163,7 @@ pub type Deserialized<'a> = (
 /// program entrypoint, valid and exclusively owned for `'a`.
 pub unsafe fn deserialize<'a>(input: *mut u8) -> Option<Deserialized<'a>> {
     let num_accounts = *(input as *const u64) as usize;
-    if num_accounts > MAX_ACCOUNTS {
+    if num_accounts > MAX_ACCOUNT_ENTRIES {
         return None;
     }
     let mut offset = size_of::<u64>();
@@ -541,14 +539,14 @@ mod tests {
 
     #[test]
     fn accepts_the_maximum_account_count_and_rejects_one_more() {
-        let records: Vec<Record> = (0..MAX_ACCOUNTS)
+        let records: Vec<Record> = (0..MAX_ACCOUNT_ENTRIES)
             .map(|_| account(1, false, false, 0, b""))
             .collect();
         let mut input = serialize(&records, &[], 0);
         let (_, accounts, _, _) = unsafe { deserialize(input.as_mut_ptr() as *mut u8) }.unwrap();
-        assert!(accounts.len() == MAX_ACCOUNTS);
+        assert!(accounts.len() == MAX_ACCOUNT_ENTRIES);
 
-        let mut over_limit = vec![(MAX_ACCOUNTS as u64) + 1];
+        let mut over_limit = vec![(MAX_ACCOUNT_ENTRIES as u64) + 1];
         assert!(unsafe { deserialize(over_limit.as_mut_ptr() as *mut u8) }.is_none());
         let mut huge = vec![u64::MAX];
         assert!(unsafe { deserialize(huge.as_mut_ptr() as *mut u8) }.is_none());

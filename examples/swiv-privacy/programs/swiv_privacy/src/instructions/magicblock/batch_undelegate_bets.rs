@@ -11,8 +11,6 @@ use {
     naclac_lang::prelude::*,
 };
 
-const MAX_BETS_PER_BATCH: usize = 14;
-
 #[derive(Accounts)]
 pub struct BatchUndelegateBets {
     #[account(mut)]
@@ -33,9 +31,9 @@ pub struct BatchUndelegateBets {
     pub magic_program: UncheckedAccount,
 }
 
-/// Schedules the commit and undelegation of up to `MAX_BETS_PER_BATCH` bets of
-/// this pool once its end time has passed. Every remaining account must be a
-/// writable bet PDA of this pool.
+/// Schedules the commit and undelegation of every bet passed as a remaining
+/// account, once the pool's end time has passed. Each must be a writable bet
+/// PDA of this pool, and one commit is scheduled per bet.
 pub fn batch_undelegate_bets(ctx: Context<BatchUndelegateBets>) -> Result {
     let accounts = &*ctx.accounts;
     let pool_key = accounts.pool.address();
@@ -44,15 +42,9 @@ pub fn batch_undelegate_bets(ctx: Context<BatchUndelegateBets>) -> Result {
         Clock::get()?.unix_timestamp >= accounts.pool.end_time,
         CustomError::UndelegationTooEarly
     );
-
-    let count = ctx.remaining_accounts.len();
-    require!(
-        (1..=MAX_BETS_PER_BATCH).contains(&count),
-        CustomError::InvalidBet
-    );
+    require!(!ctx.remaining_accounts.is_empty(), CustomError::InvalidBet);
 
     let payer = accounts.payer.to_unchecked_account().view;
-    let mut views = [payer; MAX_BETS_PER_BATCH];
 
     for (index, info) in ctx.remaining_accounts.iter().enumerate() {
         require!(
@@ -60,23 +52,25 @@ pub fn batch_undelegate_bets(ctx: Context<BatchUndelegateBets>) -> Result {
             CustomError::InvalidBet
         );
 
-        let bet = Account::<Bet>::try_from(info, index + 2)?;
-        require!(bet.pool_pubkey == pool_key, CustomError::PoolMismatch);
+        {
+            let bet = Account::<Bet>::try_from(info, index + 2)?;
+            require!(bet.pool_pubkey == pool_key, CustomError::PoolMismatch);
 
-        let user = bet.user_pubkey;
-        let seeds = Bet::seeds(&pool_key, &user);
-        let expected = derive_program_address(&seeds.as_slices(), bet.bump, ctx.program_id);
-        require!(expected == info.address(), CustomError::SeedMismatch);
+            let user = bet.user_pubkey;
+            let seeds = Bet::seeds(&pool_key, &user);
+            let expected = derive_program_address(&seeds.as_slices(), bet.bump, ctx.program_id);
+            require!(expected == info.address(), CustomError::SeedMismatch);
+        }
 
-        views[index] = info.view;
+        commit_and_undelegate_accounts(
+            &payer,
+            &[info.view],
+            &accounts.magic_context.view,
+            &accounts.magic_program.view,
+            None,
+            None,
+        )?;
     }
 
-    commit_and_undelegate_accounts(
-        &payer,
-        &views[..count],
-        &accounts.magic_context.view,
-        &accounts.magic_program.view,
-        None,
-        None,
-    )
+    Ok(())
 }

@@ -367,10 +367,10 @@ fn trailing_entries(count: usize) -> Vec<AccountMeta> {
         .collect()
 }
 
-/// Exactly 64 account entries (2 declared + 62 trailing) is the most the
-/// pinocchio entrypoint's lookup buffer holds, and must be accepted.
+/// Exactly 255 account entries (2 declared + 253 trailing) is the most one
+/// instruction can carry, and must be accepted.
 #[test]
-fn exactly_64_account_entries_are_accepted() {
+fn exactly_255_account_entries_are_accepted() {
     let (provider, vault_a_pda, vault_b_pda) = setup();
 
     let result = build_touch_pair_no_alias(
@@ -381,21 +381,21 @@ fn exactly_64_account_entries_are_accepted() {
             b: vault_b_pda,
         },
     )
-    .remaining_accounts(trailing_entries(62))
+    .remaining_accounts(trailing_entries(253))
     .send_and_confirm();
 
     assert!(
         result.is_ok(),
-        "64 account entries should be accepted: {:?}",
+        "255 account entries should be accepted: {:?}",
         result.err()
     );
 }
 
-/// 65 account entries exceed the pinocchio entrypoint's 64-slot lookup buffer
-/// and must be rejected before any account is walked:
-/// 10000 + 0*100 + TooManyAccountEntries(31) = 10031.
+/// 256 account entries never succeed: the runtime refuses the instruction
+/// before the program runs, and the program rejects the count itself if one
+/// ever reaches it.
 #[test]
-fn more_than_64_account_entries_are_rejected() {
+fn more_than_255_account_entries_never_succeed() {
     let (provider, vault_a_pda, vault_b_pda) = setup();
 
     let result = build_touch_pair_no_alias(
@@ -406,8 +406,8 @@ fn more_than_64_account_entries_are_rejected() {
             b: vault_b_pda,
         },
     )
-    .remaining_accounts(trailing_entries(63))
+    .remaining_accounts(trailing_entries(254))
     .send_and_confirm();
 
-    assert_custom_code(result, 10031);
+    assert!(result.is_err());
 }

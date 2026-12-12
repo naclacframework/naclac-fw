@@ -58,6 +58,20 @@ fn slot_mask_body(shared: &Shared, selected: fn(&ParsedField) -> bool) -> TokenS
     }
 }
 
+/// The compile-time assertion, for either runtime, that a struct declares no
+/// more accounts than one instruction can carry. Every declared slot must fit
+/// in the 256-bit masks and in the entrypoint's lookup array.
+pub(super) fn declared_count_guard(n_declared_accounts: usize) -> TokenStream {
+    let message = "Naclac Error: this Accounts struct declares more accounts than one \
+                   instruction can carry. Split it into smaller structs.";
+    quote! {
+        const _: () = assert!(
+            #n_declared_accounts <= naclac_lang::prelude::MAX_ACCOUNT_ENTRIES,
+            #message
+        );
+    }
+}
+
 /// The `MUT_MASK` value: a bit per declared slot that is mutable and not an
 /// `alias`. No account in such a slot may appear in any other slot.
 pub(super) fn mut_mask_body(shared: &Shared) -> TokenStream {
@@ -199,3 +213,7 @@ pub(super) fn loadable_impls(shared: &Shared, variants: &Variants) -> TokenStrea
         #wincode
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/accounts/loadable.rs"]
+mod tests;

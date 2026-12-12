@@ -129,7 +129,7 @@ impl NaclacError {
             }
             NaclacError::TooManyCpiAccounts => "Too many accounts in one CPI call",
             NaclacError::TooManyAccountEntries => {
-                "Instruction carries more than 64 account entries"
+                "Instruction carries more than 255 account entries"
             }
             NaclacError::CapacityExceeded => "Fixed-capacity vector or string is full",
             NaclacError::InvalidUtf8 => "Fixed-capacity string holds invalid UTF-8",

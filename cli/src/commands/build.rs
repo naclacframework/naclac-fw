@@ -387,6 +387,8 @@ pub fn execute(
                          space' above for which function to fix.",
                         prog_name
                     ));
+                } else if let Some(hint) = std_panic_conflict_hint(&combined) {
+                    step.fail(format!("Compile failed for '{}' — {}", prog_name, hint));
                 } else {
                     match cargo_error_summary {
                         Some(summary) => {
@@ -532,6 +534,62 @@ pub(crate) fn is_cargo_status_line(raw: &str) -> bool {
     let word = &trimmed[..end];
     word.starts_with(|c: char| c.is_ascii_uppercase())
         && (end == trimmed.len() || trimmed.as_bytes()[end] == b' ')
+}
+
+/// What to do when the program's SBF build fails because a dependency links
+/// `std`, whose own panic handler clashes with the one Naclac provides, or
+/// `None` for any other output. Names the dependency cargo blames.
+pub(crate) fn std_panic_conflict_hint(output: &str) -> Option<String> {
+    let text = strip_ansi(output);
+    if !text.contains("duplicate lang item `panic_impl`") {
+        return None;
+    }
+    let culprit = text.lines().find_map(|line| {
+        let rest = line.split("first defined in crate `std` (which `").nth(1)?;
+        rest.split('`').next().map(str::to_string)
+    });
+    let subject = match culprit {
+        Some(name) => format!("dependency `{name}`"),
+        None => "a dependency".to_string(),
+    };
+    Some(format!(
+        "{subject} links std, whose panic handler clashes with Naclac's. Disable its std \
+         feature, or enable the program's `custom-panic` feature to use std's handler."
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::std_panic_conflict_hint;
+
+    const CONFLICT: &str = "error[E0152]: found duplicate lang item `panic_impl`\n \
+        = note: the lang item is first defined in crate `std` (which `borsh` depends on)\n";
+
+    #[test]
+    fn a_panic_handler_clash_names_the_dependency_and_both_fixes() {
+        let hint = std_panic_conflict_hint(CONFLICT).unwrap();
+        assert!(hint.contains("dependency `borsh`"), "{hint}");
+        assert!(hint.contains("custom-panic"), "{hint}");
+        assert!(hint.len() <= 200, "{} chars: {hint}", hint.len());
+    }
+
+    #[test]
+    fn colored_output_is_read_the_same() {
+        let colored = CONFLICT.replace("error", "\u{1b}[1m\u{1b}[91merror\u{1b}[0m");
+        assert!(std_panic_conflict_hint(&colored).is_some());
+    }
+
+    #[test]
+    fn a_clash_that_names_no_dependency_still_gets_a_hint() {
+        let hint = std_panic_conflict_hint("found duplicate lang item `panic_impl`").unwrap();
+        assert!(hint.starts_with("a dependency links std"), "{hint}");
+    }
+
+    #[test]
+    fn other_failures_get_no_hint() {
+        assert!(std_panic_conflict_hint("error[E0308]: mismatched types").is_none());
+        assert!(std_panic_conflict_hint("duplicate lang item `eh_personality`").is_none());
+    }
 }
 
 #[cfg(kani)]

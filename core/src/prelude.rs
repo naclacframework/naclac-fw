@@ -416,7 +416,9 @@ use pinocchio::AccountView;
 
 #[cfg(feature = "pinocchio")]
 pub use crate::cursor::{account_count_error, parse_ix_context, AccountCursor};
-pub use crate::cursor::{account_header_check, mut_mask_set_bit, AccountBitvec, DuplicateSlots};
+pub use crate::cursor::{
+    account_header_check, mut_mask_set_bit, AccountBitvec, DuplicateSlots, MAX_ACCOUNT_ENTRIES,
+};
 
 /// Converts an instruction's result into the value the entrypoint returns to
 /// the runtime. Inlined into each dispatch arm so a successful arm returns
