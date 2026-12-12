@@ -94,15 +94,18 @@ fn account_walk(shared: &Shared) -> TokenStream {
 }
 
 /// The check on the account count: one unsigned compare covers both bounds,
-/// since `num - N` wraps past `MAX - N` exactly when `num < N` or `num > MAX`,
-/// where `MAX` is `MAX_ACCOUNT_ENTRIES`. Only meaningful for `N <= MAX`, which
-/// `loadable::declared_count_guard` enforces at compile time.
+/// since `num - N` wraps past `LOOKUP_SLOTS - N` exactly when `num < N` or
+/// `num > LOOKUP_SLOTS`. Only meaningful for `N <= LOOKUP_SLOTS`, which holds
+/// for every struct (`LOOKUP_SLOTS` is `N` plus what its `Remaining` field adds).
 fn account_count_check(n_declared_accounts: usize) -> TokenStream {
     quote! {
         if __num_accounts.wrapping_sub(#n_declared_accounts)
-            > naclac_lang::prelude::MAX_ACCOUNT_ENTRIES.wrapping_sub(#n_declared_accounts)
+            > Self::LOOKUP_SLOTS.wrapping_sub(#n_declared_accounts)
         {
-            return Err(naclac_lang::prelude::account_count_error(__num_accounts));
+            return Err(naclac_lang::prelude::account_count_error(
+                __num_accounts,
+                #n_declared_accounts,
+            ));
         }
     }
 }
@@ -123,30 +126,48 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
     let struct_instantiation = shared.struct_instantiation();
     let relational_checks = &shared.relational_checks;
     let created_flag_decls = crate::accounts::field::checks::created_flag_decls(shared.fields);
+    let remaining_slice = if shared.remaining.is_some() {
+        quote! {
+            // SAFETY: trailing accounts exist only when `__num_accounts > N`,
+            // in which case the slow walk filled `__lookup[N..__num_accounts]`;
+            // otherwise the slice is empty. `UncheckedAccount` is
+            // `#[repr(transparent)]` over `AccountView`.
+            let __remaining: &'static [naclac_lang::prelude::AccountType] = unsafe {
+                core::slice::from_raw_parts(
+                    (__lookup_ptr as *const naclac_lang::prelude::AccountType).add(#n_declared_accounts),
+                    __num_accounts.wrapping_sub(#n_declared_accounts),
+                )
+            };
+        }
+    } else {
+        quote! {}
+    };
+    let remaining_build = super::remaining::build(shared, &quote! { __remaining });
     quote! {
         /// Loads and validates the accounts provided to the instruction.
         ///
         /// Walks the serialized accounts at `__input` itself: each declared
         /// field's signer/writable/executable requirement is checked as the
-        /// account is walked, then any trailing accounts are walked into the
-        /// remaining-accounts slice. Rejects more account entries than
-        /// `__lookup` holds, and fewer than this struct declares.
+        /// account is walked, then any trailing accounts are walked into
+        /// `__lookup` for the `Remaining` field. Rejects more account entries
+        /// than `Self::LOOKUP_SLOTS`, and fewer than this struct declares.
         ///
         /// # Safety
         ///
         /// `__input` must be the runtime-provided entrypoint input buffer and
-        /// `__num_accounts` the account count stored at its start.
+        /// `__num_accounts` the account count stored at its start. `__lookup`
+        /// must point to at least `Self::LOOKUP_SLOTS` slots that nothing else
+        /// uses until the instruction ends.
         #cfg
         pub unsafe fn load_and_validate<const __NACLAC_IX_DISC_LEN: usize>(
             program_id: &'static naclac_lang::prelude::Address,
             __input: *mut u8,
             __num_accounts: usize,
-            __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>;
-                naclac_lang::prelude::MAX_ACCOUNT_ENTRIES],
+            __lookup: *mut core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>,
             instruction_data: &[u8],
-        ) -> Result<(Self, &'static [naclac_lang::prelude::AccountType], #bumps_struct_name), naclac_lang::prelude::ProgramError> {
+        ) -> Result<(Self, #bumps_struct_name), naclac_lang::prelude::ProgramError> {
             #account_count_check
-            let __lookup_ptr = __lookup.as_mut_ptr() as *mut naclac_lang::pinocchio::AccountView;
+            let __lookup_ptr = __lookup as *mut naclac_lang::pinocchio::AccountView;
             // SAFETY: `__input` is the entrypoint buffer (caller contract) and
             // `__lookup` holds at least `__num_accounts` slots (checked above).
             #cursor_binding = unsafe {
@@ -159,19 +180,11 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
             let __naclac_rent = naclac_lang::prelude::LazyRent::default();
             #created_flag_decls
             #(#field_loaders)*
-            // SAFETY: trailing accounts exist only when `__num_accounts > N`,
-            // in which case the slow walk filled `__lookup[N..__num_accounts]`;
-            // otherwise the slice is empty. `UncheckedAccount` is
-            // `#[repr(transparent)]` over `AccountView`.
-            let __remaining: &'static [naclac_lang::prelude::AccountType] = unsafe {
-                core::slice::from_raw_parts(
-                    (__lookup_ptr as *const naclac_lang::prelude::AccountType).add(#n_declared_accounts),
-                    __num_accounts.wrapping_sub(#n_declared_accounts),
-                )
-            };
+            #remaining_slice
+            #remaining_build
             let mut __me = Self { #(#struct_instantiation),* };
             #(#relational_checks)*
-            Ok((__me, __remaining, #bumps_instantiation))
+            Ok((__me, #bumps_instantiation))
         }
     }
 }

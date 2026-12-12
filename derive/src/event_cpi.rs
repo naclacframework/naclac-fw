@@ -45,7 +45,19 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let ident = &item_struct.ident;
     let generics = &item_struct.generics;
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
-    let existing_fields = fields_named.named.iter();
+    let mut existing_fields: Vec<&syn::Field> = fields_named.named.iter().collect();
+    let ends_with_remaining = existing_fields.last().is_some_and(|field| {
+        matches!(
+            &field.ty,
+            syn::Type::Path(type_path)
+                if type_path.path.segments.last().is_some_and(|segment| segment.ident == "Remaining")
+        )
+    });
+    let remaining_field: Vec<&syn::Field> = if ends_with_remaining {
+        existing_fields.pop().into_iter().collect()
+    } else {
+        Vec::new()
+    };
 
     // Consumed by `#[derive(Accounts)]` (a registered derive helper) to emit
     // `EventCpiAccounts::NEEDS_EVENT_CPI = true`; must come after the derive
@@ -65,6 +77,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             /// SAFETY: only its address is checked; its data is never read.
             #[account(address = crate::ID)]
             pub program: naclac_lang::prelude::UncheckedAccount,
+            #(#remaining_field,)*
         }
 
         // What `emit_cpi!` reaches the injected fields through; a struct

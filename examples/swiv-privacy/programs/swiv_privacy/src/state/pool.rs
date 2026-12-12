@@ -25,6 +25,7 @@ pub struct Pool {
     pub title: FixedString<MAX_TITLE_LENGTH>,
     pub pool_id: u64,
     pub stake_token_mint: Address,
+    pub validator: Address,
     pub start_time: i64,
     pub end_time: i64,
     pub cutoff_time: i64,

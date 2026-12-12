@@ -43,7 +43,8 @@ pub fn update_bet(ctx: Context<UpdateBet>, new_prediction: u64) -> Result {
 
     let bet = &mut accounts.bet;
     let status = bet.status.get().map_err(|_| CustomError::InvalidBet)?;
-    require!(status == BetStatus::Active, CustomError::AlreadyClaimed);
+    require!(status != BetStatus::Delegated, CustomError::BetNotPlaced);
+    require!(status == BetStatus::Active, CustomError::InvalidBet);
 
     bet.prediction = new_prediction;
     bet.update_count = bet

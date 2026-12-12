@@ -36,9 +36,9 @@ pub use crate::error::NaclacError;
 pub use crate::wrappers::{Account, InterfaceAccount};
 pub use crate::wrappers::{
     AsRefByteSlice, AssociatedToken, CpiHandle, CpiHandleMut, Discriminator, Id, Ids, Interface,
-    MaxLen1, MaxLen2, MaxLen3, NaclacAccount, Owner, Program, SerializedBounds, Signer, System,
-    ToAddress, ToCpiHandle, ToCpiHandleMut, ToUncheckedAccount, Token, Token2022, TokenInterface,
-    ValidateInterfaceLayout,
+    MaxLen1, MaxLen2, MaxLen3, NaclacAccount, Owner, Program, Remaining, RemainingIter,
+    SerializedBounds, Signer, System, ToAddress, ToCpiHandle, ToCpiHandleMut, ToUncheckedAccount,
+    Token, Token2022, TokenInterface, ValidateInterfaceLayout,
 };
 
 // The zero-copy layout's plain-data types, from `naclac-pod`; they exist only
@@ -415,9 +415,10 @@ pub use pinocchio::{
 use pinocchio::AccountView;
 
 #[cfg(feature = "pinocchio")]
-pub use crate::cursor::{account_count_error, parse_ix_context, AccountCursor};
+pub use crate::cursor::{parse_ix_context, AccountCursor};
 pub use crate::cursor::{
-    account_header_check, mut_mask_set_bit, AccountBitvec, DuplicateSlots, MAX_ACCOUNT_ENTRIES,
+    account_count_error, account_header_check, default_lookup_slots, lookup_slots_with,
+    max_lookup_slots, mut_mask_set_bit, AccountBitvec, DuplicateSlots, MAX_ACCOUNT_ENTRIES,
 };
 
 /// Converts an instruction's result into the value the entrypoint returns to
@@ -959,7 +960,7 @@ fn build_pda_hash_inputs<'a, 's>(
 /// `#[account(seeds = [...], bump = ...)]` constraint naclac-derive generates
 /// and `associated_token::derive_ata_address`. Also what hand-written
 /// instruction code uses to verify an arbitrary `UncheckedAccount` (e.g. one of
-/// `ctx.remaining_accounts`) against an expected PDA, which no declarative
+/// a `Remaining<UncheckedAccount>` field) against an expected PDA, which no declarative
 /// `#[account(...)]` constraint can reach.
 ///
 /// Panics if `seeds.len() >= MAX_PDA_SEEDS`: with the bump that makes more

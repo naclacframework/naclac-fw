@@ -123,7 +123,7 @@ pub fn init_bet(ctx: Context<InitBet>, amount: u64) -> Result {
     bet.calculated_weight = 0;
     bet.is_weight_added.set(false);
     bet.prediction = 0;
-    bet.status.set(BetStatus::Active);
+    bet.status.set(BetStatus::Pending);
 
     let stake = &mut accounts.stake;
     stake.user_pubkey = accounts.user.address();

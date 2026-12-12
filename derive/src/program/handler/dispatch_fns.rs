@@ -47,37 +47,40 @@ pub(super) fn dispatch_items(
     let set_return_data_solana =
         set_return_data_tokens(return_ty, quote! { naclac_lang::cpi::sdk::set_return_data });
 
-    // Pinocchio path: takes pre-walked &[AccountType] slice.
-    // load_and_validate returns (accounts, remaining_slice, bumps).
+    // Pinocchio path: load_and_validate walks the raw entrypoint input.
+    // `__lookup` is the program-wide array, at least as large as this
+    // instruction's accounts struct needs.
     items.push(syn::parse_quote! {
         #[cfg(not(feature = "solana"))]
-        pub(crate) fn #dispatch_func_name(
+        pub(crate) fn #dispatch_func_name<const __NACLAC_LOOKUP: usize>(
             program_id: &'static naclac_lang::prelude::Address,
             __input: *mut u8,
             __num_accounts: usize,
             __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>;
-                naclac_lang::prelude::MAX_ACCOUNT_ENTRIES],
+                __NACLAC_LOOKUP],
             instruction_data: &'static [u8],
         ) -> naclac_lang::prelude::ProgramResult {
+            const {
+                assert!(
+                    __NACLAC_LOOKUP >= <#ctx_struct>::LOOKUP_SLOTS,
+                    "Naclac Error: the program's account lookup array is smaller than this instruction's accounts struct needs."
+                )
+            };
             #args_deserialization
             // SAFETY: `__input`/`__num_accounts` come straight from the
-            // runtime entrypoint (see `process_instruction`).
-            let (mut accounts, __rem_slice, bumps) = unsafe {
+            // runtime entrypoint (see `process_instruction`), and `__lookup`
+            // holds at least `LOOKUP_SLOTS` slots (asserted above).
+            let (mut accounts, bumps) = unsafe {
                 #ctx_struct::load_and_validate::<#ix_disc_len>(
                     program_id,
                     __input,
                     __num_accounts,
-                    __lookup,
+                    __lookup.as_mut_ptr(),
                     instruction_data,
                 )
             }?;
             let ctx = unsafe {
-                naclac_lang::prelude::Context::new(
-                    program_id,
-                    &mut accounts,
-                    __rem_slice,
-                    bumps,
-                )
+                naclac_lang::prelude::Context::new(program_id, &mut accounts, bumps)
             };
             let __result = #mod_name::#func_name(ctx #arg_injections);
             #set_return_data_pinocchio
@@ -98,7 +101,7 @@ pub(super) fn dispatch_items(
                         __duplicates: Option<&naclac_lang::prelude::DuplicateSlots>,
                     ) -> naclac_lang::prelude::Result {
                         #args_deserialization
-                        let (mut accounts, remaining_accounts, bumps) = #ctx_struct::load_and_validate::<#ix_disc_len>(
+                        let (mut accounts, bumps) = #ctx_struct::load_and_validate::<#ix_disc_len>(
                             program_id,
                             accounts,
                             instruction_data,
@@ -108,7 +111,6 @@ pub(super) fn dispatch_items(
                             naclac_lang::prelude::Context::new(
                                 program_id,
                                 #ctx_struct::as_mut_payload(&mut accounts),
-                                remaining_accounts,
                                 bumps,
                             )
                         };

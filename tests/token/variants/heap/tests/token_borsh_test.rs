@@ -771,15 +771,13 @@ fn create_ata_idempotent_is_a_noop_on_second_call() {
         .expect("the associated token account should now exist")
         .data;
 
-    // A harmless extra readonly account, distinct per call, so the two
-    // transactions aren't byte-identical (an identical tx sent twice in the
-    // same blockhash window is rejected as `AlreadyProcessed` regardless of
-    // program logic — this isn't a program-level concern).
+    // A new blockhash, so the second transaction isn't byte-identical to the
+    // first (an identical tx sent twice in the same blockhash window is
+    // rejected as `AlreadyProcessed` regardless of program logic).
+    provider
+        .expire_blockhash()
+        .expect("expiring the blockhash should succeed");
     build_create_ata_idempotent(&provider, PROGRAM_ID, ata_accounts())
-        .remaining_accounts(vec![AccountMeta::new_readonly(
-            Keypair::new().address(),
-            false,
-        )])
         .send_and_confirm()
         .expect("create_ata_idempotent should succeed on second call (no-op, ATA already exists)");
 

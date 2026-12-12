@@ -99,6 +99,11 @@ pub struct ResetFeeSharingConfigV2 {
     /// only on the outgoing CPI).
     #[account(seeds = [PUMP_FEES_AUTHORITY_SEED], bump)]
     pub pump_fees_authority: UncheckedAccount,
+
+    /// SAFETY: the current shareholders; the handler checks their count and
+    /// forwards them to the `distribute_creator_fees_v2` CPI, which checks each
+    /// address against the sharing config.
+    pub shareholders: Remaining<UncheckedAccount>,
 }
 
 /// Same confirmed mechanics as `reset_fee_sharing_config`, generalized to any
@@ -119,7 +124,7 @@ pub fn reset_fee_sharing_config_v2(
 
     let shareholders_len = ctx.accounts.sharing_config.shareholders_len as usize;
     require!(
-        ctx.remaining_accounts.len() == shareholders_len,
+        ctx.accounts.shareholders.as_slice().len() == shareholders_len,
         FeesError::NotEnoughRemainingAccounts
     );
 
@@ -141,7 +146,7 @@ pub fn reset_fee_sharing_config_v2(
     )?;
 
     let mut remaining_for_distribute: Vec<(UncheckedAccount, bool, bool)> = Vec::with_capacity(shareholders_len);
-    for account in ctx.remaining_accounts {
+    for account in ctx.accounts.shareholders.as_slice() {
         remaining_for_distribute.push((*account, true, false));
     }
 

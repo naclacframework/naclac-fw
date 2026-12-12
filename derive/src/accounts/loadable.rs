@@ -89,6 +89,9 @@ pub(super) fn unique_mask_body(shared: &Shared) -> TokenStream {
 /// address compare: it serializes a repeated address as a duplicate marker,
 /// which the cursor records and the `MUT_MASK` check rejects.
 fn remaining_dup_check(shared: &Shared) -> TokenStream {
+    if shared.remaining.is_none() {
+        return quote! {};
+    }
     let n_declared_accounts = shared.fields.len();
     let items: Vec<TokenStream> = shared
         .fields
@@ -145,6 +148,12 @@ fn loadable_impl(shared: &Shared, cfg: &TokenStream, variant: &Variant) -> Token
     let relational_checks = &shared.relational_checks;
     let created_flag_decls = crate::accounts::field::checks::created_flag_decls(shared.fields);
     let remaining_dup_check = remaining_dup_check(shared);
+    let remaining_build = super::remaining::build(shared, &quote! { remaining_accounts });
+    let remaining_accounts_decl = if shared.remaining.is_some() {
+        quote! { let remaining_accounts = &accounts[#n_declared_accounts..]; }
+    } else {
+        quote! {}
+    };
     quote! {
         #cfg
         impl<'a> naclac_lang::prelude::LoadableAccounts<'a> for #struct_name #ty_generics #where_clause {
@@ -155,10 +164,15 @@ fn loadable_impl(shared: &Shared, cfg: &TokenStream, variant: &Variant) -> Token
                 accounts: &'a [naclac_lang::prelude::AccountType],
                 instruction_data: &[u8],
                 __duplicates: Option<&naclac_lang::prelude::DuplicateSlots>,
-            ) -> naclac_lang::prelude::ValidationResult<'a, Self::Payload, #bumps_struct_name> {
+            ) -> naclac_lang::prelude::ValidationResult<Self::Payload, #bumps_struct_name> {
                 // Single upfront bounds check.
-                if accounts.len() < #n_declared_accounts {
-                    return Err(naclac_lang::prelude::NaclacError::NotEnoughAccountKeys.err(0));
+                if accounts.len().wrapping_sub(#n_declared_accounts)
+                    > Self::LOOKUP_SLOTS.wrapping_sub(#n_declared_accounts)
+                {
+                    return Err(naclac_lang::prelude::account_count_error(
+                        accounts.len(),
+                        #n_declared_accounts,
+                    ));
                 }
                 if let Some(__dups) = __duplicates {
                     __dups.check(&Self::MUT_MASK, &Self::UNIQUE_MASK)?;
@@ -168,11 +182,12 @@ fn loadable_impl(shared: &Shared, cfg: &TokenStream, variant: &Variant) -> Token
                 let __naclac_rent = naclac_lang::prelude::LazyRent::default();
                 #created_flag_decls
                 #(#field_loaders)*
-                let remaining_accounts = &accounts[#n_declared_accounts..];
+                #remaining_accounts_decl
+                #remaining_build
                 let mut __me = Self { #(#struct_instantiation),* };
                 #remaining_dup_check
                 #(#relational_checks)*
-                Ok((__me, remaining_accounts, #bumps_instantiation))
+                Ok((__me, #bumps_instantiation))
             }
 
             #[inline(always)]

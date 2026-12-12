@@ -38,4 +38,8 @@ pub mod dup_mut {
     pub fn check_read_only_dup(ctx: Context<CheckReadOnlyDup>) -> Result {
         check_read_only_dup::check_read_only_dup(ctx)
     }
+
+    pub fn touch_remaining_vaults(ctx: Context<TouchRemainingVaults>) -> Result {
+        touch_remaining_vaults::touch_remaining_vaults(ctx)
+    }
 }

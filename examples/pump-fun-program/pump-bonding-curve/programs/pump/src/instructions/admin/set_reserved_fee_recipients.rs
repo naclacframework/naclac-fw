@@ -11,6 +11,10 @@ pub struct SetReservedFeeRecipients {
 
     #[account(mut)]
     pub authority: Signer,
+
+    /// SAFETY: the reserved fee recipients; the handler checks the count and
+    /// that each holds the rent-exempt minimum.
+    pub reserved_fee_recipients: Remaining<UncheckedAccount>,
 }
 
 // `whitelist_pda` is the only declared arg and stores directly into
@@ -21,11 +25,11 @@ pub struct SetReservedFeeRecipients {
 // `fee_recipient`/`fee_recipients` split. Each of the 8 must be rent-exempt,
 // matching the real `ConstraintRentExempt` check.
 pub fn set_reserved_fee_recipients(ctx: Context<SetReservedFeeRecipients>, whitelist_pda: Address) -> Result {
-    require!(ctx.remaining_accounts.len() == 8, PumpError::NotEnoughRemainingAccounts);
+    require!(ctx.accounts.reserved_fee_recipients.as_slice().len() == 8, PumpError::NotEnoughRemainingAccounts);
     let rent_exempt_minimum = Rent::get()?.try_minimum_balance(0)?;
     let mut recipients = [Address::default(); 8];
     for (i, slot) in recipients.iter_mut().enumerate() {
-        let account = &ctx.remaining_accounts[i];
+        let account = &ctx.accounts.reserved_fee_recipients.as_slice()[i];
         require!(account.lamports() >= rent_exempt_minimum, PumpError::FeeRecipientNotRentExempt);
         *slot = account.address();
     }

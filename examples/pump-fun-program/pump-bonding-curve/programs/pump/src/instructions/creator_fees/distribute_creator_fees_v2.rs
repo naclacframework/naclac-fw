@@ -65,6 +65,10 @@ pub struct DistributeCreatorFeesV2 {
         bump,
     )]
     pub pump_fees_authority: UncheckedAccount,
+
+    /// SAFETY: the shareholders to pay; the handler checks their count and that
+    /// each address matches the sharing config.
+    pub recipients: Remaining<UncheckedAccount>,
 }
 
 /// Real `distribute_creator_fees_v2` supports arbitrary `quote_mint`s; this
@@ -98,7 +102,7 @@ pub fn distribute_creator_fees_v2(
     let shareholders_len = ctx.accounts.sharing_config.shareholders_len as usize;
     require!(shareholders_len > 0, PumpError::NotEnoughRemainingAccounts);
     require!(
-        ctx.remaining_accounts.len() == shareholders_len,
+        ctx.accounts.recipients.as_slice().len() == shareholders_len,
         PumpError::NotEnoughRemainingAccounts
     );
 
@@ -117,7 +121,7 @@ pub fn distribute_creator_fees_v2(
     let mut distributed = 0u64;
     for i in 0..shareholders_len {
         let shareholder = ctx.accounts.sharing_config.shareholders[i];
-        let mut recipient = ctx.remaining_accounts[i];
+        let mut recipient = ctx.accounts.recipients.as_slice()[i];
         require!(
             recipient.address() == shareholder.address,
             PumpError::ShareholderAccountMismatch

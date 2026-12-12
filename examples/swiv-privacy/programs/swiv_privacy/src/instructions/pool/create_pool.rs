@@ -56,7 +56,10 @@ pub fn create_pool(
     end_time: i64,
     max_accuracy_buffer: u64,
     conviction_bonus_bps: u64,
+    validator: Address,
 ) -> Result {
+    require!(validator != Address::default(), CustomError::InvalidValidator);
+
     let now = Clock::get()?.unix_timestamp;
 
     title.as_str().map_err(|_| CustomError::InvalidTitle)?;
@@ -86,6 +89,7 @@ pub fn create_pool(
     pool.title = title;
     pool.pool_id = ctx.accounts.protocol.total_pools;
     pool.stake_token_mint = ctx.accounts.token_mint.address();
+    pool.validator = validator;
     pool.start_time = start_time;
     pool.end_time = end_time;
     pool.cutoff_time = cutoff_time;

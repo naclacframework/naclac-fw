@@ -7,6 +7,7 @@ use {crate::constants::SEED_BET, naclac_lang::prelude::*};
 #[derive(PartialEq, Eq)]
 pub enum BetStatus {
     Pending,
+    Delegated,
     Active,
     Resolved,
     Claimed,

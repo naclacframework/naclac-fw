@@ -61,9 +61,19 @@ pub struct DelegatePool {
     pub system_program: Program<System>,
 }
 
-/// Delegates the pool PDA of `pool_id`, created by the admin, to `validator`.
+/// Delegates the pool PDA of `pool_id`, created by the admin, to `validator`,
+/// which must be the validator recorded in the pool.
 pub fn delegate_pool(ctx: Context<DelegatePool>, pool_id: u64) -> Result {
     let accounts = &*ctx.accounts;
+
+    {
+        let pool = Account::<Pool>::try_from(&accounts.pool, 2)?;
+        require!(
+            pool.validator == accounts.validator.address(),
+            CustomError::InvalidValidator
+        );
+    }
+
     let admin = accounts.admin.address();
     let seeds = Pool::seeds(&admin, &pool_id);
 

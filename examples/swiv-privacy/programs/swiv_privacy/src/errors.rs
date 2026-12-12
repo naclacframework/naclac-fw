@@ -62,4 +62,12 @@ pub enum CustomError {
     InvalidBet,
     /// Invalid pool status.
     InvalidPoolStatus,
+    /// Bet must be delegated before a prediction is placed.
+    BetNotDelegated,
+    /// Place a bet before updating it.
+    BetNotPlaced,
+    /// Validator does not match the pool's validator.
+    InvalidValidator,
+    /// Bet can only be undelegated once scored after the pool ends, or by the admin.
+    UndelegationNotAllowed,
 }

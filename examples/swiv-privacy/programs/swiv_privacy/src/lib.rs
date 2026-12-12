@@ -82,6 +82,7 @@ pub mod swiv_privacy {
         end_time: i64,
         max_accuracy_buffer: u64,
         conviction_bonus_bps: u64,
+        validator: Address,
     ) -> Result {
         pool::create_pool(
             ctx,
@@ -90,6 +91,7 @@ pub mod swiv_privacy {
             end_time,
             max_accuracy_buffer,
             conviction_bonus_bps,
+            validator,
         )
     }
 

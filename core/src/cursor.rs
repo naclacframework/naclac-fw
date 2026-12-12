@@ -50,6 +50,46 @@ pub const NON_DUP_MARKER: u8 = u8::MAX;
 pub const MAX_ACCOUNT_ENTRIES: usize = 255;
 const _: () = assert!(MAX_ACCOUNT_ENTRIES <= NON_DUP_MARKER as usize);
 
+/// The lookup capacity of an Accounts struct that declares `declared`
+/// accounts and a `Remaining` field with no `slots`: the smallest of 64, 128
+/// and `MAX_ACCOUNT_ENTRIES` that leaves room for at least one remaining
+/// account.
+pub const fn default_lookup_slots(declared: usize) -> usize {
+    if declared < 64 {
+        64
+    } else if declared < 128 {
+        128
+    } else {
+        assert!(
+            declared < MAX_ACCOUNT_ENTRIES,
+            "Naclac Error: this Accounts struct declares so many accounts that its `Remaining` \
+             field has no room. Reduce the declared accounts."
+        );
+        MAX_ACCOUNT_ENTRIES
+    }
+}
+
+/// The lookup capacity of an Accounts struct that declares `declared` accounts
+/// and a `Remaining` field with `slots`. Saturates, so an oversized `slots`
+/// reaches the capacity assertion instead of overflowing.
+pub const fn lookup_slots_with(declared: usize, slots: usize) -> usize {
+    declared.saturating_add(slots)
+}
+
+/// The largest of `slots`, or 0 for none: the size of the program-wide lookup
+/// array, which every instruction's `LOOKUP_SLOTS` must fit.
+pub const fn max_lookup_slots(slots: &[usize]) -> usize {
+    let mut max = 0;
+    let mut index = 0;
+    while index < slots.len() {
+        if slots[index] > max {
+            max = slots[index];
+        }
+        index += 1;
+    }
+    max
+}
+
 /// Whether `slot` is set in `mask`, where slot `s` is bit `s % 64` of word
 /// `s / 64`.
 #[inline(always)]
@@ -600,18 +640,16 @@ pub unsafe fn parse_ix_context(
     Ok((program_id, ix_data))
 }
 
-/// The error for an instruction whose account count is outside
-/// `declared..=MAX_ACCOUNT_ENTRIES`: `TooManyAccountEntries` above
-/// [`MAX_ACCOUNT_ENTRIES`] (the lookup capacity), otherwise
-/// `NotEnoughAccountKeys`.
-#[cfg(feature = "pinocchio")]
+/// The error for an instruction whose account count is outside the range its
+/// accounts struct accepts, `declared..=LOOKUP_SLOTS`: `NotEnoughAccountKeys`
+/// below `declared`, otherwise `TooManyAccountEntries`.
 #[cold]
 #[inline(never)]
-pub fn account_count_error(num_accounts: usize) -> pinocchio::error::ProgramError {
-    if num_accounts > MAX_ACCOUNT_ENTRIES {
-        crate::error::NaclacError::TooManyAccountEntries.err(0)
-    } else {
+pub fn account_count_error(num_accounts: usize, declared: usize) -> crate::prelude::ProgramError {
+    if num_accounts < declared {
         crate::error::NaclacError::NotEnoughAccountKeys.err(0)
+    } else {
+        crate::error::NaclacError::TooManyAccountEntries.err(0)
     }
 }
 
@@ -921,9 +959,8 @@ mod dup_fast_tests {
     };
 
     const RECORD_WORDS: usize = (size_of::<u64>() + STATIC_ACCOUNT_DATA) / size_of::<u64>();
-    const _: () = assert!(
-        RECORD_WORDS * size_of::<u64>() == size_of::<u64>() + STATIC_ACCOUNT_DATA
-    );
+    const _: () =
+        assert!(RECORD_WORDS * size_of::<u64>() == size_of::<u64>() + STATIC_ACCOUNT_DATA);
 
     fn input_with_trailing_dup(non_dup: usize, dup_of: u8) -> Vec<u64> {
         let words = 1 + non_dup * RECORD_WORDS + 1;
@@ -980,21 +1017,61 @@ mod dup_fast_tests {
     }
 }
 
-#[cfg(all(test, feature = "pinocchio"))]
+#[cfg(test)]
 mod account_count_error_tests {
-    use {
-        super::{account_count_error, MAX_ACCOUNT_ENTRIES},
-        crate::error::NaclacError,
-    };
+    use {super::account_count_error, crate::error::NaclacError};
 
     #[test]
-    fn only_a_count_above_the_limit_is_too_many_entries() {
-        let above = account_count_error(MAX_ACCOUNT_ENTRIES + 1);
-        assert!(above == NaclacError::TooManyAccountEntries.err(0));
-        let at_limit = account_count_error(MAX_ACCOUNT_ENTRIES);
-        assert!(at_limit == NaclacError::NotEnoughAccountKeys.err(0));
-        let none = account_count_error(0);
+    fn a_count_below_the_declared_accounts_is_not_enough_keys() {
+        let none = account_count_error(0, 3);
         assert!(none == NaclacError::NotEnoughAccountKeys.err(0));
+        let one_short = account_count_error(2, 3);
+        assert!(one_short == NaclacError::NotEnoughAccountKeys.err(0));
+    }
+
+    #[test]
+    fn any_other_rejected_count_is_too_many_entries() {
+        let at_declared = account_count_error(3, 3);
+        assert!(at_declared == NaclacError::TooManyAccountEntries.err(0));
+        let above = account_count_error(200, 3);
+        assert!(above == NaclacError::TooManyAccountEntries.err(0));
+    }
+}
+
+#[cfg(test)]
+mod lookup_slots_tests {
+    use super::{default_lookup_slots, lookup_slots_with, max_lookup_slots, MAX_ACCOUNT_ENTRIES};
+
+    #[test]
+    fn the_default_is_the_smallest_tier_with_room_for_one_remaining_account() {
+        for (declared, slots) in [
+            (0, 64),
+            (63, 64),
+            (64, 128),
+            (127, 128),
+            (128, MAX_ACCOUNT_ENTRIES),
+            (MAX_ACCOUNT_ENTRIES - 1, MAX_ACCOUNT_ENTRIES),
+        ] {
+            assert!(default_lookup_slots(declared) == slots);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "has no room")]
+    fn a_remaining_field_after_255_declared_accounts_has_no_room() {
+        default_lookup_slots(MAX_ACCOUNT_ENTRIES);
+    }
+
+    #[test]
+    fn explicit_slots_add_to_the_declared_accounts_without_overflowing() {
+        assert!(lookup_slots_with(30, 10) == 40);
+        assert!(lookup_slots_with(3, usize::MAX) == usize::MAX);
+    }
+
+    #[test]
+    fn the_program_array_fits_the_largest_instruction() {
+        assert!(max_lookup_slots(&[]) == 0);
+        assert!(max_lookup_slots(&[3, 70, 5]) == 70);
     }
 }
 

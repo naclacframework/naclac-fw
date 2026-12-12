@@ -47,3 +47,6 @@ this field names its token program more than once || covered-by derive/tests/uni
 a signer slot built without a signer check must be a type with IS_SIGNER || reason reached only by a user type spelled `Signer` with a `from_verified_signer` and IS_SIGNER false; naclac's own `Signer` sets IS_SIGNER = true (core/src/wrappers/signer.rs).
 no address check is emitted for this field, so its type must check the program id || reason reached only by a user type spelled `Program` or `Interface` whose CHECKS_PROGRAM_ID is false; naclac's own wrappers set it true (core/src/wrappers/program.rs, interface.rs).
 `&[u8]` argument '{name}' takes the rest of the instruction || covered-by derive/tests/unit/program/handler/args.rs::a_slice_argument_that_is_not_last_is_a_compile_error
+the `Remaining` field must be named. || reason unreachable: #[derive(Accounts)] rejects tuple structs first (derive/src/accounts/mod.rs), so every field, the `Remaining` one included, has an ident.
+the program's account lookup array is smaller than this instruction's accounts struct needs. || reason unreachable: the array is sized by `max_lookup_slots` over every handler's accounts struct, so it always fits each one.
+this Accounts struct declares so many accounts that its `Remaining` field has no room. || covered-by core/src/cursor.rs::a_remaining_field_after_255_declared_accounts_has_no_room

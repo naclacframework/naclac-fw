@@ -27,6 +27,10 @@ pub struct SetParams {
 
     #[account(mut)]
     pub authority: Signer,
+
+    /// SAFETY: the fee recipients; the handler checks the count and that each
+    /// holds the rent-exempt minimum.
+    pub fee_recipients: Remaining<UncheckedAccount>,
 }
 
 // `remaining_accounts[0]` -> `global.fee_recipient`, `remaining_accounts[1..8]`
@@ -40,11 +44,11 @@ pub fn set_params(ctx: Context<SetParams>, args: SetParamsArgs) -> Result {
         PumpError::NotAuthorized
     );
 
-    require!(ctx.remaining_accounts.len() == 8, PumpError::NotEnoughRemainingAccounts);
+    require!(ctx.accounts.fee_recipients.as_slice().len() == 8, PumpError::NotEnoughRemainingAccounts);
     let rent_exempt_minimum = Rent::get()?.try_minimum_balance(0)?;
     let mut fee_recipients = [Address::default(); 8];
     for (i, slot) in fee_recipients.iter_mut().enumerate() {
-        let account = &ctx.remaining_accounts[i];
+        let account = &ctx.accounts.fee_recipients.as_slice()[i];
         require!(account.lamports() >= rent_exempt_minimum, PumpError::FeeRecipientNotRentExempt);
         *slot = account.address();
     }

@@ -11,6 +11,8 @@ const FEE_BPS = 500n;
 
 const UNAUTHORIZED = 6001;
 const WEIGHTS_INCOMPLETE = 6019;
+const BET_NOT_DELEGATED = 6029;
+const BET_NOT_PLACED = 6030;
 
 interface Bettor {
   signer: naclac.KeyPairSigner;
@@ -81,6 +83,16 @@ describe("Naclac SwivPrivacy Test Suite (Kit)", () => {
       return;
     }
     throw new Error(`Expected program error ${code} (${entry.name}), but the call succeeded`);
+  }
+
+  function markDelegated(bet: naclac.Address) {
+    const info = litesvm().getAccountInfo(bet);
+    if (!info) throw new Error(`Bet ${bet} does not exist`);
+    const data = Buffer.from(info.data);
+    const statusIndex = data.length - 2;
+    expectEqual(data[statusIndex], 0, "bet status before delegation");
+    data[statusIndex] = 1;
+    litesvm().setAccount(bet, data, info.owner, info.lamports);
   }
 
   async function tokenBalance(tokens: naclac.Address) {
@@ -168,6 +180,7 @@ describe("Naclac SwivPrivacy Test Suite (Kit)", () => {
           endTime: END,
           maxAccuracyBuffer: 0,
           convictionBonusBps: 0,
+          validator: (await naclac.generateKeyPairSigner()).address,
         })
         .accounts({
           protocol,
@@ -213,6 +226,25 @@ describe("Naclac SwivPrivacy Test Suite (Kit)", () => {
       [alice, 100n],
       [bob, 110n],
     ] as const) {
+      await expectProgramError(
+        send(
+          client
+            .placeBet({ prediction })
+            .accounts({ user: bettor.signer.address, protocol, pool, bet: bettor.bet })
+            .signers([bettor.signer])
+        ),
+        BET_NOT_DELEGATED
+      );
+      markDelegated(bettor.bet);
+      await expectProgramError(
+        send(
+          client
+            .updateBet({ newPrediction: prediction })
+            .accounts({ user: bettor.signer.address, protocol, pool, bet: bettor.bet })
+            .signers([bettor.signer])
+        ),
+        BET_NOT_PLACED
+      );
       await send(
         client
           .placeBet({ prediction })
@@ -226,7 +258,7 @@ describe("Naclac SwivPrivacy Test Suite (Kit)", () => {
     expectEqual(BigInt(state.totalParticipants), 2n, "participants");
     expectEqual(await tokenBalance(poolVault), 200n, "vault balance");
     expectEqual(await tokenBalance(alice.tokens), USER_TOKENS - 100n, "alice balance");
-    expectEqual(BigInt((await client.fetchBet(alice.bet)).data.updateCount), 1n, "alice updates");
+    expectEqual(BigInt((await client.fetchBet(alice.bet)).data.updateCount), 0n, "alice updates");
   });
 
   it("4. Rejects a non-admin resolving the pool", async () => {
@@ -276,10 +308,10 @@ describe("Naclac SwivPrivacy Test Suite (Kit)", () => {
         .remainingAccounts([alice.bet, alice.stake, bob.bet, bob.stake])
     ).catch(naclac.logError);
 
-    expectEqual(BigInt((await client.fetchBet(alice.bet)).data.calculatedWeight), 250n, "alice");
-    expectEqual(BigInt((await client.fetchBet(bob.bet)).data.calculatedWeight), 125n, "bob");
+    expectEqual(BigInt((await client.fetchBet(alice.bet)).data.calculatedWeight), 375n, "alice");
+    expectEqual(BigInt((await client.fetchBet(bob.bet)).data.calculatedWeight), 187n, "bob");
     const state = (await client.fetchPool(pool)).data;
-    expectEqual(BigInt(state.totalWeight), 375n, "total weight");
+    expectEqual(BigInt(state.totalWeight), 562n, "total weight");
     expectEqual(BigInt(state.weightsCalculatedCount), 2n, "scored bets");
   });
 

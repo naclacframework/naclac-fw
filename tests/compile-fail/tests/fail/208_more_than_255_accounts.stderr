@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: Naclac Error: this Accounts struct declares more accounts than one instruction can carry. Split it into smaller structs.
+ --> tests/fail/208_more_than_255_accounts.rs:5:10
+  |
+5 | #[derive(Accounts)]
+  |          ^^^^^^^^ evaluation of `_` failed here

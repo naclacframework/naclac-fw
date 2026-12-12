@@ -14,6 +14,7 @@ mod ix_args;
 mod layout;
 mod loadable;
 mod pinocchio;
+mod remaining;
 mod signer;
 mod signer_helpers;
 mod stack_guard;
@@ -31,16 +32,19 @@ use {
     proc_macro::TokenStream,
     proc_macro2::TokenStream as TokenStream2,
     quote::quote,
+    remaining::RemainingField,
     syn::{parse_macro_input, Data, DeriveInput, Fields},
     variant::{Variant, Variants},
 };
 
 /// What the per-concern generators share: the struct, its parsed fields, its
-/// `Bumps` companion and the relational checks run once all fields are loaded.
+/// `Remaining` field if any, its `Bumps` companion and the relational checks
+/// run once all fields are loaded.
 struct Shared<'a> {
     struct_name: &'a syn::Ident,
     generics: &'a syn::Generics,
     fields: &'a [parser::ParsedField],
+    remaining: Option<&'a RemainingField>,
     bumps: &'a Bumps,
     relational_checks: Vec<TokenStream2>,
 }
@@ -50,10 +54,9 @@ impl Shared<'_> {
     fn struct_instantiation(&self) -> Vec<TokenStream2> {
         self.fields
             .iter()
-            .map(|field| {
-                let field_name = &field.ident;
-                quote! { #field_name }
-            })
+            .map(|field| &field.ident)
+            .chain(self.remaining.map(|remaining| &remaining.ident))
+            .map(|field_name| quote! { #field_name })
             .collect()
     }
 }
@@ -113,6 +116,12 @@ pub fn expand_derive_accounts(item: TokenStream) -> TokenStream {
         }
     }
 
+    let (declared_fields_named, remaining_field) = match remaining::split(fields_named) {
+        Ok(split) => split,
+        Err(err) => return err.to_compile_error().into(),
+    };
+    let fields_named = &declared_fields_named;
+
     let parsed_fields = match parser::parse_struct_fields(fields_named) {
         Ok(fields) => fields,
         Err(err) => return err.to_compile_error().into(),
@@ -143,6 +152,7 @@ pub fn expand_derive_accounts(item: TokenStream) -> TokenStream {
         struct_name,
         generics: &ast.generics,
         fields: &parsed_fields,
+        remaining: remaining_field.as_ref(),
         bumps: &bumps,
         relational_checks: checks::generate_relational_checks(&parsed_fields, quote! { __me }),
     };
@@ -151,6 +161,8 @@ pub fn expand_derive_accounts(item: TokenStream) -> TokenStream {
     let bumps_struct_name = &bumps.struct_name;
     let bumps_struct_def = &bumps.struct_def;
     let declared_count_guard = loadable::declared_count_guard(parsed_fields.len());
+    let lookup_slots = remaining::lookup_slots_expr(&shared);
+    let remaining_guards = remaining::guards(&shared);
     let mut_mask_body = loadable::mut_mask_body(&shared);
     let unique_mask_body = loadable::unique_mask_body(&shared);
     let field_index_consts = loadable::field_index_consts(&shared);
@@ -186,6 +198,7 @@ pub fn expand_derive_accounts(item: TokenStream) -> TokenStream {
         }
 
         impl #impl_generics #struct_name #ty_generics #where_clause {
+            pub const LOOKUP_SLOTS: usize = #lookup_slots;
             pub const MUT_MASK: [u64; 4] = #mut_mask_body;
             pub const UNIQUE_MASK: [u64; 4] = #unique_mask_body;
             #field_index_consts
@@ -195,6 +208,7 @@ pub fn expand_derive_accounts(item: TokenStream) -> TokenStream {
         }
 
         #declared_count_guard
+        #remaining_guards
         #zc_size_guard_consts
         #borsh_size_guard_consts
         #wincode_size_guard_consts

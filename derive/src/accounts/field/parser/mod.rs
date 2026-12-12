@@ -5,6 +5,8 @@
 mod attrs;
 mod validate;
 
+pub(crate) use validate::has_safety_doc_comment;
+
 use syn::{FieldsNamed, Ident, Type};
 
 /// A field's `bump = ...` constraint: either bare `bump` (auto-derive/

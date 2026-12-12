@@ -1,6 +1,6 @@
 use naclac_lang::prelude::*;
 
-/// Adds the accounts passed via `remaining_accounts` (Collection accounts)
+/// Adds the accounts in `items` (Collection accounts)
 /// to a Group via `naclac_metadata::add_collections_to_group_signed`.
 #[derive(Accounts)]
 pub struct AddCollectionsToGroup {
@@ -14,10 +14,14 @@ pub struct AddCollectionsToGroup {
 
     /// SAFETY: the real Metaplex Core program — external to this workspace.
     pub mpl_core_program: UncheckedAccount,
+
+    /// SAFETY: only passed through to the Metaplex Core CPI as the group's
+    /// items; never read here.
+    pub items: Remaining<UncheckedAccount>,
 }
 
 pub fn add_collections_to_group(ctx: Context<AddCollectionsToGroup>) -> Result {
-    let items: Vec<CpiHandleMut<'_>> = ctx.remaining_accounts.iter().map(to_item).collect();
+    let items: Vec<CpiHandleMut<'_>> = ctx.accounts.items.as_slice().iter().map(to_item).collect();
 
     add_collections_to_group_signed(
         ctx.accounts.mpl_core_program.to_cpi_handle(),

@@ -7,9 +7,9 @@ use crate::constants::SEED_MINT_AUTHORITY;
 /// `initialize_transfer_hook`/`transfer_hook_update` are readable, but that
 /// a real transfer against a hook-gated mint actually resolves the hook's
 /// extra accounts and CPIs into the real hook program. `hook_program` plus
-/// the hook's `ExtraAccountMetaList` PDA (passed via `remaining_accounts`,
-/// the documented mechanism in `client-rs/src/builder.rs` for exactly
-/// this "token-2022 extensions" case) are combined into the `extra_accounts`
+/// the hook's `ExtraAccountMetaList` PDA (passed in `hook_accounts`, the
+/// documented mechanism in `client-rs/src/builder.rs` for exactly this
+/// "token-2022 extensions" case) are combined into the `extra_accounts`
 /// list `transfer_checked_with_hook_signed` requires.
 #[derive(Accounts)]
 pub struct ExerciseTransferCheckedWithHook {
@@ -32,6 +32,11 @@ pub struct ExerciseTransferCheckedWithHook {
     pub hook_program: UncheckedAccount,
 
     pub token_program: Program<Token2022>,
+
+    /// SAFETY: the hook's extra accounts, only passed through to
+    /// `transfer_checked_with_hook_signed`, which resolves and validates them
+    /// against the hook's `ExtraAccountMetaList`; never read here.
+    pub hook_accounts: Remaining<UncheckedAccount>,
 }
 
 pub fn exercise_transfer_checked_with_hook(
@@ -45,7 +50,13 @@ pub fn exercise_transfer_checked_with_hook(
     let signer = &[signer_seeds.signer()];
 
     let mut extra_accounts: Vec<CpiHandle<'_>> = vec![ctx.accounts.hook_program.to_cpi_handle()];
-    extra_accounts.extend(ctx.remaining_accounts.iter().map(|info| info.to_cpi_handle()));
+    extra_accounts.extend(
+        ctx.accounts
+            .hook_accounts
+            .as_slice()
+            .iter()
+            .map(|info| info.to_cpi_handle()),
+    );
 
     naclac_lang::prelude::transfer_checked_with_hook_signed(
         naclac_lang::prelude::TransferCheckedWithHookAccounts {

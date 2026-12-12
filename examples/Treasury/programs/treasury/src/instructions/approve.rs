@@ -15,6 +15,10 @@ pub struct Approve {
 
     #[account(mut, treasury = treasury)]
     pub proposal: Account<Proposal>,
+
+    /// SAFETY: the approving members; the handler checks each is a signer, a
+    /// member and a first-time approver.
+    pub approvers: Remaining<UncheckedAccount>,
 }
 
 /// Records every remaining account as an approval. Fails when one is not a
@@ -25,7 +29,7 @@ pub fn approve(ctx: Context<Approve>) -> Result {
     let proposal = &mut ctx.accounts.proposal;
     require!(!bool::from(proposal.executed), TreasuryError::AlreadyExecuted);
 
-    for account in ctx.remaining_accounts.iter() {
+    for account in ctx.accounts.approvers.as_slice() {
         require!(account.is_signer(), ProgramError::MissingRequiredSignature);
         let member = account.address();
         require!(treasury.members.contains(&member), TreasuryError::NotAMember);

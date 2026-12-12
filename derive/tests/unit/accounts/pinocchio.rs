@@ -22,6 +22,12 @@ fn one_wrapping_compare_rejects_too_few_and_too_many_accounts() {
 #[test]
 fn the_count_check_compares_against_the_shared_limit() {
     let code = account_count_check(3).to_string();
-    assert!(code.contains("__num_accounts . wrapping_sub (3usize) >"), "{code}");
-    assert!(code.contains("MAX_ACCOUNT_ENTRIES . wrapping_sub (3usize)"), "{code}");
+    assert!(
+        code.contains("__num_accounts . wrapping_sub (3usize) >"),
+        "{code}"
+    );
+    assert!(
+        code.contains("Self :: LOOKUP_SLOTS . wrapping_sub (3usize)"),
+        "{code}"
+    );
 }

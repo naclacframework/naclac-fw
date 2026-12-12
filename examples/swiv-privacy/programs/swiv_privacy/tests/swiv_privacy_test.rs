@@ -20,6 +20,10 @@ const END: i64 = START + 200;
 const USER_TOKENS: u64 = 10_000;
 type TxResult = Result<NaclacTransactionMetadata, NaclacClientError>;
 
+fn validator() -> Address {
+    Keypair::new_from_array([90; 32]).address()
+}
+
 struct User {
     key: Keypair,
     tokens: Address,
@@ -149,6 +153,7 @@ impl Fixture {
             end,
             10,
             conviction,
+            validator(),
             CreatePoolAccounts {
                 created_by: self.admin(),
                 protocol: self.protocol,
@@ -241,6 +246,25 @@ impl Fixture {
             )
             .signer(&user.key),
         )
+    }
+
+    fn mark_delegated(&self, market: Market, user: &User) {
+        let address = self.bet_address(market, user);
+        assert!(matches!(
+            self.bet(market, user).status.get(),
+            Ok(BetStatus::Pending)
+        ));
+        let account = self.provider.get_account(&address).unwrap();
+        let mut data = account.data;
+        let status = data.len() - 2;
+        data[status] = 1;
+        self.provider
+            .set_account(&address, data, &PROGRAM_ID, account.lamports)
+            .unwrap();
+        assert!(matches!(
+            self.bet(market, user).status.get(),
+            Ok(BetStatus::Delegated)
+        ));
     }
 
     fn place(&self, market: Market, user: &User, prediction: u64) -> TxResult {
@@ -479,15 +503,24 @@ fn deposits_scoring_and_zero_weight_last_claim_are_atomic_and_order_independent(
         f.absent(f.stake_address(market, first));
 
         f.init(market, first, 100).unwrap();
+        program_error(f.place(market, first, 99), ProgramError::BetNotDelegated);
+        program_error(f.update(market, first, 99), ProgramError::InvalidBet);
+        f.mark_delegated(market, first);
+        program_error(f.update(market, first, 99), ProgramError::BetNotPlaced);
         f.place(market, first, 99).unwrap();
-        assert_eq!({ f.bet(market, first).update_count }, 1);
+        assert!(matches!(
+            f.bet(market, first).status.get(),
+            Ok(BetStatus::Active)
+        ));
+        assert_eq!({ f.bet(market, first).update_count }, 0);
+        program_error(f.place(market, first, 98), ProgramError::BetNotDelegated);
         f.add(market, first, 100).unwrap();
         assert_eq!(
             (
                 f.bet(market, first).prediction,
                 f.bet(market, first).update_count
             ),
-            (99, 1)
+            (99, 0)
         );
         f.add(market, first, 101).unwrap();
         f.update(market, first, 100).unwrap();
@@ -497,7 +530,7 @@ fn deposits_scoring_and_zero_weight_last_claim_are_atomic_and_order_independent(
                 f.bet(market, first).prediction,
                 f.bet(market, first).update_count
             ),
-            (301, 100, 2)
+            (301, 100, 1)
         );
         let stake_before = f.data(f.stake_address(market, first));
         let pool_before = f.data(market.pool);
@@ -517,8 +550,10 @@ fn deposits_scoring_and_zero_weight_last_claim_are_atomic_and_order_independent(
         assert_eq!(f.balance(first.tokens), USER_TOKENS - 301);
         assert_eq!(f.balance(market.vault), 301);
         f.init(market, &users[1], 700).unwrap();
+        f.mark_delegated(market, &users[1]);
         f.place(market, &users[1], 100).unwrap();
         f.init(market, &users[2], 200).unwrap();
+        f.mark_delegated(market, &users[2]);
         f.place(market, &users[2], 110).unwrap();
         let pool = f.pool(market);
         assert_eq!(
@@ -585,9 +620,9 @@ fn deposits_scoring_and_zero_weight_last_claim_are_atomic_and_order_independent(
                 f.pool(market).total_weight,
                 f.pool(market).weights_calculated_count
             ),
-            (2_502, 3)
+            (3_377, 3)
         );
-        for (user, weight) in users.iter().zip([752, 1_750, 0]) {
+        for (user, weight) in users.iter().zip([752, 2_625, 0]) {
             let bet = f.bet(market, user);
             assert_eq!({ bet.calculated_weight }, weight);
             assert!(matches!(bet.status.get(), Ok(BetStatus::Resolved)));
@@ -637,8 +672,8 @@ fn deposits_scoring_and_zero_weight_last_claim_are_atomic_and_order_independent(
             f.absent(accounts[index * 2]);
             f.absent(accounts[index * 2 + 1]);
         }
-        assert_eq!(f.balance(users[0].tokens), USER_TOKENS - 301 + 342);
-        assert_eq!(f.balance(users[1].tokens), USER_TOKENS - 700 + 798);
+        assert_eq!(f.balance(users[0].tokens), USER_TOKENS - 301 + 254);
+        assert_eq!(f.balance(users[1].tokens), USER_TOKENS - 700 + 886);
         assert_eq!(f.balance(market.vault), 12);
         assert_eq!({ f.pool(market).remaining_participants }, 1);
         f.claim(market, &users[2], f.treasury).unwrap();
@@ -717,6 +752,7 @@ fn no_winner_pool_refunds_stake_and_sends_only_unsolicited_tokens_to_treasury() 
     let users = [f.user(10), f.user(20)];
     for (user, stake) in users.iter().zip([100, 201]) {
         f.init(market, user, stake).unwrap();
+        f.mark_delegated(market, user);
         f.place(market, user, 110).unwrap();
     }
     f.clock(END);
@@ -819,4 +855,36 @@ fn invalid_times_fail_without_changing_protocol_or_creating_pool() {
         ProgramError::InvalidTime,
     );
     assert_eq!(f.data(f.protocol), before);
+}
+
+#[test]
+fn unplaced_bets_score_zero_weight_and_forfeit_their_stake() {
+    let f = Fixture::new(0);
+    let market = f.market();
+    f.create_pool(END, 0).unwrap();
+    let users = [f.user(10), f.user(20), f.user(30)];
+    f.init(market, &users[0], 100).unwrap();
+    f.mark_delegated(market, &users[0]);
+    f.place(market, &users[0], 100).unwrap();
+    f.init(market, &users[1], 200).unwrap();
+    f.mark_delegated(market, &users[1]);
+    f.init(market, &users[2], 300).unwrap();
+    f.clock(END);
+    f.resolve(market, 100).unwrap();
+    f.score(market, &f.scoring(market, &users)).unwrap();
+    let pool = f.pool(market);
+    assert_eq!((pool.total_weight, pool.weights_calculated_count), (250, 3));
+    for (user, weight) in users.iter().zip([250, 0, 0]) {
+        let bet = f.bet(market, user);
+        assert_eq!({ bet.calculated_weight }, weight);
+        assert!(matches!(bet.status.get(), Ok(BetStatus::Resolved)));
+    }
+    f.clock(END + 60);
+    f.finalize(market, f.treasury).unwrap();
+    for user in &users {
+        f.claim(market, user, f.treasury).unwrap();
+    }
+    assert_eq!(f.balance(users[0].tokens), USER_TOKENS + 500);
+    assert_eq!(f.balance(users[1].tokens), USER_TOKENS - 200);
+    assert_eq!(f.balance(users[2].tokens), USER_TOKENS - 300);
 }

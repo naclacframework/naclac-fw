@@ -338,6 +338,7 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
         endTime: Number(endTime),
         maxAccuracyBuffer: 0,
         convictionBonusBps: 0,
+        validator: TEE_VALIDATOR,
       })
       .accounts({
         protocol,
@@ -540,7 +541,7 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
 
     await adminTee.client
       .batchUndelegateBets()
-      .accounts({ payer: payer.address, pool })
+      .accounts({ payer: payer.address, protocol, pool })
       .remainingAccounts(bettors.map((bettor) => bettor.bet))
       .sendTo(adminTee.url, { confirm: true, timeoutMs: 90_000 });
 

@@ -12,7 +12,7 @@ use {
 /// and trimmed of leading whitespace) starts with `SAFETY:`. Used to require an explicit,
 /// human-written justification on every `UncheckedAccount` field — mirroring the
 /// `// SAFETY:` convention this codebase already uses for `unsafe` blocks.
-pub(super) fn has_safety_doc_comment(attrs: &[syn::Attribute]) -> bool {
+pub(crate) fn has_safety_doc_comment(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|attr| {
         if !attr.path().is_ident("doc") {
             return false;

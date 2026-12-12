@@ -73,6 +73,13 @@ pub fn expand(_attr: TokenStream, item: TokenStream) -> TokenStream {
 
     let event_cpi = event_cpi::expand(&ctx, &out.event_cpi_ctx_structs);
     processed_content_items.extend(event_cpi.items);
+    let handler_ctx_structs = &out.event_cpi_ctx_structs;
+    processed_content_items.push(syn::parse_quote! {
+        #[cfg(not(feature = "solana"))]
+        pub(super) const __NACLAC_LOOKUP_SLOTS: usize = naclac_lang::prelude::max_lookup_slots(&[
+            #(<#handler_ctx_structs>::LOOKUP_SLOTS),*
+        ]);
+    });
     out.dispatch_arms.push(event_cpi.dispatch_arm);
 
     program_tokens(ProgramParts {

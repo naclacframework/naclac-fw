@@ -4,7 +4,9 @@
 use {
     crate::{
         constants::DELEGATION_PROGRAM_ID,
-        state::{Bet, Pool},
+        errors::CustomError,
+        state::{Bet, BetStatus, Pool},
+        utils::pool::require_open,
     },
     ephemeral_rollups_pinocchio::{instruction::delegate_account, types::DelegateConfig},
     naclac_lang::prelude::*,
@@ -20,6 +22,7 @@ pub struct DelegateBet {
     #[account(
         seeds = Pool::seeds(pool.created_by, pool.pool_id),
         bump = pool.bump,
+        validator = validator @ CustomError::InvalidValidator,
     )]
     pub pool: Account<Pool>,
 
@@ -34,7 +37,8 @@ pub struct DelegateBet {
     )]
     pub bet: UncheckedAccount,
 
-    /// SAFETY: only its address is read, as the validator the delegation binds to.
+    /// SAFETY: only its address is read, as the validator the delegation binds
+    /// to; it must equal the pool's validator.
     pub validator: UncheckedAccount,
 
     /// SAFETY: created by the delegation CPI under this program's buffer seeds
@@ -61,10 +65,21 @@ pub struct DelegateBet {
     pub system_program: Program<System>,
 }
 
-/// Delegates the signer's bet in this pool to `validator`; `payer` funds the
-/// delegation's transient accounts.
+/// Delegates the signer's pending bet to the pool's validator while the pool
+/// is open, marking it delegated; `payer` funds the delegation's transient
+/// accounts.
 pub fn delegate_bet(ctx: Context<DelegateBet>) -> Result {
     let accounts = &*ctx.accounts;
+
+    require_open(&accounts.pool, Clock::get()?.unix_timestamp)?;
+
+    {
+        let mut bet = Account::<Bet>::try_from_mut(&accounts.bet, 3)?;
+        let status = bet.status.get().map_err(|_| CustomError::InvalidBet)?;
+        require!(status == BetStatus::Pending, CustomError::InvalidBet);
+        bet.status.set(BetStatus::Delegated);
+    }
+
     let pool = accounts.pool.address();
     let user = accounts.user.address();
     let seeds = Bet::seeds(&pool, &user);

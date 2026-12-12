@@ -2,10 +2,11 @@ use naclac_client::*;
 use dup_mut_zc_client::{
     instructions::{
         build_check_read_only_dup, build_init_vault_a, build_init_vault_b, build_init_vault_c,
-        build_touch_pair_no_alias, build_touch_pair_with_alias, build_touch_triple_partial_alias,
-        build_write_note, CheckReadOnlyDupAccounts, InitVaultAAccounts, InitVaultBAccounts,
-        InitVaultCAccounts, TouchPairNoAliasAccounts, TouchPairWithAliasAccounts,
-        TouchTriplePartialAliasAccounts, WriteNoteAccounts,
+        build_touch_pair_no_alias, build_touch_pair_with_alias, build_touch_remaining_vaults,
+        build_touch_triple_partial_alias, build_write_note, CheckReadOnlyDupAccounts,
+        InitVaultAAccounts, InitVaultBAccounts, InitVaultCAccounts, TouchPairNoAliasAccounts,
+        TouchPairWithAliasAccounts, TouchRemainingVaultsAccounts, TouchTriplePartialAliasAccounts,
+        WriteNoteAccounts,
     },
     fetch_note, get_note_pda, get_vault_a_pda, get_vault_b_pda, get_vault_c_pda,
     types::PROGRAM_ID,
@@ -442,4 +443,100 @@ fn more_than_255_account_entries_never_succeed() {
     .send_and_confirm();
 
     assert!(result.is_err());
+}
+
+/// An accounts struct with no `Remaining` field takes exactly its declared
+/// accounts: one more is `TooManyAccountEntries` at index 0.
+#[test]
+fn a_trailing_account_is_rejected_when_the_struct_declares_no_remaining_field() {
+    let (provider, vault_a_pda, vault_b_pda) = setup();
+
+    let result = build_touch_pair_with_alias(
+        &provider,
+        PROGRAM_ID,
+        TouchPairWithAliasAccounts {
+            a: vault_a_pda,
+            b: vault_b_pda,
+        },
+    )
+    .remaining_accounts(trailing_entries(1))
+    .send_and_confirm();
+
+    assert_custom_code(result, 10031);
+}
+
+fn vault_balance(provider: &NaclacProvider, vault: &Address) -> u64 {
+    let data = provider
+        .get_account(vault)
+        .expect("the vault should exist")
+        .data;
+    u64::from_le_bytes(data[8..16].try_into().expect("a vault holds a u64 balance"))
+}
+
+/// A writable account passed as a typed `Remaining<Account<Vault>>` item is
+/// loaded as a vault and its write is stored.
+#[test]
+fn a_typed_remaining_vault_is_loaded_and_written() {
+    let (provider, vault_a_pda, vault_b_pda) = setup();
+    let before_a = vault_balance(&provider, &vault_a_pda);
+    let before_b = vault_balance(&provider, &vault_b_pda);
+
+    build_touch_remaining_vaults(
+        &provider,
+        PROGRAM_ID,
+        TouchRemainingVaultsAccounts { first: vault_a_pda },
+    )
+    .remaining_accounts(vec![AccountMeta {
+        address: vault_b_pda,
+        is_signer: false,
+        is_writable: true,
+    }])
+    .send_and_confirm()
+    .expect("a writable vault must load as a typed remaining account");
+
+    assert_eq!(vault_balance(&provider, &vault_a_pda), before_a + 1);
+    assert_eq!(vault_balance(&provider, &vault_b_pda), before_b + 1);
+}
+
+/// A typed item must be owned by this program, whatever its data holds:
+/// 10000 + 1*100 + ConstraintOwner(4), slot 1 being the first remaining account.
+#[test]
+fn a_typed_remaining_account_owned_by_another_program_is_rejected() {
+    let (provider, vault_a_pda, _) = setup();
+    let payer = provider.payer.address();
+
+    let result = build_touch_remaining_vaults(
+        &provider,
+        PROGRAM_ID,
+        TouchRemainingVaultsAccounts { first: vault_a_pda },
+    )
+    .remaining_accounts(vec![AccountMeta {
+        address: payer,
+        is_signer: false,
+        is_writable: true,
+    }])
+    .send_and_confirm();
+
+    assert_custom_code(result, 10104);
+}
+
+/// `#[account(mut)]` on the field needs every item writable:
+/// 10000 + 1*100 + ConstraintMut(1).
+#[test]
+fn a_read_only_typed_remaining_account_is_rejected_when_the_field_is_mut() {
+    let (provider, vault_a_pda, vault_b_pda) = setup();
+
+    let result = build_touch_remaining_vaults(
+        &provider,
+        PROGRAM_ID,
+        TouchRemainingVaultsAccounts { first: vault_a_pda },
+    )
+    .remaining_accounts(vec![AccountMeta {
+        address: vault_b_pda,
+        is_signer: false,
+        is_writable: false,
+    }])
+    .send_and_confirm();
+
+    assert_custom_code(result, 10101);
 }

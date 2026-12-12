@@ -24,11 +24,17 @@ pub struct BatchCalculateWeights {
         bump = pool.bump,
     )]
     pub pool: Account<Pool>,
+
+    /// SAFETY: `[bet, stake]` pairs; the handler checks each account's owner,
+    /// type, writability and PDA.
+    pub pairs: Remaining<UncheckedAccount>,
 }
 
 /// Scores writable bet PDAs exactly once against a fixed resolution, using each
-/// bet's matching stake PDA as the sole source of stake.
+/// bet's matching stake PDA as the sole source of stake. A bet that never had a
+/// prediction placed is scored with weight 0 and forfeits its stake.
 pub fn batch_calculate_weights(ctx: Context<BatchCalculateWeights>) -> Result {
+    let pairs = ctx.accounts.pairs.as_slice();
     let pool = &mut ctx.accounts.pool;
 
     let status = pool
@@ -42,12 +48,9 @@ pub fn batch_calculate_weights(ctx: Context<BatchCalculateWeights>) -> Result {
 
     let pool_key = pool.address();
 
-    require!(
-        ctx.remaining_accounts.len() % 2 == 0,
-        CustomError::InvalidBet
-    );
+    require!(pairs.len() % 2 == 0, CustomError::InvalidBet);
 
-    for (pair, infos) in ctx.remaining_accounts.chunks_exact(2).enumerate() {
+    for (pair, infos) in pairs.chunks_exact(2).enumerate() {
         let (bet_info, stake_info) = (&infos[0], &infos[1]);
         let index = 2 + pair * 2;
         require!(
@@ -86,18 +89,25 @@ pub fn batch_calculate_weights(ctx: Context<BatchCalculateWeights>) -> Result {
             continue;
         }
         require!(
-            bet_status == BetStatus::Active && !bet.is_weight_added.get(),
+            matches!(
+                bet_status,
+                BetStatus::Pending | BetStatus::Delegated | BetStatus::Active
+            ) && !bet.is_weight_added.get(),
             CustomError::InvalidBet
         );
 
-        let accuracy = calculate_accuracy_score(
-            bet.prediction,
-            pool.resolution_result,
-            pool.max_accuracy_buffer,
-        )?;
-        let time = calculate_time_bonus(pool.start_time, pool.cutoff_time, bet.creation_ts)?;
-        let conviction = calculate_conviction_bonus(bet.update_count);
-        let weight = calculate_weight(stake.amount, accuracy, time, conviction)?;
+        let weight = if bet_status == BetStatus::Active {
+            let accuracy = calculate_accuracy_score(
+                bet.prediction,
+                pool.resolution_result,
+                pool.max_accuracy_buffer,
+            )?;
+            let time = calculate_time_bonus(pool.start_time, pool.cutoff_time, bet.creation_ts)?;
+            let conviction = calculate_conviction_bonus(bet.update_count);
+            calculate_weight(stake.amount, accuracy, time, conviction)?
+        } else {
+            0
+        };
 
         pool.total_weight = pool
             .total_weight

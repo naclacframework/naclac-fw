@@ -47,6 +47,10 @@ pub struct GetMinimumDistributableFee {
         bump = creator_vault_bump,
     )]
     pub creator_vault: UncheckedAccount,
+
+    /// SAFETY: the shareholders; the handler checks their count and that each
+    /// address matches the sharing config.
+    pub shareholders: Remaining<UncheckedAccount>,
 }
 
 /// Permissionless view instruction (confirmed via real IDL doc comment) that
@@ -74,13 +78,13 @@ pub fn get_minimum_distributable_fee(
     let shareholders_len = ctx.accounts.sharing_config.shareholders_len as usize;
     require!(shareholders_len > 0, PumpError::NotEnoughRemainingAccounts);
     require!(
-        ctx.remaining_accounts.len() == shareholders_len,
+        ctx.accounts.shareholders.as_slice().len() == shareholders_len,
         PumpError::NotEnoughRemainingAccounts
     );
     for i in 0..shareholders_len {
         let shareholder = ctx.accounts.sharing_config.shareholders[i];
         require!(
-            ctx.remaining_accounts[i].address() == shareholder.address,
+            ctx.accounts.shareholders.as_slice()[i].address() == shareholder.address,
             PumpError::ShareholderAccountMismatch
         );
     }

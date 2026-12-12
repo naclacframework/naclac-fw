@@ -23,6 +23,9 @@ pub struct CheckReadOnlyDup {
 
     /// SAFETY: never read; only its slot matters.
     pub unmarked: UncheckedAccount,
+
+    /// SAFETY: never read; only its slot matters.
+    pub trailing: Remaining<UncheckedAccount>,
 }
 
 pub fn check_read_only_dup(_ctx: Context<CheckReadOnlyDup>) -> Result {

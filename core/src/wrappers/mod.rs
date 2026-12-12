@@ -12,6 +12,7 @@ pub mod accounts;
 pub mod cpi_handle;
 pub mod interface;
 pub mod program;
+pub mod remaining;
 pub mod serialized_bounds;
 pub mod signer;
 
@@ -28,6 +29,7 @@ pub use {
     cpi_handle::*,
     interface::*,
     program::*,
+    remaining::{Remaining, RemainingIter},
     serialized_bounds::{MaxLen1, MaxLen2, MaxLen3, SerializedBounds},
     signer::*,
 };

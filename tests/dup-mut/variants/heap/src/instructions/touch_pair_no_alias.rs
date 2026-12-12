@@ -8,6 +8,10 @@ pub struct TouchPairNoAlias {
 
     #[account(mut)]
     pub b: Account<Vault>,
+
+    /// SAFETY: never read; only its slot matters.
+    #[account(slots = 253)]
+    pub trailing: Remaining<UncheckedAccount>,
 }
 
 pub fn touch_pair_no_alias(ctx: Context<TouchPairNoAlias>) -> Result {

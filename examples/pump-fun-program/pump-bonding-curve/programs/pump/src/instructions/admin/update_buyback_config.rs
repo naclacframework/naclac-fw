@@ -34,6 +34,10 @@ pub struct UpdateBuybackConfig {
 
     #[account(mut)]
     pub authority: Signer,
+
+    /// SAFETY: the buyback recipients, either none or the full set; the
+    /// handler checks the count and that each is its buyback vault PDA.
+    pub recipients: Remaining<UncheckedAccount>,
 }
 
 pub fn update_buyback_config(
@@ -50,11 +54,11 @@ pub fn update_buyback_config(
         ctx.accounts.global.buyback_basis_points = bps;
     }
 
-    match ctx.remaining_accounts.len() {
+    match ctx.accounts.recipients.as_slice().len() {
         0 => {}
         8 => {
             let mut recipients = [Address::default(); 8];
-            for (i, (slot, account)) in recipients.iter_mut().zip(ctx.remaining_accounts.iter()).enumerate() {
+            for (i, (slot, account)) in recipients.iter_mut().zip(ctx.accounts.recipients.as_slice().iter()).enumerate() {
                 let expected =
                     derive_program_address(&[BUYBACK_VAULT_SEED, &[i as u8]], buyback_vault_bumps[i], &PUMP_FEES_PROGRAM_ID);
                 require!(account.address() == expected, PumpError::InvalidBuybackFeeRecipient);

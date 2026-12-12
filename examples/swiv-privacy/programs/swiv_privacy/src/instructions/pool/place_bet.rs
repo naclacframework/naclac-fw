@@ -33,7 +33,8 @@ pub struct PlaceBet {
     pub bet: Account<Bet>,
 }
 
-/// Records a public prediction and counts it as a prediction update.
+/// Records the first prediction of a delegated bet. It is not a prediction
+/// update and does not count toward the conviction bonus.
 pub fn place_bet(ctx: Context<PlaceBet>, prediction: u64) -> Result {
     let accounts = &mut *ctx.accounts;
 
@@ -42,16 +43,10 @@ pub fn place_bet(ctx: Context<PlaceBet>, prediction: u64) -> Result {
 
     let bet = &mut accounts.bet;
     let status = bet.status.get().map_err(|_| CustomError::InvalidBet)?;
-    require!(
-        status == BetStatus::Active,
-        CustomError::BetAlreadyInitialized
-    );
+    require!(status == BetStatus::Delegated, CustomError::BetNotDelegated);
 
     bet.prediction = prediction;
-    bet.update_count = bet
-        .update_count
-        .checked_add(1)
-        .ok_or(CustomError::MathOverflow)?;
+    bet.status.set(BetStatus::Active);
 
     Ok(())
 }

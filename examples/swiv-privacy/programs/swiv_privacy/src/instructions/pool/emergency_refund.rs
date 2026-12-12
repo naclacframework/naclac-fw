@@ -101,7 +101,13 @@ pub fn emergency_refund(ctx: Context<EmergencyRefund>) -> Result {
         .status
         .get()
         .map_err(|_| CustomError::InvalidBet)?;
-    require!(bet_status == BetStatus::Active, CustomError::AlreadyClaimed);
+    require!(
+        matches!(
+            bet_status,
+            BetStatus::Pending | BetStatus::Delegated | BetStatus::Active
+        ),
+        CustomError::AlreadyClaimed
+    );
 
     if pool_status != PoolStatus::Cancelled {
         let refund_opens_at = accounts
