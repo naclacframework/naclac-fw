@@ -302,7 +302,8 @@ mod tests {
             account_with(false, false, false, 8),
         ];
         assert!(
-            first_failure(&views, rules(), Some(owner)) == Some(NaclacError::ConstraintOwner.err(4))
+            first_failure(&views, rules(), Some(owner))
+                == Some(NaclacError::ConstraintOwner.err(4))
         );
     }
 }
