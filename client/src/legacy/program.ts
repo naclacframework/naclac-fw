@@ -8,7 +8,7 @@ import {
   type BlockhashWithExpiryBlockHeight,
 } from "@solana/web3.js";
 import { getBase58Codec, getBase64Codec } from "@solana/codecs";
-import type { NaclacIdl, IdlInstruction, IdlAccountDef } from "../idl";
+import type { NaclacIdl, IdlAccount, IdlInstruction, IdlAccountDef } from "../idl";
 import { type LegacyProvider, type TxVersion, normalizeTxVersion } from "./provider";
 import {
   compileProviderTransaction,
@@ -216,6 +216,32 @@ function resolveRemainingAccount(account: LegacyRemainingAccount): ResolvedRemai
 }
 
 /**
+ * The accounts of a `Remaining` field, checked against the `max` the IDL
+ * declares and flagged as the IDL says: `writable` and `signer` apply to every
+ * account in the list.
+ */
+function resolveRemainingList(
+  field: string,
+  def: IdlAccount,
+  accounts: readonly LegacyRemainingAccount[],
+): ResolvedRemainingAccount[] {
+  const max = def.remaining?.max ?? 0;
+  if (accounts.length > max) {
+    throw new Error(
+      `[Naclac] "${field}" takes at most ${max} accounts, but ${accounts.length} were passed.`,
+    );
+  }
+  return accounts.map((account) => {
+    const resolved = resolveRemainingAccount(account);
+    return {
+      address: resolved.address,
+      isWritable: def.writable ? true : resolved.isWritable,
+      isSigner: def.signer ? true : resolved.isSigner,
+    };
+  });
+}
+
+/**
  * LegacyMethodsBuilder — the legacy Web3.js instruction pipeline.
  */
 export class LegacyMethodsBuilder {
@@ -256,9 +282,12 @@ export class LegacyMethodsBuilder {
    * Sets the instruction's accounts by name. `null` leaves an optional account
    * out: its slot is filled with the program's own address, the value the
    * program reads as "not provided". `null` for an account that is not
-   * optional throws.
+   * optional throws. An account the program declares as a `Remaining` list
+   * takes an array, whose length the program limits.
    */
-  accounts(accounts: Record<string, PublicKey | string | null>): this {
+  accounts(
+    accounts: Record<string, PublicKey | string | readonly LegacyRemainingAccount[] | null>,
+  ): this {
     const camelToRaw: Record<string, string> = {};
     for (const acct of this.ixDef.accounts) {
       camelToRaw[toCamelCase(acct.name)] = acct.name;
@@ -266,8 +295,18 @@ export class LegacyMethodsBuilder {
     const normalized: Record<string, PublicKey> = {};
     for (const [key, val] of Object.entries(accounts)) {
       const name = camelToRaw[key] ?? key;
+      const def = this.ixDef.accounts.find((acct) => acct.name === name);
+      if (def?.remaining) {
+        if (!Array.isArray(val)) {
+          throw new Error(`[Naclac] Account "${key}" is a list of accounts. Pass an array.`);
+        }
+        this._remainingAccounts = resolveRemainingList(key, def, val);
+        continue;
+      }
+      if (Array.isArray(val)) {
+        throw new Error(`[Naclac] Account "${key}" is one account, not a list. Pass an address.`);
+      }
       if (val === null) {
-        const def = this.ixDef.accounts.find((acct) => acct.name === name);
         if (!def?.optional) {
           throw new Error(
             `[Naclac] Account "${key}" is not optional, so it cannot be null. Pass its address.`,
@@ -284,11 +323,6 @@ export class LegacyMethodsBuilder {
 
   signers(signers: Keypair[]): this {
     this._extraSigners.push(...signers);
-    return this;
-  }
-
-  remainingAccounts(accounts: LegacyRemainingAccount[]): this {
-    this._remainingAccounts.push(...accounts.map(resolveRemainingAccount));
     return this;
   }
 
@@ -367,7 +401,9 @@ export class LegacyMethodsBuilder {
 
     const data = encodeInstructionData(this.ixDef, this.args, this.idl.definedTypes, this.isZeroCopy);
 
-    const accountMetas: any[] = this.ixDef.accounts.map((acctDef) => {
+    const accountMetas: any[] = this.ixDef.accounts
+      .filter((acctDef) => !acctDef.remaining)
+      .map((acctDef) => {
       let addr = allAccounts[acctDef.name];
 
       if (!addr) {

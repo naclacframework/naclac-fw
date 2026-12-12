@@ -598,10 +598,11 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
     const inTee = bettors.filter((bettor) => !bettor.stranded);
     await adminTee.client
       .batchCalculateWeights()
-      .accounts({ admin: payer.address, pool })
-      .remainingAccounts(
-        inTee.flatMap((bettor) => [bettor.bet, { address: bettor.stake, isWritable: false }])
-      )
+      .accounts({
+        admin: payer.address,
+        pool,
+        pairs: inTee.flatMap((bettor) => [bettor.bet, { address: bettor.stake, isWritable: false }]),
+      })
       .sendTo(adminTee.url, { confirm: true, timeoutMs: 90_000 });
 
     for (const bettor of bettors.filter((candidate) => !passive(candidate))) {
@@ -618,8 +619,12 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
 
     await adminTee.client
       .batchUndelegateBets()
-      .accounts({ payer: payer.address, protocol, pool })
-      .remainingAccounts(inTee.map((bettor) => bettor.bet))
+      .accounts({
+        payer: payer.address,
+        protocol,
+        pool,
+        bets: inTee.map((bettor) => bettor.bet),
+      })
       .sendTo(adminTee.url, { confirm: true, timeoutMs: 90_000 });
 
     await adminTee.client
@@ -645,8 +650,11 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
     const stranded = bettors.find((bettor) => bettor.stranded) as Bettor;
     await l1
       .batchCalculateWeights()
-      .accounts({ admin: payer.address, pool })
-      .remainingAccounts([stranded.bet, { address: stranded.stake, isWritable: false }])
+      .accounts({
+        admin: payer.address,
+        pool,
+        pairs: [stranded.bet, { address: stranded.stake, isWritable: false }],
+      })
       .rpc();
     log("the bet the admin undelegated before scoring was scored on L1 with weight 0");
 
@@ -743,4 +751,111 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
     await expectClosed(pool, "the pool");
   });
 
-  i
+  it("11. cancels a second pool whose bet is still delegated and refunds it", async () => {
+    const secondPoolId = BigInt((await l1.fetchProtocol(protocol)).data.totalPools);
+    const [secondPool] = await l1.getCreatePoolPoolPda({
+      createdBy: payer.address,
+      protocolTotalPools: secondPoolId,
+    });
+    const [secondVault] = await l1.getPoolVaultPda({ pool: secondPool });
+
+    const now = await chainNow();
+    await l1
+      .createPool({
+        title: "swiv devnet cancellation",
+        startTime: Number(now - 60n),
+        endTime: Number(now + 600n),
+        maxAccuracyBuffer: 0,
+        convictionBonusBps: 0,
+        validator: TEE_VALIDATOR,
+      })
+      .accounts({
+        protocol,
+        pool: secondPool,
+        poolVault: secondVault,
+        tokenMint: mint,
+        createdBy: payer.address,
+        tokenProgram: naclac.TOKEN_PROGRAM_ID,
+        systemProgram: naclac.SYSTEM_PROGRAM_ID,
+      })
+      .rpc();
+
+    const refunder = await newBettor("refunder", 100n, 0n, secondPool);
+    await l1
+      .initBet({ amount: refunder.deposit })
+      .accounts({
+        user: refunder.signer.address,
+        sponsor: payer.address,
+        protocol,
+        pool: secondPool,
+        tokenMint: mint,
+        poolVault: secondVault,
+        userTokenAccount: refunder.tokens,
+        bet: refunder.bet,
+        stake: refunder.stake,
+        tokenProgram: naclac.TOKEN_PROGRAM_ID,
+        systemProgram: naclac.SYSTEM_PROGRAM_ID,
+      })
+      .signers([refunder.signer])
+      .rpc();
+    await l1
+      .delegateBet()
+      .accounts({
+        user: refunder.signer.address,
+        payer: payer.address,
+        pool: secondPool,
+        bet: refunder.bet,
+        ...(await delegationAccounts(refunder.bet)),
+      })
+      .signers([refunder.signer])
+      .rpc();
+    await l1.cancelPool().accounts({ admin: payer.address, protocol, pool: secondPool }).rpc();
+    log("the second pool is cancelled while the refunder's bet is still delegated");
+
+    const refund = () =>
+      l1
+        .emergencyRefund()
+        .accounts({
+          user: refunder.signer.address,
+          sponsor: payer.address,
+          protocol,
+          pool: secondPool,
+          bet: refunder.bet,
+          stake: refunder.stake,
+          tokenMint: mint,
+          poolVault: secondVault,
+          userTokenAccount: refunder.tokens,
+          treasuryTokenAccount: treasuryTokens,
+          tokenProgram: naclac.TOKEN_PROGRAM_ID,
+        })
+        .signers([refunder.signer])
+        .rpc();
+    await expectRejected("refunding a bet that is still delegated", refund, []);
+    log("the refund is refused while the bet is delegated");
+
+    await waitFor("the refunder's bet to appear in the TEE", async () => {
+      await adminTee.client.fetchBet(refunder.bet);
+      return true;
+    });
+    await adminTee.client
+      .undelegateBet()
+      .accounts({ payer: payer.address, protocol, pool: secondPool, bet: refunder.bet })
+      .sendTo(adminTee.url, { confirm: true, timeoutMs: 90_000 });
+    await waitFor("the refunder's bet to return to L1", async () =>
+      (await ownerOf(refunder.bet)) === l1.programId ? true : null
+    );
+
+    const before = await tokenBalance(refunder.tokens);
+    await refund();
+    expectEqual(
+      (await tokenBalance(refunder.tokens)) - before,
+      refunder.deposit,
+      "the refunded stake"
+    );
+    await expectClosed(refunder.bet, "the refunder's bet");
+    await expectClosed(refunder.stake, "the refunder's stake");
+    await expectClosed(secondVault, "the second pool's vault");
+    await expectClosed(secondPool, "the second pool");
+    log(`the refunder got ${refunder.deposit} back after the admin undelegated the bet`);
+  });
+});

@@ -258,6 +258,23 @@ pub struct IdlInstruction {
     pub docs: Vec<String>,
 }
 
+impl IdlInstruction {
+    /// The accounts the instruction takes one by one: all but a `Remaining` list.
+    pub fn declared_accounts(&self) -> Vec<&IdlAccount> {
+        self.accounts
+            .iter()
+            .filter(|account| account.remaining.is_none())
+            .collect()
+    }
+
+    /// The instruction's `Remaining` list, if it has one.
+    pub fn remaining_account(&self) -> Option<&IdlAccount> {
+        self.accounts
+            .iter()
+            .find(|account| account.remaining.is_some())
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct IdlAccount {
     pub name: String,
@@ -273,6 +290,14 @@ pub struct IdlAccount {
     pub address: Option<String>,
     #[serde(default)]
     pub docs: Vec<String>,
+    /// Set only on the entry of a `Remaining` field, a list of accounts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remaining: Option<IdlRemaining>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct IdlRemaining {
+    pub max: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

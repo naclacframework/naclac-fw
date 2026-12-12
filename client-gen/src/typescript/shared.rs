@@ -518,6 +518,29 @@ pub fn generate_shared_files(
         // Accounts type alias — required vs optional clearly typed
         ix_content.push_str(&format!("\n/** Accounts for the `{ix_camel}` instruction. */\nexport interface {ix_name_pascal}Accounts {{\n"));
         for acc in &ix.accounts {
+            if let Some(remaining) = &acc.remaining {
+                let mut docs = acc.docs.clone();
+                docs.push(format!(
+                    "At most {} accounts.{}{}",
+                    remaining.max,
+                    if acc.writable {
+                        " Each is sent writable."
+                    } else {
+                        ""
+                    },
+                    if acc.signer {
+                        " Each is sent as a signer."
+                    } else {
+                        ""
+                    }
+                ));
+                ix_content.push_str(&render_docs_ts(&docs, "  "));
+                ix_content.push_str(&format!(
+                    "  {}: Array<naclac.Address | string | {{ address: naclac.Address | string; isWritable?: boolean; isSigner?: boolean }}>;\n",
+                    acc.name.to_lower_camel_case()
+                ));
+                continue;
+            }
             let name_lower = acc.name.to_lowercase();
             let is_auto = [
                 "systemprogram",
@@ -757,6 +780,58 @@ mod optional_account_tests {
         assert!(
             touch.contains("signer: naclac.Address | string;"),
             "{touch}"
+        );
+    }
+
+    #[test]
+    fn a_remaining_entry_is_a_list_with_its_limit_in_the_docs() {
+        let idl = crate::Idl::from_json(
+            &serde_json::json!({
+                "address": "11111111111111111111111111111111",
+                "metadata": {
+                    "name": "p",
+                    "version": "0.1.0",
+                    "description": "d",
+                    "serialization": "bytemuck"
+                },
+                "instructions": [{
+                    "name": "batch",
+                    "discriminator": [1],
+                    "accounts": [
+                        { "name": "payer", "signer": true },
+                        { "name": "bets", "writable": true, "remaining": { "max": 61 } }
+                    ],
+                    "args": []
+                }],
+                "accounts": [],
+                "events": [],
+                "errors": [],
+                "constants": [],
+                "definedTypes": []
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let dir = std::env::temp_dir().join(format!(
+            "naclac-client-gen-remaining-account-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("types")).unwrap();
+        std::fs::create_dir_all(dir.join("instructions")).unwrap();
+
+        super::generate_shared_files(&idl, "p", &dir).unwrap();
+        let batch = std::fs::read_to_string(dir.join("instructions/batch.ts")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(
+            batch.contains("At most 61 accounts. Each is sent writable."),
+            "{batch}"
+        );
+        assert!(batch.contains("  bets: Array<naclac.Address | string |"), "{batch}");
+        assert!(
+            batch.contains("payer: naclac.Address | string;"),
+            "{batch}"
         );
     }
 }

@@ -548,7 +548,7 @@ fn set_params_updates_admin_set_creator_authority() {
             admin_set_creator_authority: new_admin_set_creator_authority,
             ..Default::default()
         },
-        SetParamsAccounts { global: global_pda, authority: user.address() },
+        SetParamsAccounts { global: global_pda, authority: user.address(), fee_recipients: vec![] },
     )
     .signer(&user)
     .remaining_accounts(
@@ -590,7 +590,7 @@ fn set_params_rejects_non_authority_signer() {
             admin_set_creator_authority: Keypair::new().address(),
             ..Default::default()
         },
-        SetParamsAccounts { global: global_pda, authority: not_authority.address() },
+        SetParamsAccounts { global: global_pda, authority: not_authority.address(), fee_recipients: vec![] },
     )
     .signer(&not_authority)
     .log()
@@ -774,7 +774,7 @@ fn admin_set_creator_updates_bonding_curve_creator() {
             admin_set_creator_authority: admin_set_creator_authority.address(),
             ..Default::default()
         },
-        SetParamsAccounts { global: global_pda, authority: user.address() },
+        SetParamsAccounts { global: global_pda, authority: user.address(), fee_recipients: vec![] },
     )
     .signer(&user)
     .remaining_accounts(
@@ -863,7 +863,7 @@ fn set_reserved_fee_recipients_updates_global() {
         &provider,
         PROGRAM_ID,
         whitelist_pda,
-        SetReservedFeeRecipientsAccounts { global: global_pda, authority: user.address() },
+        SetReservedFeeRecipientsAccounts { global: global_pda, authority: user.address(), reserved_fee_recipients: vec![] },
     )
     .signer(&user)
     .remaining_accounts(
@@ -902,7 +902,7 @@ fn set_reserved_fee_recipients_rejects_non_authority_signer() {
         &provider,
         PROGRAM_ID,
         Keypair::new().address(),
-        SetReservedFeeRecipientsAccounts { global: global_pda, authority: not_authority.address() },
+        SetReservedFeeRecipientsAccounts { global: global_pda, authority: not_authority.address(), reserved_fee_recipients: vec![] },
     )
     .signer(&not_authority)
     .remaining_accounts(
@@ -935,7 +935,7 @@ fn set_reserved_fee_recipients_rejects_wrong_remaining_accounts_count() {
         &provider,
         PROGRAM_ID,
         Keypair::new().address(),
-        SetReservedFeeRecipientsAccounts { global: global_pda, authority: user.address() },
+        SetReservedFeeRecipientsAccounts { global: global_pda, authority: user.address(), reserved_fee_recipients: vec![] },
     )
     .signer(&user)
     .remaining_accounts(
@@ -1037,7 +1037,7 @@ fn set_global_set_creator_authority(provider: &NaclacProvider, global_pda: Addre
             admin_set_creator_authority: Address::default(),
             ..Default::default()
         },
-        SetParamsAccounts { global: global_pda, authority: authority.address() },
+        SetParamsAccounts { global: global_pda, authority: authority.address(), fee_recipients: vec![] },
     )
     .signer(authority)
     .remaining_accounts(
@@ -1291,7 +1291,7 @@ fn update_buyback_config_updates_global() {
         PROGRAM_ID,
         Some(1234u64),
         bumps,
-        UpdateBuybackConfigAccounts { global: global_pda, authority: user.address() },
+        UpdateBuybackConfigAccounts { global: global_pda, authority: user.address(), recipients: vec![] },
     )
     .signer(&user)
     .remaining_accounts(
@@ -1320,7 +1320,7 @@ fn update_buyback_config_rejects_non_authority_signer() {
         PROGRAM_ID,
         Some(1234u64),
         bumps,
-        UpdateBuybackConfigAccounts { global: global_pda, authority: not_authority.address() },
+        UpdateBuybackConfigAccounts { global: global_pda, authority: not_authority.address(), recipients: vec![] },
     )
     .signer(&not_authority)
     .remaining_accounts(
@@ -1347,7 +1347,7 @@ fn update_buyback_config_rejects_wrong_remaining_accounts_count() {
         PROGRAM_ID,
         Some(1u64),
         bumps,
-        UpdateBuybackConfigAccounts { global: global_pda, authority: user.address() },
+        UpdateBuybackConfigAccounts { global: global_pda, authority: user.address(), recipients: vec![] },
     )
     .signer(&user)
     .remaining_accounts(
@@ -1373,7 +1373,7 @@ fn update_buyback_config_none_leaves_basis_points_unchanged() {
         PROGRAM_ID,
         Some(4321u64),
         [0u8; 8],
-        UpdateBuybackConfigAccounts { global: global_pda, authority: user.address() },
+        UpdateBuybackConfigAccounts { global: global_pda, authority: user.address(), recipients: vec![] },
     )
     .signer(&user)
     .log()
@@ -1385,7 +1385,7 @@ fn update_buyback_config_none_leaves_basis_points_unchanged() {
         PROGRAM_ID,
         None,
         [0u8; 8],
-        UpdateBuybackConfigAccounts { global: global_pda, authority: user.address() },
+        UpdateBuybackConfigAccounts { global: global_pda, authority: user.address(), recipients: vec![] },
     )
     .signer(&user)
     .log()
@@ -1619,9 +1619,9 @@ fn get_minimum_distributable_fee_returns_correct_values() {
             bonding_curve: bonding_curve_pda,
             sharing_config: sharing_config_pda,
             creator_vault: creator_vault_pda,
+            shareholders: vec![AccountMeta { address: shareholder, is_signer: false, is_writable: false }],
         },
     )
-    .remaining_accounts(vec![AccountMeta { address: shareholder, is_signer: false, is_writable: false }])
     .log()
     .send_and_confirm()
     .expect("get_minimum_distributable_fee should succeed");
@@ -1650,9 +1650,9 @@ fn get_minimum_distributable_fee_returns_correct_values() {
             bonding_curve: bonding_curve_pda,
             sharing_config: sharing_config_pda,
             creator_vault: creator_vault_pda,
+            shareholders: vec![AccountMeta { address: shareholder, is_signer: false, is_writable: false }],
         },
     )
-    .remaining_accounts(vec![AccountMeta { address: shareholder, is_signer: false, is_writable: false }])
     .send_and_confirm()
     .expect("get_minimum_distributable_fee should succeed");
 
@@ -1715,9 +1715,9 @@ fn get_minimum_distributable_fee_rejects_bonding_curve_creator_mismatch() {
             bonding_curve: bonding_curve_pda,
             sharing_config: sharing_config_pda,
             creator_vault: creator_vault_pda,
+            shareholders: vec![AccountMeta { address: shareholder, is_signer: false, is_writable: false }],
         },
     )
-    .remaining_accounts(vec![AccountMeta { address: shareholder, is_signer: false, is_writable: false }])
     .log()
     .send_and_confirm();
 
@@ -2354,7 +2354,7 @@ fn setup_tradeable_bonding_curve(
             admin_set_creator_authority: Address::default(),
             ..Default::default()
         },
-        SetParamsAccounts { global: global_pda, authority: authority.address() },
+        SetParamsAccounts { global: global_pda, authority: authority.address(), fee_recipients: vec![] },
     )
     .signer(&authority)
     .remaining_accounts(
@@ -2383,7 +2383,7 @@ fn setup_tradeable_bonding_curve(
         PROGRAM_ID,
         None,
         buyback_bumps,
-        UpdateBuybackConfigAccounts { global: global_pda, authority: authority.address() },
+        UpdateBuybackConfigAccounts { global: global_pda, authority: authority.address(), recipients: vec![] },
     )
     .signer(&authority)
     .remaining_accounts(
@@ -3860,7 +3860,7 @@ fn migrate_moves_bonding_curve_reserves_into_a_new_pump_amm_pool() {
             admin_set_creator_authority: Address::default(),
             ..Default::default()
         },
-        SetParamsAccounts { global: global_pda, authority: authority.address() },
+        SetParamsAccounts { global: global_pda, authority: authority.address(), fee_recipients: vec![] },
     )
     .signer(&authority)
     .remaining_accounts(
@@ -4242,7 +4242,7 @@ fn migrate_v2_moves_bonding_curve_reserves_into_a_new_pump_amm_pool_with_boost()
             admin_set_creator_authority: Address::default(),
             ..Default::default()
         },
-        SetParamsAccounts { global: global_pda, authority: authority.address() },
+        SetParamsAccounts { global: global_pda, authority: authority.address(), fee_recipients: vec![] },
     )
     .signer(&authority)
     .remaining_accounts(
@@ -4765,7 +4765,7 @@ fn migrate_v2_moves_bonding_curve_reserves_with_a_whitelisted_quote_mint() {
             admin_set_creator_authority: Address::default(),
             ..Default::default()
         },
-        SetParamsAccounts { global: global_pda, authority: authority.address() },
+        SetParamsAccounts { global: global_pda, authority: authority.address(), fee_recipients: vec![] },
     )
     .signer(&authority)
     .remaining_accounts(

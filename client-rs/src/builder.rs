@@ -89,6 +89,26 @@ impl<'a> InstructionBuilder<'a> {
         self
     }
 
+    /// Appends the accounts of the program's `Remaining` field `name`, after
+    /// checking their count against the `maximum` the program declares and
+    /// remembering the error if there are more. Sending then returns it instead
+    /// of a transaction the program would reject. This is a convenience: the
+    /// program enforces the same limit.
+    pub fn remaining_accounts_limited(
+        mut self,
+        name: &'static str,
+        maximum: usize,
+        accounts: Vec<AccountMeta>,
+    ) -> Self {
+        if self.arg_error.is_none() && accounts.len() > maximum {
+            self.arg_error = Some(format!(
+                "`{name}` has {} accounts, but the program accepts at most {maximum}",
+                accounts.len()
+            ));
+        }
+        self.remaining_accounts(accounts)
+    }
+
     /// Appends extra accounts that are not statically declared in the IDL.
     /// Used for token-2022 extensions, multi-sig authorities, governance programs, etc.
     pub fn remaining_accounts(mut self, accounts: Vec<AccountMeta>) -> Self {

@@ -95,6 +95,7 @@ fn distinct_accounts_are_accepted() {
         TouchPairNoAliasAccounts {
             a: vault_a_pda,
             b: vault_b_pda,
+            trailing: vec![],
         },
     )
     .send_and_confirm();
@@ -121,6 +122,7 @@ fn duplicate_mutable_account_without_alias_is_rejected() {
         TouchPairNoAliasAccounts {
             a: vault_a_pda,
             b: vault_a_pda,
+            trailing: vec![],
         },
     )
     .send_and_confirm();
@@ -223,6 +225,7 @@ fn duplicate_mutable_account_via_remaining_accounts_is_rejected() {
         TouchPairNoAliasAccounts {
             a: vault_a_pda,
             b: vault_b_pda,
+            trailing: vec![],
         },
     )
     .remaining_accounts(vec![AccountMeta {
@@ -245,6 +248,7 @@ fn distinct_read_only_accounts() -> CheckReadOnlyDupAccounts {
         repeat: Keypair::new().address(),
         program_repeat: SYSTEM_PROGRAM_ID,
         unmarked: Keypair::new().address(),
+        trailing: vec![],
     }
 }
 
@@ -380,9 +384,9 @@ fn exactly_255_account_entries_are_accepted() {
         TouchPairNoAliasAccounts {
             a: vault_a_pda,
             b: vault_b_pda,
+            trailing: trailing_entries(253),
         },
     )
-    .remaining_accounts(trailing_entries(253))
     .send_and_confirm();
 
     assert!(
@@ -405,6 +409,7 @@ fn more_than_255_account_entries_never_succeed() {
         TouchPairNoAliasAccounts {
             a: vault_a_pda,
             b: vault_b_pda,
+            trailing: vec![],
         },
     )
     .remaining_accounts(trailing_entries(254))
@@ -452,15 +457,17 @@ fn a_typed_remaining_vault_is_loaded_and_written() {
     build_touch_remaining_vaults(
         &provider,
         PROGRAM_ID,
-        TouchRemainingVaultsAccounts { first: vault_a_pda },
+        TouchRemainingVaultsAccounts {
+            first: vault_a_pda,
+            rest: vec![AccountMeta {
+                address: vault_b_pda,
+                is_signer: false,
+                is_writable: false,
+            }],
+        },
     )
-    .remaining_accounts(vec![AccountMeta {
-        address: vault_b_pda,
-        is_signer: false,
-        is_writable: true,
-    }])
     .send_and_confirm()
-    .expect("a writable vault must load as a typed remaining account");
+    .expect("a vault must load as a typed remaining account, sent writable by the client");
 
     assert_eq!(vault_balance(&provider, &vault_a_pda), before_a + 1);
     assert_eq!(vault_balance(&provider, &vault_b_pda), before_b + 1);
@@ -476,7 +483,7 @@ fn a_typed_remaining_account_owned_by_another_program_is_rejected() {
     let result = build_touch_remaining_vaults(
         &provider,
         PROGRAM_ID,
-        TouchRemainingVaultsAccounts { first: vault_a_pda },
+        TouchRemainingVaultsAccounts { first: vault_a_pda, rest: vec![] },
     )
     .remaining_accounts(vec![AccountMeta {
         address: payer,
@@ -497,7 +504,7 @@ fn a_read_only_typed_remaining_account_is_rejected_when_the_field_is_mut() {
     let result = build_touch_remaining_vaults(
         &provider,
         PROGRAM_ID,
-        TouchRemainingVaultsAccounts { first: vault_a_pda },
+        TouchRemainingVaultsAccounts { first: vault_a_pda, rest: vec![] },
     )
     .remaining_accounts(vec![AccountMeta {
         address: vault_b_pda,
@@ -519,7 +526,7 @@ fn a_signing_system_owned_remaining_account_passes_the_rules() {
     build_check_remaining_rules(
         &provider,
         PROGRAM_ID,
-        CheckRemainingRulesAccounts { first: vault_a_pda },
+        CheckRemainingRulesAccounts { first: vault_a_pda, rest: vec![] },
     )
     .remaining_accounts(vec![AccountMeta {
         address: payer,
@@ -539,7 +546,7 @@ fn a_remaining_account_that_did_not_sign_is_rejected_by_the_signer_rule() {
     let result = build_check_remaining_rules(
         &provider,
         PROGRAM_ID,
-        CheckRemainingRulesAccounts { first: vault_a_pda },
+        CheckRemainingRulesAccounts { first: vault_a_pda, rest: vec![] },
     )
     .remaining_accounts(vec![AccountMeta {
         address: vault_b_pda,
@@ -561,7 +568,7 @@ fn a_system_owned_rent_exempt_remaining_account_passes() {
     build_check_remaining_owner_rent(
         &provider,
         PROGRAM_ID,
-        CheckRemainingOwnerRentAccounts { first: vault_a_pda },
+        CheckRemainingOwnerRentAccounts { first: vault_a_pda, rest: vec![] },
     )
     .remaining_accounts(vec![AccountMeta {
         address: payer,
@@ -581,7 +588,7 @@ fn a_remaining_account_with_the_wrong_owner_is_rejected_by_the_owner_rule() {
     let result = build_check_remaining_owner_rent(
         &provider,
         PROGRAM_ID,
-        CheckRemainingOwnerRentAccounts { first: vault_a_pda },
+        CheckRemainingOwnerRentAccounts { first: vault_a_pda, rest: vec![] },
     )
     .remaining_accounts(vec![AccountMeta {
         address: vault_b_pda,
@@ -602,7 +609,7 @@ fn an_unfunded_remaining_account_is_rejected_by_the_rent_exempt_rule() {
     let result = build_check_remaining_owner_rent(
         &provider,
         PROGRAM_ID,
-        CheckRemainingOwnerRentAccounts { first: vault_a_pda },
+        CheckRemainingOwnerRentAccounts { first: vault_a_pda, rest: vec![] },
     )
     .remaining_accounts(vec![AccountMeta {
         address: Keypair::new().address(),
@@ -612,4 +619,30 @@ fn an_unfunded_remaining_account_is_rejected_by_the_rent_exempt_rule() {
     .send_and_confirm();
 
     assert_custom_code(result, 10105);
+}
+
+/// The generated client refuses more remaining accounts than the program
+/// takes (253 after two declared accounts) before it sends anything.
+#[test]
+fn the_client_rejects_more_remaining_accounts_than_the_program_takes() {
+    let (provider, vault_a_pda, vault_b_pda) = setup();
+
+    let result = build_touch_pair_no_alias(
+        &provider,
+        PROGRAM_ID,
+        TouchPairNoAliasAccounts {
+            a: vault_a_pda,
+            b: vault_b_pda,
+            trailing: trailing_entries(254),
+        },
+    )
+    .send_and_confirm();
+
+    match result {
+        Err(NaclacClientError::SerializationError(message)) => assert!(
+            message.contains("`trailing` has 254 accounts, but the program accepts at most 253"),
+            "{message}"
+        ),
+        other => panic!("expected the client's own limit error, got {other:?}"),
+    }
 }

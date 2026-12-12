@@ -2,10 +2,7 @@
 // Re-run `naclac generate` to refresh this file.
 
 #[cfg(feature = "offchain")]
-#[cfg(feature = "borsh")]
-use crate::sdk_core_offchain::borsh::BorshSerialize;
-#[cfg(feature = "offchain")]
-#[cfg_attr(feature = "borsh", derive(Clone, Debug, BorshSerialize))]
+#[cfg_attr(feature = "borsh", derive(Clone, Debug, crate::sdk_core_offchain::borsh::BorshSerialize))]
 #[cfg_attr(feature = "borsh", borsh(crate = "crate::sdk_core_offchain::borsh"))]
 #[cfg_attr(feature = "wincode", derive(Clone, Debug, crate::sdk_core_offchain::wincode::SchemaWrite))]
 #[cfg_attr(feature = "wincode", wincode(crate = "crate::sdk_core_offchain::wincode"))]
@@ -25,10 +22,7 @@ unsafe impl crate::sdk_core_offchain::bytemuck::Zeroable for AddLiquidityIxArgs 
 unsafe impl crate::sdk_core_offchain::bytemuck::Pod for AddLiquidityIxArgs {}
 
 #[cfg(feature = "cpi")]
-#[cfg(feature = "borsh")]
-use crate::sdk_core_cpi::borsh::BorshSerialize;
-#[cfg(feature = "cpi")]
-#[cfg_attr(feature = "borsh", derive(Clone, Debug, BorshSerialize))]
+#[cfg_attr(feature = "borsh", derive(Clone, Debug, crate::sdk_core_cpi::borsh::BorshSerialize))]
 #[cfg_attr(feature = "borsh", borsh(crate = "crate::sdk_core_cpi::borsh"))]
 #[cfg_attr(feature = "wincode", derive(Clone, Debug, crate::sdk_core_cpi::wincode::SchemaWrite))]
 #[cfg_attr(feature = "wincode", wincode(crate = "crate::sdk_core_cpi::wincode"))]

@@ -43,6 +43,12 @@ export interface IdlAccount {
    * program's own address, which the program reads as "not provided".
    */
   optional?: boolean;
+  /**
+   * Set only on the entry of a `Remaining` field: it stands for a list of
+   * accounts, at most `max` of them, not for one. `writable` and `signer` then
+   * apply to every account in the list.
+   */
+  remaining?: { max: number };
   /** Legacy aliases — isMut/isSigner kept for backward compatibility with older IDLs. */
   isMut?: boolean;
   isSigner?: boolean;

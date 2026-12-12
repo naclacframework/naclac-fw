@@ -177,7 +177,13 @@ pub fn expand_derive_accounts(item: TokenStream) -> TokenStream {
     let wincode_size_guard_consts = &variants.wincode.size_guard_consts;
 
     let idl_build_accounts_tokens =
-        idl_build::idl_build_accounts_impl(struct_name, &parsed_fields, fields_named, &args.names);
+        idl_build::idl_build_accounts_impl(
+            struct_name,
+            &parsed_fields,
+            fields_named,
+            remaining_field.as_ref(),
+            &args.names,
+        );
 
     let needs_event_cpi = ast
         .attrs

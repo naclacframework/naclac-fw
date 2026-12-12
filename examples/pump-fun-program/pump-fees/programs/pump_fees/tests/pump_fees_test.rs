@@ -1406,6 +1406,7 @@ fn setup_graduated_sharing_config(
             ..Default::default()
         },
         SetParamsAccounts {
+            fee_recipients: vec![],
             global: pump_global_pda,
             authority: pump_authority.address(),
         },
@@ -1574,6 +1575,7 @@ fn reset_fee_sharing_config_full_flow_sweeps_and_resets() {
         pump_creator_vault_bump,
         coin_creator_vault_authority_bump,
         ResetFeeSharingConfigAccounts {
+            shareholders: vec![],
             new_admin,
             authority: admin_set_creator_authority.address(),
             global: pump_global_pda,
@@ -1658,6 +1660,7 @@ fn reset_fee_sharing_config_rejects_executable_shareholder() {
         pump_creator_vault_bump,
         coin_creator_vault_authority_bump,
         ResetFeeSharingConfigAccounts {
+            shareholders: vec![],
             new_admin,
             authority: admin_set_creator_authority.address(),
             global: pump_global_pda,
@@ -1718,6 +1721,7 @@ fn reset_fee_sharing_config_rejects_wrong_authority() {
         pump_creator_vault_bump,
         coin_creator_vault_authority_bump,
         ResetFeeSharingConfigAccounts {
+            shareholders: vec![],
             new_admin: Keypair::new().address(),
             authority: not_authority.address(),
             global: pump_global_pda,
@@ -1771,6 +1775,7 @@ fn reset_fee_sharing_config_v2_full_flow_sweeps_and_resets() {
         pump_creator_vault_bump,
         coin_creator_vault_authority_bump,
         ResetFeeSharingConfigV2Accounts {
+            shareholders: vec![],
             new_admin,
             authority: admin_set_creator_authority.address(),
             global: pump_global_pda,
@@ -1846,6 +1851,7 @@ fn reset_fee_sharing_config_v2_rejects_executable_shareholder() {
         pump_creator_vault_bump,
         coin_creator_vault_authority_bump,
         ResetFeeSharingConfigV2Accounts {
+            shareholders: vec![],
             new_admin,
             authority: admin_set_creator_authority.address(),
             global: pump_global_pda,
@@ -1905,6 +1911,7 @@ fn update_fee_shares_full_flow_updates_shareholders() {
             Shareholder { address: new_shareholder_b, share_bps: 4_000, ..Default::default() },
         ],
         UpdateFeeSharesAccounts {
+            shareholders: vec![],
             authority: admin.address(), // sharing_config.admin
             global: pump_global_pda,
             mint: mint.address(),
@@ -1964,6 +1971,7 @@ fn update_fee_shares_v2_full_flow_updates_shareholders_and_revokes_admin() {
     let new_shareholder = Keypair::new().address();
 
     let accounts = || UpdateFeeSharesV2Accounts {
+        shareholders: vec![],
         authority: admin.address(), // sharing_config.admin
         global: pump_global_pda,
         mint: mint.address(),
@@ -2041,6 +2049,7 @@ fn update_fee_shares_v2_rejects_global_admin_set_creator_authority_signer() {
         coin_creator_vault_authority_bump,
         vec![Shareholder { address: Keypair::new().address(), share_bps: 10_000, ..Default::default() }],
         UpdateFeeSharesV2Accounts {
+            shareholders: vec![],
             authority: admin_set_creator_authority.address(), // NOT sharing_config.admin
             global: pump_global_pda,
             mint: mint.address(),
@@ -2083,6 +2092,7 @@ fn update_fee_shares_v2_rejects_second_call_after_admin_revoked() {
     let pump_creator_vault_ata = Keypair::new().address();
 
     let accounts = || UpdateFeeSharesV2Accounts {
+        shareholders: vec![],
         authority: admin.address(),
         global: pump_global_pda,
         mint: mint.address(),
@@ -2155,6 +2165,7 @@ fn update_fee_shares_v2_rejects_invalid_shareholders() {
     let pump_creator_vault_ata = Keypair::new().address();
 
     let accounts = || UpdateFeeSharesV2Accounts {
+        shareholders: vec![],
         authority: creator.address(),
         global: pump_global_pda,
         mint: mint.address(),
@@ -2248,6 +2259,7 @@ fn update_fee_shares_v2_rejects_remaining_accounts_mismatch() {
         coin_creator_vault_authority_bump,
         vec![Shareholder { address: Keypair::new().address(), share_bps: 10_000, ..Default::default() }],
         UpdateFeeSharesV2Accounts {
+            shareholders: vec![],
             authority: creator.address(),
             global: pump_global_pda,
             mint: mint.address(),

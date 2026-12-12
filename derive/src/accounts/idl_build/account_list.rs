@@ -15,6 +15,7 @@ pub(crate) fn idl_build_accounts_impl(
     struct_name: &syn::Ident,
     parsed_fields: &[parser::ParsedField],
     fields_named: &syn::FieldsNamed,
+    remaining: Option<&crate::accounts::remaining::RemainingField>,
     instr_names: &[syn::Ident],
 ) -> proc_macro2::TokenStream {
     use {
@@ -111,6 +112,26 @@ pub(crate) fn idl_build_accounts_impl(
                 optional: #is_optional,
                 pda: #pda_tokens,
                 address: #address_tokens,
+                remaining_max: None,
+            }
+        });
+    }
+
+    if let Some(remaining) = remaining {
+        let name = naclac_syn::parser::idl_name(&remaining.ident.to_string());
+        let docs = naclac_syn::parser::extract_docs(&remaining.attrs);
+        let (writable, signer) = (remaining.mutable, remaining.signer);
+        let declared = parsed_fields.len();
+        account_entries.push(quote! {
+            naclac_lang::naclac_idl::idl_build_accounts::IdlAccountBuild {
+                name: #name.into(),
+                docs: vec![#(#docs.into()),*],
+                writable: #writable,
+                signer: #signer,
+                optional: false,
+                pda: None,
+                address: None,
+                remaining_max: Some((Self::LOOKUP_SLOTS - #declared) as u64),
             }
         });
     }
@@ -130,6 +151,7 @@ pub(crate) fn idl_build_accounts_impl(
     _struct_name: &syn::Ident,
     _parsed_fields: &[parser::ParsedField],
     _fields_named: &syn::FieldsNamed,
+    _remaining: Option<&crate::accounts::remaining::RemainingField>,
     _instr_names: &[syn::Ident],
 ) -> proc_macro2::TokenStream {
     quote! {}

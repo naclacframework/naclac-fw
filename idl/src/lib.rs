@@ -288,6 +288,16 @@ pub struct IdlAccount {
     pub pda: Option<IdlPda>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// Set only on the entry of a `Remaining` field: it stands for a list of
+    /// accounts, not one. `writable` and `signer` then apply to every item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remaining: Option<IdlRemaining>,
+}
+
+/// The list a `Remaining` field takes: at most `max` accounts.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct IdlRemaining {
+    pub max: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

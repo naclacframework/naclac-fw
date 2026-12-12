@@ -24,6 +24,7 @@ pub(super) struct RemainingField {
     pub(super) owner: Option<Expr>,
     pub(super) slots: Option<Expr>,
     pub(super) has_safety_doc: bool,
+    pub(super) attrs: Vec<syn::Attribute>,
 }
 
 /// What a `Remaining` field's `#[account(...)]` says.
@@ -90,6 +91,7 @@ pub(super) fn split(fields: &FieldsNamed) -> syn::Result<(FieldsNamed, Option<Re
             owner: attrs.owner,
             slots: attrs.slots,
             has_safety_doc: has_safety_doc_comment(&field.attrs),
+            attrs: field.attrs.clone(),
         });
     }
     let mut declared_fields = fields.clone();

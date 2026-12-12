@@ -1693,10 +1693,10 @@ fn add_assets_to_group_works_end_to_end() {
             payer: provider.payer.address(),
             system_program: SYSTEM_PROGRAM_ID,
             mpl_core_program: MPL_CORE_PROGRAM_ID,
+            items: vec![AccountMeta::new(asset.address(), false)],
         },
     )
     .signer(&group)
-    .remaining_accounts(vec![AccountMeta::new(asset.address(), false)])
     .log()
     .send_and_confirm()
     .expect("add_assets_to_group should succeed (real CPI to the mpl-core program)");
@@ -1750,10 +1750,10 @@ fn remove_assets_from_group_works_end_to_end() {
             payer: provider.payer.address(),
             system_program: SYSTEM_PROGRAM_ID,
             mpl_core_program: MPL_CORE_PROGRAM_ID,
+            items: vec![AccountMeta::new(asset.address(), false)],
         },
     )
     .signer(&group)
-    .remaining_accounts(vec![AccountMeta::new(asset.address(), false)])
     .log()
     .send_and_confirm()
     .expect("add_assets_to_group should succeed (real CPI to the mpl-core program)");
@@ -1766,10 +1766,10 @@ fn remove_assets_from_group_works_end_to_end() {
             payer: provider.payer.address(),
             system_program: SYSTEM_PROGRAM_ID,
             mpl_core_program: MPL_CORE_PROGRAM_ID,
+            items: vec![AccountMeta::new(asset.address(), false)],
         },
     )
     .signer(&group)
-    .remaining_accounts(vec![AccountMeta::new(asset.address(), false)])
     .log()
     .send_and_confirm()
     .expect("remove_assets_from_group should succeed (real CPI to the mpl-core program)");
@@ -1823,10 +1823,10 @@ fn add_collections_to_group_works_end_to_end() {
             payer: provider.payer.address(),
             system_program: SYSTEM_PROGRAM_ID,
             mpl_core_program: MPL_CORE_PROGRAM_ID,
+            items: vec![AccountMeta::new(collection.address(), false)],
         },
     )
     .signer(&group)
-    .remaining_accounts(vec![AccountMeta::new(collection.address(), false)])
     .log()
     .send_and_confirm()
     .expect("add_collections_to_group should succeed (real CPI to the mpl-core program)");
@@ -1880,10 +1880,10 @@ fn remove_collections_from_group_works_end_to_end() {
             payer: provider.payer.address(),
             system_program: SYSTEM_PROGRAM_ID,
             mpl_core_program: MPL_CORE_PROGRAM_ID,
+            items: vec![AccountMeta::new(collection.address(), false)],
         },
     )
     .signer(&group)
-    .remaining_accounts(vec![AccountMeta::new(collection.address(), false)])
     .log()
     .send_and_confirm()
     .expect("add_collections_to_group should succeed (real CPI to the mpl-core program)");
@@ -1896,10 +1896,10 @@ fn remove_collections_from_group_works_end_to_end() {
             payer: provider.payer.address(),
             system_program: SYSTEM_PROGRAM_ID,
             mpl_core_program: MPL_CORE_PROGRAM_ID,
+            items: vec![AccountMeta::new(collection.address(), false)],
         },
     )
     .signer(&group)
-    .remaining_accounts(vec![AccountMeta::new(collection.address(), false)])
     .log()
     .send_and_confirm()
     .expect("remove_collections_from_group should succeed (real CPI to the mpl-core program)");
@@ -1953,10 +1953,10 @@ fn add_groups_to_group_works_end_to_end() {
             payer: provider.payer.address(),
             system_program: SYSTEM_PROGRAM_ID,
             mpl_core_program: MPL_CORE_PROGRAM_ID,
+            items: vec![AccountMeta::new(child.address(), false)],
         },
     )
     .signer(&parent)
-    .remaining_accounts(vec![AccountMeta::new(child.address(), false)])
     .log()
     .send_and_confirm()
     .expect("add_groups_to_group should succeed (real CPI to the mpl-core program)");
@@ -2010,10 +2010,10 @@ fn remove_groups_from_group_works_end_to_end() {
             payer: provider.payer.address(),
             system_program: SYSTEM_PROGRAM_ID,
             mpl_core_program: MPL_CORE_PROGRAM_ID,
+            items: vec![AccountMeta::new(child.address(), false)],
         },
     )
     .signer(&parent)
-    .remaining_accounts(vec![AccountMeta::new(child.address(), false)])
     .log()
     .send_and_confirm()
     .expect("add_groups_to_group should succeed (real CPI to the mpl-core program)");
@@ -2026,10 +2026,10 @@ fn remove_groups_from_group_works_end_to_end() {
             payer: provider.payer.address(),
             system_program: SYSTEM_PROGRAM_ID,
             mpl_core_program: MPL_CORE_PROGRAM_ID,
+            items: vec![AccountMeta::new(child.address(), false)],
         },
     )
     .signer(&parent)
-    .remaining_accounts(vec![AccountMeta::new(child.address(), false)])
     .log()
     .send_and_confirm()
     .expect("remove_groups_from_group should succeed (real CPI to the mpl-core program)");

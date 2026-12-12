@@ -532,9 +532,9 @@ fn run(framework: Framework, keys: &Keys, other_so: &str) -> Outcome {
                 ApproveAccounts {
                     treasury: run.treasury,
                     proposal: run.proposal(),
+                    approvers: vec![AccountMeta::new_readonly(signer.address(), true)],
                 },
             )
-            .remaining_accounts(vec![AccountMeta::new_readonly(signer.address(), true)])
             .signer(signer),
         );
     }

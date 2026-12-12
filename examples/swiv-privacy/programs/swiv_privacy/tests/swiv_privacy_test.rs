@@ -371,20 +371,18 @@ impl Fixture {
                 BatchCalculateWeightsAccounts {
                     admin: self.admin(),
                     pool: market.pool,
+                    pairs: accounts
+                        .iter()
+                        .enumerate()
+                        .map(|(index, address)| {
+                            if index % 2 == 0 {
+                                AccountMeta::new(*address, false)
+                            } else {
+                                AccountMeta::new_readonly(*address, false)
+                            }
+                        })
+                        .collect(),
                 },
-            )
-            .remaining_accounts(
-                accounts
-                    .iter()
-                    .enumerate()
-                    .map(|(index, address)| {
-                        if index % 2 == 0 {
-                            AccountMeta::new(*address, false)
-                        } else {
-                            AccountMeta::new_readonly(*address, false)
-                        }
-                    })
-                    .collect(),
             ),
         )
     }
@@ -456,7 +454,7 @@ impl Fixture {
     fn with_payer<'a>(
         &self,
         builder: InstructionBuilder<'a>,
-        payer: &Keypair,
+        payer: &'a Keypair,
     ) -> InstructionBuilder<'a> {
         if payer.address() == self.admin() {
             builder
@@ -502,12 +500,11 @@ impl Fixture {
                     magic_program: Address::from_str_const(
                         "Magic11111111111111111111111111111111111111",
                     ),
+                    bets: bets
+                        .iter()
+                        .map(|address| AccountMeta::new(*address, false))
+                        .collect(),
                 },
-            )
-            .remaining_accounts(
-                bets.iter()
-                    .map(|address| AccountMeta::new(*address, false))
-                    .collect(),
             ),
             payer,
         ))
@@ -888,12 +885,12 @@ fn scoring_rejects_wrong_owner_wrong_pool_and_forged_pda_without_partial_progres
         BatchCalculateWeightsAccounts {
             admin: f.admin(),
             pool: market.pool,
+            pairs: vec![
+                AccountMeta::new_readonly(bet, false),
+                AccountMeta::new_readonly(stake, false),
+            ],
         },
-    )
-    .remaining_accounts(vec![
-        AccountMeta::new_readonly(bet, false),
-        AccountMeta::new_readonly(stake, false),
-    ]);
+    );
     program_error(f.send(readonly), ProgramError::InvalidBet);
     assert_eq!(f.data(market.pool), pool_before);
     f.score(market, &[bet, stake]).unwrap();
@@ -1198,7 +1195,7 @@ fn create_bet_permission_rejects_a_foreign_user_pool_vault_or_permission_program
         NaclacError::ConstraintAddress,
     );
     framework_error(
-        f.create_permission(owner, market.pool, bet, magic_vault(), magic_program()),
+        f.create_permission(owner, market.pool, bet, magic_vault(), users[1].tokens),
         NaclacError::ConstraintAddress,
     );
     assert_eq!(f.data(bet), before);
@@ -1233,7 +1230,7 @@ fn close_bet_permission_needs_an_ended_pool_and_a_bet_of_that_pool() {
         NaclacError::ConstraintAddress,
     );
     framework_error(
-        f.close_permission(market.pool, bet, magic_vault(), magic_program()),
+        f.close_permission(market.pool, bet, magic_vault(), user.tokens),
         NaclacError::ConstraintAddress,
     );
     not_program_error(

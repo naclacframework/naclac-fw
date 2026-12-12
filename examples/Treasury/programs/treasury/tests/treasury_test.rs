@@ -219,9 +219,9 @@ impl Fixture {
             ApproveAccounts {
                 treasury: self.treasury,
                 proposal: self.proposal_address(id),
+                approvers: metas,
             },
-        )
-        .remaining_accounts(metas);
+        );
         for signer in signers {
             builder = builder.signer(signer);
         }
@@ -585,9 +585,9 @@ fn approve_records_signing_members_once_each() {
         ApproveAccounts {
             treasury: fixture.treasury,
             proposal: fixture.proposal_address(0),
+            approvers: vec![AccountMeta::new_readonly(second.address(), false)],
         },
     )
-    .remaining_accounts(vec![AccountMeta::new_readonly(second.address(), false)])
     .send_and_confirm();
     assert!(matches!(
         unsigned,

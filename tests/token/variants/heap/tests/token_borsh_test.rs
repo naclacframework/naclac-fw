@@ -1702,9 +1702,12 @@ fn transfer_checked_with_hook_invokes_the_real_hook_program() {
             destination: destination.address(),
             hook_program: hook_program_id,
             token_program: TOKEN_2022_PROGRAM_ID,
+            hook_accounts: vec![
+                AccountMeta::new(hook_program_id, false),
+                AccountMeta::new(validate_state_pda, false),
+            ],
         },
     )
-    .remaining_accounts(vec![AccountMeta::new(hook_program_id, false), AccountMeta::new(validate_state_pda, false)])
     .send_and_confirm()
     .expect(
         "exercise_transfer_checked_with_hook should succeed end-to-end against real \

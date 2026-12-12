@@ -304,8 +304,11 @@ describe("Naclac SwivPrivacy Test Suite (Kit)", () => {
     await send(
       client
         .batchCalculateWeights()
-        .accounts({ admin: payer.address, pool })
-        .remainingAccounts([alice.bet, alice.stake, bob.bet, bob.stake])
+        .accounts({
+          admin: payer.address,
+          pool,
+          pairs: [alice.bet, alice.stake, bob.bet, bob.stake],
+        })
     ).catch(naclac.logError);
 
     expectEqual(BigInt((await client.fetchBet(alice.bet)).data.calculatedWeight), 375n, "alice");

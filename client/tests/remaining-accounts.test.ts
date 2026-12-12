@@ -1,7 +1,8 @@
 /**
- * @naclac/client — accounts passed after the declared ones. A bare address is
- * writable and not a signer; an object sets either flag, so a program can take
- * read-only (for example undelegated) or signing accounts there.
+ * @naclac/client — the accounts of a `Remaining` list. The IDL entry carries the
+ * most accounts the program takes; a bare address is writable and not a signer;
+ * an object sets either flag; the entry's own `writable` and `signer` apply to
+ * every account of the list.
  */
 
 import { strict as assert } from "assert";
@@ -21,6 +22,21 @@ const idl: NaclacIdl = {
     {
       name: "score",
       discriminator: [1, 26],
+      accounts: [{ name: "admin", signer: true }, { name: "bets", remaining: { max: 3 } }],
+      args: [],
+    },
+    {
+      name: "settle",
+      discriminator: [2, 26],
+      accounts: [
+        { name: "admin", signer: true },
+        { name: "approvers", writable: true, signer: true, remaining: { max: 2 } },
+      ],
+      args: [],
+    },
+    {
+      name: "plain",
+      discriminator: [3, 26],
       accounts: [{ name: "admin", signer: true }],
       args: [],
     },
@@ -33,15 +49,13 @@ const idl: NaclacIdl = {
 const provider = {} as any;
 
 describe("remaining accounts: kit builder", () => {
-  const builder = () => new MethodsBuilder(idl, idl.instructions[0], {}, provider);
+  const builder = (index = 0) =>
+    new MethodsBuilder(idl, idl.instructions[index], {}, provider);
 
   it("keeps a bare address writable and not a signer", async () => {
     const admin = await generateKeyPairSigner();
     const bet = await generateKeyPairSigner();
-    const ix = await builder()
-      .accounts({ admin: admin.address })
-      .remainingAccounts([bet.address])
-      .instruction();
+    const ix = await builder().accounts({ admin: admin.address, bets: [bet.address] }).instruction();
     assert.equal(ix.accounts![1].address, bet.address);
     assert.equal(ix.accounts![1].role, AccountRole.WRITABLE);
   });
@@ -51,8 +65,10 @@ describe("remaining accounts: kit builder", () => {
     const bet = await generateKeyPairSigner();
     const stake = await generateKeyPairSigner();
     const ix = await builder()
-      .accounts({ admin: admin.address })
-      .remainingAccounts([bet.address, { address: stake.address, isWritable: false }])
+      .accounts({
+        admin: admin.address,
+        bets: [bet.address, { address: stake.address, isWritable: false }],
+      })
       .instruction();
     assert.deepEqual(
       ix.accounts!.slice(1).map((meta) => [meta.address, meta.role]),
@@ -63,23 +79,15 @@ describe("remaining accounts: kit builder", () => {
     );
   });
 
-  it("defaults an object entry to writable", async () => {
-    const admin = await generateKeyPairSigner();
-    const bet = await generateKeyPairSigner();
-    const ix = await builder()
-      .accounts({ admin: admin.address })
-      .remainingAccounts([{ address: bet.address }])
-      .instruction();
-    assert.equal(ix.accounts![1].role, AccountRole.WRITABLE);
-  });
-
   it("attaches the signer of a remaining signer account", async () => {
     const admin = await generateKeyPairSigner();
     const extra = await generateKeyPairSigner();
     const ix = await builder()
-      .accounts({ admin: admin.address })
+      .accounts({
+        admin: admin.address,
+        bets: [{ address: extra.address, isSigner: true, isWritable: false }],
+      })
       .signers([extra])
-      .remainingAccounts([{ address: extra.address, isSigner: true, isWritable: false }])
       .instruction();
     assert.equal(ix.accounts![1].role, AccountRole.READONLY_SIGNER);
     assert.equal((ix.accounts![1] as any).signer, extra);
@@ -90,23 +98,68 @@ describe("remaining accounts: kit builder", () => {
     const extra = await generateKeyPairSigner();
     await assert.rejects(
       builder()
-        .accounts({ admin: admin.address })
-        .remainingAccounts([{ address: extra.address, isSigner: true }])
+        .accounts({ admin: admin.address, bets: [{ address: extra.address, isSigner: true }] })
         .instruction(),
       /marked as a signer, but no signer for it was passed/,
     );
   });
+
+  it("rejects more accounts than the program takes, naming the limit", async () => {
+    const admin = await generateKeyPairSigner();
+    const four = await Promise.all([1, 2, 3, 4].map(() => generateKeyPairSigner()));
+    assert.throws(
+      () => builder().accounts({ admin: admin.address, bets: four.map((s) => s.address) }),
+      /"bets" takes at most 3 accounts, but 4 were passed/,
+    );
+  });
+
+  it("applies the entry's own flags to every account of the list", async () => {
+    const admin = await generateKeyPairSigner();
+    const first = await generateKeyPairSigner();
+    const second = await generateKeyPairSigner();
+    const ix = await builder(1)
+      .accounts({
+        admin: admin.address,
+        approvers: [
+          { address: first.address, isWritable: false, isSigner: false },
+          second.address,
+        ],
+      })
+      .signers([first, second])
+      .instruction();
+    assert.deepEqual(
+      ix.accounts!.slice(1).map((meta) => meta.role),
+      [AccountRole.WRITABLE_SIGNER, AccountRole.WRITABLE_SIGNER],
+    );
+  });
+
+  it("takes an array for a list and an address for one account", async () => {
+    const admin = await generateKeyPairSigner();
+    const bet = await generateKeyPairSigner();
+    assert.throws(
+      () => builder().accounts({ admin: admin.address, bets: bet.address }),
+      /"bets" is a list of accounts. Pass an array/,
+    );
+    assert.throws(
+      () => builder().accounts({ admin: [bet.address] }),
+      /"admin" is one account, not a list/,
+    );
+  });
+
+  it("has no remaining-accounts method at all", () => {
+    assert.equal(typeof (builder(2) as any).remainingAccounts, "undefined");
+  });
 });
 
 describe("remaining accounts: legacy builder", () => {
-  const builder = () => new LegacyMethodsBuilder(idl, idl.instructions[0], {}, provider);
+  const builder = (index = 0) =>
+    new LegacyMethodsBuilder(idl, idl.instructions[index], {}, provider);
 
   it("keeps a bare address writable and not a signer", async () => {
     const admin = await Keypair.generate();
     const bet = await Keypair.generate();
     const ix = await builder()
-      .accounts({ admin: admin.publicKey })
-      .remainingAccounts([bet.publicKey])
+      .accounts({ admin: admin.publicKey, bets: [bet.publicKey] })
       .instruction();
     assert.equal(ix.keys[1].pubkey.toString(), bet.publicKey.toString());
     assert.equal(ix.keys[1].isWritable, true);
@@ -118,8 +171,10 @@ describe("remaining accounts: legacy builder", () => {
     const bet = await Keypair.generate();
     const stake = await Keypair.generate();
     const ix = await builder()
-      .accounts({ admin: admin.publicKey })
-      .remainingAccounts([bet.publicKey.toString(), { address: stake.publicKey, isWritable: false }])
+      .accounts({
+        admin: admin.publicKey,
+        bets: [bet.publicKey.toString(), { address: stake.publicKey, isWritable: false }],
+      })
       .instruction();
     assert.deepEqual(
       ix.keys.slice(1).map((key) => [key.pubkey.toString(), key.isWritable, key.isSigner]),
@@ -130,27 +185,30 @@ describe("remaining accounts: legacy builder", () => {
     );
   });
 
-  it("flags a remaining signer account when its signer was passed", async () => {
+  it("rejects more accounts than the program takes, naming the limit", async () => {
     const admin = await Keypair.generate();
-    const extra = await Keypair.generate();
-    const ix = await builder()
-      .accounts({ admin: admin.publicKey })
-      .signers([extra])
-      .remainingAccounts([{ address: extra.publicKey, isSigner: true, isWritable: false }])
-      .instruction();
-    assert.equal(ix.keys[1].isSigner, true);
-    assert.equal(ix.keys[1].isWritable, false);
+    const four = [1, 2, 3, 4].map(() => Keypair.generate().publicKey);
+    assert.throws(
+      () => builder().accounts({ admin: admin.publicKey, bets: four }),
+      /"bets" takes at most 3 accounts, but 4 were passed/,
+    );
   });
 
-  it("rejects a signer account that no signer was passed for", async () => {
+  it("applies the entry's own flags to every account of the list", async () => {
     const admin = await Keypair.generate();
-    const extra = await Keypair.generate();
-    await assert.rejects(
-      builder()
-        .accounts({ admin: admin.publicKey })
-        .remainingAccounts([{ address: extra.publicKey, isSigner: true }])
-        .instruction(),
-      /marked as a signer, but no signer for it was passed/,
-    );
+    const first = await Keypair.generate();
+    const ix = await builder(1)
+      .accounts({
+        admin: admin.publicKey,
+        approvers: [{ address: first.publicKey, isWritable: false, isSigner: false }],
+      })
+      .signers([first])
+      .instruction();
+    assert.equal(ix.keys[1].isWritable, true);
+    assert.equal(ix.keys[1].isSigner, true);
+  });
+
+  it("has no remaining-accounts method at all", () => {
+    assert.equal(typeof (builder(2) as any).remainingAccounts, "undefined");
   });
 });

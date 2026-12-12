@@ -14,7 +14,7 @@
 //! type by looking it up in that already-assembled map, via [`resolve`].
 
 use {
-    crate::{IdlAccount, IdlConstant, IdlPda, IdlSeed, IdlTypeDef},
+    crate::{IdlAccount, IdlConstant, IdlPda, IdlRemaining, IdlSeed, IdlTypeDef},
     std::collections::BTreeMap,
 };
 
@@ -26,6 +26,8 @@ pub struct IdlAccountBuild {
     pub optional: bool,
     pub pda: Option<IdlPdaBuild>,
     pub address: Option<String>,
+    /// The most accounts a `Remaining` field takes; `None` for any other field.
+    pub remaining_max: Option<u64>,
 }
 
 pub struct IdlPdaBuild {
@@ -100,6 +102,7 @@ impl IdlAccountBuild {
                 program: p.program.map(|s| s.resolve(types)),
             }),
             address: self.address,
+            remaining: self.remaining_max.map(|max| IdlRemaining { max }),
         }
     }
 }

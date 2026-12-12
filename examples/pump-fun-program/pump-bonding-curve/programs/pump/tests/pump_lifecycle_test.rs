@@ -375,7 +375,7 @@ fn ensure_admin_setup(provider: &NaclacProvider, global_pda: Address) -> [Addres
                 admin_set_creator_authority: global.admin_set_creator_authority,
                 ..Default::default()
             },
-            SetParamsAccounts { global: global_pda, authority: payer_address },
+            SetParamsAccounts { global: global_pda, authority: payer_address, fee_recipients: vec![] },
         )
         .remaining_accounts(
             fee_recipients
@@ -409,7 +409,7 @@ fn ensure_admin_setup(provider: &NaclacProvider, global_pda: Address) -> [Addres
             admin_set_creator_authority: Address::default(),
             ..Default::default()
         },
-        SetParamsAccounts { global: global_pda, authority: payer_address },
+        SetParamsAccounts { global: global_pda, authority: payer_address, fee_recipients: vec![] },
     )
     .remaining_accounts(
         fee_recipients
@@ -482,7 +482,7 @@ fn ensure_reserved_fee_recipients(provider: &NaclacProvider, global_pda: Address
         provider,
         PROGRAM_ID,
         global.whitelist_pda,
-        SetReservedFeeRecipientsAccounts { global: global_pda, authority: payer_address },
+        SetReservedFeeRecipientsAccounts { global: global_pda, authority: payer_address, reserved_fee_recipients: vec![] },
     )
     .remaining_accounts(
         addresses
@@ -545,7 +545,7 @@ fn ensure_buyback_vaults(provider: &NaclacProvider, global_pda: Address) -> ([Ad
         PROGRAM_ID,
         None,
         buyback_bumps,
-        UpdateBuybackConfigAccounts { global: global_pda, authority: payer_address },
+        UpdateBuybackConfigAccounts { global: global_pda, authority: payer_address, recipients: vec![] },
     )
     .remaining_accounts(
         buyback_vaults

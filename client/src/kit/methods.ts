@@ -30,7 +30,7 @@ import {
   V1_DEFAULT_COMPUTE_UNIT_LIMIT,
   V1_DEFAULT_LOADED_ACCOUNTS_DATA_SIZE_LIMIT,
 } from "../tx-config";
-import type { NaclacIdl, IdlInstruction } from "../idl";
+import type { NaclacIdl, IdlAccount, IdlInstruction } from "../idl";
 import { encodeInstructionData } from "../coder/instruction";
 import { pinnedAddress, resolvePdas } from "../utils/pda";
 import { translateRpcError } from "../utils/rpc";
@@ -99,6 +99,32 @@ function resolveRemainingAccount(account: RemainingAccount): ResolvedRemainingAc
 }
 
 /**
+ * The accounts of a `Remaining` field, checked against the `max` the IDL
+ * declares and flagged as the IDL says: `writable` and `signer` apply to every
+ * account in the list.
+ */
+function resolveRemainingList(
+  field: string,
+  def: IdlAccount,
+  accounts: readonly RemainingAccount[],
+): ResolvedRemainingAccount[] {
+  const max = def.remaining?.max ?? 0;
+  if (accounts.length > max) {
+    throw new Error(
+      `[Naclac] "${field}" takes at most ${max} accounts, but ${accounts.length} were passed.`,
+    );
+  }
+  return accounts.map((account) => {
+    const resolved = resolveRemainingAccount(account);
+    return {
+      address: resolved.address,
+      isWritable: def.writable ? true : resolved.isWritable,
+      isSigner: def.signer ? true : resolved.isSigner,
+    };
+  });
+}
+
+/**
  * MethodsBuilder — the fluent instruction pipeline.
  */
 export class MethodsBuilder {
@@ -138,9 +164,10 @@ export class MethodsBuilder {
    * Sets the instruction's accounts by name. `null` leaves an optional account
    * out: its slot is filled with the program's own address, the value the
    * program reads as "not provided". `null` for an account that is not
-   * optional throws.
+   * optional throws. An account the program declares as a `Remaining` list
+   * takes an array, whose length the program limits.
    */
-  accounts(accounts: Record<string, Address | string | null>): this {
+  accounts(accounts: Record<string, Address | string | readonly RemainingAccount[] | null>): this {
     const camelToRaw: Record<string, string> = {};
     for (const acct of this.ixDef.accounts) {
       camelToRaw[toCamelCase(acct.name)] = acct.name;
@@ -148,8 +175,18 @@ export class MethodsBuilder {
     const normalized: Record<string, Address> = {};
     for (const [key, val] of Object.entries(accounts)) {
       const name = camelToRaw[key] ?? key;
+      const def = this.ixDef.accounts.find((acct) => acct.name === name);
+      if (def?.remaining) {
+        if (!Array.isArray(val)) {
+          throw new Error(`[Naclac] Account "${key}" is a list of accounts. Pass an array.`);
+        }
+        this._remainingAccounts = resolveRemainingList(key, def, val);
+        continue;
+      }
+      if (Array.isArray(val)) {
+        throw new Error(`[Naclac] Account "${key}" is one account, not a list. Pass an address.`);
+      }
       if (val === null) {
-        const def = this.ixDef.accounts.find((acct) => acct.name === name);
         if (!def?.optional) {
           throw new Error(
             `[Naclac] Account "${key}" is not optional, so it cannot be null. Pass its address.`,
@@ -166,11 +203,6 @@ export class MethodsBuilder {
 
   signers(signers: TransactionSigner[]): this {
     this._extraSigners.push(...signers);
-    return this;
-  }
-
-  remainingAccounts(accounts: RemainingAccount[]): this {
-    this._remainingAccounts.push(...accounts.map(resolveRemainingAccount));
     return this;
   }
 
@@ -241,7 +273,9 @@ export class MethodsBuilder {
       | AccountMeta<Address>
       | AccountSignerMeta<Address, TransactionSigner<Address>>;
 
-    const accountMetas: AnyAccountMeta[] = this.ixDef.accounts.map(
+    const accountMetas: AnyAccountMeta[] = this.ixDef.accounts
+      .filter((acctDef) => !acctDef.remaining)
+      .map(
       (acctDef) => {
         let addr = allAccounts[acctDef.name];
 

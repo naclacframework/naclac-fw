@@ -26,7 +26,15 @@ pub fn generate_offchain_ix(ix: &IdlInstruction, idl: &Idl) -> String {
             let acc_snake = AsSnakeCase(&acc.name).to_string();
             let is_optional = acc.optional.unwrap_or(false);
             offchain_content.push_str(&super::super::render_docs(&acc.docs, "    "));
-            if is_optional {
+            if let Some(remaining) = &acc.remaining {
+                offchain_content.push_str(&format!(
+                    "    /// At most {} accounts.{}{}\n    pub {}: Vec<naclac_client::AccountMeta>,\n",
+                    remaining.max,
+                    if acc.writable { " Each is sent writable." } else { "" },
+                    if acc.signer { " Each is sent as a signer." } else { "" },
+                    acc_snake
+                ));
+            } else if is_optional {
                 offchain_content.push_str(&format!(
                     "    pub {}: Option<naclac_client::Address>,\n",
                     acc_snake
@@ -143,6 +151,22 @@ pub fn generate_offchain_ix(ix: &IdlInstruction, idl: &Idl) -> String {
         .push_str("    naclac_client::InstructionBuilder::new(provider, program_id, ix_data)\n");
     for acc in &ix.accounts {
         let acc_snake = AsSnakeCase(&acc.name).to_string();
+        if let Some(remaining) = &acc.remaining {
+            let items = if acc.writable || acc.signer {
+                let is_signer = if acc.signer { "true" } else { "meta.is_signer" };
+                let is_writable = if acc.writable { "true" } else { "meta.is_writable" };
+                format!(
+                    "accounts.{acc_snake}.into_iter().map(|meta| naclac_client::AccountMeta {{ address: meta.address, is_signer: {is_signer}, is_writable: {is_writable} }}).collect()"
+                )
+            } else {
+                format!("accounts.{acc_snake}")
+            };
+            offchain_content.push_str(&format!(
+                "        .remaining_accounts_limited(\"{}\", {}, {items})\n",
+                acc.name, remaining.max
+            ));
+            continue;
+        }
         let address_expr = if acc.optional.unwrap_or(false) {
             format!("accounts.{acc_snake}.unwrap_or(program_id)")
         } else {
@@ -191,6 +215,66 @@ mod tests {
         .to_string();
         let idl = Idl::from_json(&idl).unwrap();
         generate_offchain_ix(&idl.instructions[0], &idl)
+    }
+
+    fn generated_with_accounts(accounts: serde_json::Value) -> String {
+        let idl = json!({
+            "address": "11111111111111111111111111111111",
+            "metadata": {
+                "name": "p", "version": "0.1.0", "description": "d",
+                "serialization": "bytemuck"
+            },
+            "instructions": [{
+                "name": "batch", "discriminator": [1], "accounts": accounts, "args": []
+            }],
+            "accounts": [], "events": [], "errors": [], "constants": [],
+        })
+        .to_string();
+        let idl = Idl::from_json(&idl).unwrap();
+        generate_offchain_ix(&idl.instructions[0], &idl)
+    }
+
+    #[test]
+    fn a_remaining_entry_is_a_list_field_whose_length_and_flags_come_from_the_idl() {
+        let code = generated_with_accounts(json!([
+            { "name": "payer", "signer": true, "writable": true },
+            { "name": "bets", "writable": true, "remaining": { "max": 61 } }
+        ]));
+        assert!(
+            code.contains("pub bets: Vec<naclac_client::AccountMeta>,"),
+            "{code}"
+        );
+        assert!(
+            code.contains("At most 61 accounts. Each is sent writable."),
+            "{code}"
+        );
+        assert!(
+            code.contains(
+                ".remaining_accounts_limited(\"bets\", 61, accounts.bets.into_iter().map(|meta| \
+                 naclac_client::AccountMeta { address: meta.address, is_signer: meta.is_signer, \
+                 is_writable: true }).collect())"
+            ),
+            "{code}"
+        );
+        assert!(!code.contains("address: accounts.bets"), "{code}");
+    }
+
+    #[test]
+    fn a_remaining_entry_without_flags_passes_the_callers_metas_through() {
+        let code = generated_with_accounts(json!([
+            { "name": "rest", "remaining": { "max": 5 } }
+        ]));
+        assert!(
+            code.contains(".remaining_accounts_limited(\"rest\", 5, accounts.rest)"),
+            "{code}"
+        );
+    }
+
+    #[test]
+    fn an_instruction_without_a_remaining_entry_gets_no_list_field() {
+        let code = generated_with_accounts(json!([{ "name": "payer", "signer": true }]));
+        assert!(!code.contains("remaining"), "{code}");
+        assert!(!code.contains("Vec<naclac_client::AccountMeta>"), "{code}");
     }
 
     #[test]

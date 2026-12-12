@@ -1,5 +1,5 @@
 use {
-    crate::{Idl, IdlInstruction},
+    crate::{Idl, IdlAccount, IdlInstruction},
     heck::{AsSnakeCase, ToUpperCamelCase},
 };
 
@@ -8,13 +8,20 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     let ix_camel = ix.name.to_upper_camel_case();
     let ix_snake = AsSnakeCase(&ix.name).to_string();
     let program_camel = idl.metadata.name.to_upper_camel_case();
+    let declared = ix.declared_accounts();
+    let remaining = ix.remaining_account();
+    let call_fn = if remaining.is_some() {
+        format!("{ix_snake}_with_remaining_accounts")
+    } else {
+        format!("__cpi_{ix_snake}")
+    };
 
     // 2.1 CPI Accounts Struct (lifetime-free, Copy/Clone under Pinocchio)
-    if !ix.accounts.is_empty() {
+    if !declared.is_empty() {
         cpi_content.push_str("#[cfg(feature = \"cpi\")]\n");
         cpi_content.push_str(&crate::rust::render_docs(&ix.docs, ""));
         cpi_content.push_str(&format!("pub struct {}CpiAccounts<'a> {{\n", ix_camel));
-        for acc in &ix.accounts {
+        for acc in &declared {
             let acc_snake = AsSnakeCase(&acc.name).to_string();
             let is_optional = acc.optional.unwrap_or(false);
             let handle_type = if acc.writable {
@@ -40,8 +47,11 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
 
     // 2.2 Extension Trait
     cpi_content.push_str("#[cfg(feature = \"cpi\")]\n");
+    if remaining.is_none() {
+        cpi_content.push_str("#[doc(hidden)]\n");
+    }
     cpi_content.push_str(&format!("pub struct {}CpiCall<'a> {{\n", ix_camel));
-    if !ix.accounts.is_empty() {
+    if !declared.is_empty() {
         cpi_content.push_str(&format!("    pub accounts: {}CpiAccounts<'a>,\n", ix_camel));
     }
     for arg in &ix.args {
@@ -65,7 +75,7 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     let mut params = Vec::new();
     let mut params_signed = Vec::new();
 
-    if !ix.accounts.is_empty() {
+    if !declared.is_empty() {
         let acc_type = format!("{}CpiAccounts<'a>", ix_camel);
         params.push(format!("accounts: {}", acc_type));
         params_signed.push(format!("accounts: {}", acc_type));
@@ -83,7 +93,7 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     }
 
     let mut call_fields = Vec::new();
-    if !ix.accounts.is_empty() {
+    if !declared.is_empty() {
         call_fields.push("accounts".to_string());
     }
     for arg in &ix.args {
@@ -139,12 +149,31 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
         params_signed.join(",\n        ")
     ));
 
+    match remaining {
+        Some(list) => {
+            let max = list.remaining.as_ref().map_or(0, |remaining| remaining.max);
+            cpi_content.push_str(&format!(
+                "    /// Calls `{ix_snake}` with the accounts of `{}`: at most {max}.{}{}\n",
+                list.name,
+                if list.writable {
+                    " Each is sent writable."
+                } else {
+                    ""
+                },
+                if list.signer {
+                    " Each is sent as a signer."
+                } else {
+                    ""
+                }
+            ));
+        }
+        None => cpi_content.push_str("    #[doc(hidden)]\n"),
+    }
     cpi_content.push_str(&format!(
-        "    fn {}_with_remaining_accounts<'a>(\n\
+        "    fn {call_fn}<'a>(\n\
          \x20       &self,\n\
-         \x20       call: {}CpiCall<'a>\n\
+         \x20       call: {ix_camel}CpiCall<'a>\n\
          \x20   ) -> crate::sdk_core_cpi::Result<()>;\n\n",
-        ix_snake, ix_camel
     ));
 
     cpi_content.push_str("}\n\n");
@@ -157,15 +186,14 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     ));
 
     cpi_content.push_str(&format!(
-        "    fn {}_with_remaining_accounts<'a>(\n\
+        "    fn {call_fn}<'a>(\n\
          \x20       &self,\n\
-         \x20       call: {}CpiCall<'a>\n\
+         \x20       call: {ix_camel}CpiCall<'a>\n\
          \x20   ) -> crate::sdk_core_cpi::Result<()> {{\n",
-        ix_snake, ix_camel
     ));
 
     let mut destructure_fields = Vec::new();
-    if !ix.accounts.is_empty() {
+    if !declared.is_empty() {
         destructure_fields.push("accounts".to_string());
     }
     for arg in &ix.args {
@@ -178,6 +206,20 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
         ix_camel,
         destructure_fields.join(", ")
     ));
+    let (force_writable, force_signer) =
+        remaining.map_or((false, false), |list| (list.writable, list.signer));
+    if let Some(list) = remaining.and_then(|list| list.remaining.as_ref()) {
+        cpi_content.push_str(&format!(
+            "        if remaining_accounts.len() > {} {{\n\
+             \x20           return Err(crate::sdk_core_cpi::NaclacError::TooManyExtraAccounts.into());\n\
+             \x20       }}\n",
+            list.max
+        ));
+    }
+    let force = |code: &str| {
+        code.replace("*is_writable", &format!("(*is_writable || {force_writable})"))
+            .replace("*is_signer", &format!("(*is_signer || {force_signer})"))
+    };
 
     // internal body
     let encoded = crate::rust::encoded_args(ix);
@@ -352,10 +394,10 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
         format!("{zero_copy_code}{wincode_code}")
     };
 
-    let has_optional_accounts = ix.accounts.iter().any(|a| a.optional.unwrap_or(false));
+    let has_optional_accounts = declared.iter().any(|a| a.optional.unwrap_or(false));
 
     let mut pinocchio_metas = Vec::new();
-    for acc in &ix.accounts {
+    for acc in &declared {
         let acc_snake = heck::AsSnakeCase(&acc.name).to_string();
         let is_signer = acc.signer;
         let is_writable = acc.writable;
@@ -412,7 +454,7 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     for meta in &pinocchio_metas {
         impl_body.push_str(&format!("{}\n", meta));
     }
-    impl_body.push_str(
+    impl_body.push_str(&force(
         "            for (acc, is_writable, is_signer) in remaining_accounts {\n\
          \x20               if idx >= 32 { break; }\n\
          \x20               let meta = if *is_writable {\n\
@@ -431,7 +473,7 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
          \x20               metas_arr[idx].write(meta);\n\
          \x20               idx += 1;\n\
          \x20           }\n"
-    );
+    ));
     impl_body.push_str(
         "            let account_metas = unsafe { core::slice::from_raw_parts(metas_arr.as_ptr() as *const crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount, idx) };\n\
          \x20           let program_id_address = self.address();\n\
@@ -443,7 +485,7 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     );
     impl_body.push_str("            let mut handles_arr = [const { core::mem::MaybeUninit::<crate::sdk_core_cpi::CpiHandle>::uninit() }; 32];\n");
     impl_body.push_str("            let mut h_idx = 0;\n");
-    for acc in &ix.accounts {
+    for acc in &declared {
         let acc_snake = heck::AsSnakeCase(&acc.name).to_string();
         let is_writable = acc.writable;
         if acc.optional.unwrap_or(false) {
@@ -501,7 +543,7 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     // (`self`), never omitted, since omitting it would shift every
     // subsequent account's position.
     let mut all_metas = Vec::new();
-    for acc in &ix.accounts {
+    for acc in &declared {
         let acc_snake = heck::AsSnakeCase(&acc.name).to_string();
         let is_signer = acc.signer;
         let is_writable = acc.writable;
@@ -528,7 +570,7 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
             all_metas.join(",\n                ")
         ));
     }
-    impl_body.push_str(
+    impl_body.push_str(&force(
         "            for (acc, is_writable, is_signer) in remaining_accounts {\n\
          \x20               let meta = if *is_writable {\n\
          \x20                   ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), *is_signer)\n\
@@ -537,7 +579,7 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
          \x20               };\n\
          \x20               account_metas.push(meta);\n\
          \x20           }\n"
-    );
+    ));
     impl_body.push_str(
         "            let instruction = ::naclac_lang::solana_instruction::Instruction {\n\
          \x20               program_id: self.address(),\n\
@@ -547,7 +589,7 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     );
     impl_body.push_str("            let mut handles_arr = [const { core::mem::MaybeUninit::<crate::sdk_core_cpi::CpiHandle>::uninit() }; 32];\n");
     impl_body.push_str("            let mut h_idx = 0;\n");
-    for acc in &ix.accounts {
+    for acc in &declared {
         let acc_snake = heck::AsSnakeCase(&acc.name).to_string();
         let is_writable = acc.writable;
         if acc.optional.unwrap_or(false) {
@@ -598,7 +640,8 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     cpi_content.push_str(&impl_body);
     cpi_content.push_str("    }\n\n");
     cpi_content.push_str(&fixed_size_signed_fn(
-        ix,
+        &declared,
+        &call_fn,
         &ix_snake,
         &params_signed,
         &args_struct_init,
@@ -614,12 +657,13 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
 /// sends exactly the instruction's declared accounts. On pinocchio it puts
 /// them in two arrays of the instruction's account count and sends them
 /// through naclac-core's paired invoke. On Solana it calls
-/// `<ix>_with_remaining_accounts` with none. The handles are built first and
+/// the instruction's call method with none. The handles are built first and
 /// each meta takes its address from the handle at the same index, which is
 /// what the paired invoke requires, and keeps the moved account handles from
 /// being borrowed.
 fn fixed_size_signed_fn(
-    ix: &IdlInstruction,
+    declared: &[&IdlAccount],
+    call_fn: &str,
     ix_snake: &str,
     params_signed: &[String],
     args_struct_init: &str,
@@ -629,7 +673,7 @@ fn fixed_size_signed_fn(
     const META: &str = "crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount";
     let mut metas = Vec::new();
     let mut handles = Vec::new();
-    for (index, acc) in ix.accounts.iter().enumerate() {
+    for (index, acc) in declared.iter().enumerate() {
         let acc_snake = heck::AsSnakeCase(&acc.name).to_string();
         let method = match (acc.writable, acc.signer) {
             (true, true) => "writable_signer",
@@ -654,7 +698,7 @@ fn fixed_size_signed_fn(
             });
         }
     }
-    let count = ix.accounts.len();
+    let count = declared.len();
     format!(
         "    fn {ix_snake}_signed<'a>(\n\
          \x20       &self,\n\
@@ -672,7 +716,7 @@ fn fixed_size_signed_fn(
          \x20       }}\n\
          \x20       #[cfg(feature = \"solana\")]\n\
          \x20       {{\n\
-         \x20           self.{ix_snake}_with_remaining_accounts({signed_call_literal})\n\
+         \x20           self.{call_fn}({signed_call_literal})\n\
          \x20       }}\n\
          \x20   }}\n",
         params = params_signed.join(",\n        "),
@@ -700,6 +744,50 @@ mod tests {
         .to_string();
         let idl = Idl::from_json(&idl).unwrap();
         generate_cpi_ix(&idl.instructions[0], &idl)
+    }
+
+    fn generated_with_accounts(accounts: serde_json::Value) -> String {
+        let idl = json!({
+            "address": "11111111111111111111111111111111",
+            "metadata": {
+                "name": "p", "version": "0.1.0", "description": "d",
+                "serialization": "bytemuck"
+            },
+            "instructions": [{
+                "name": "batch", "discriminator": [1], "accounts": accounts, "args": []
+            }],
+            "accounts": [], "events": [], "errors": [], "constants": [],
+        })
+        .to_string();
+        let idl = Idl::from_json(&idl).unwrap();
+        generate_cpi_ix(&idl.instructions[0], &idl)
+    }
+
+    #[test]
+    fn a_remaining_entry_keeps_the_remaining_method_with_its_limit_and_flags() {
+        let code = generated_with_accounts(json!([
+            { "name": "payer", "signer": true, "writable": true },
+            { "name": "bets", "writable": true, "remaining": { "max": 61 } }
+        ]));
+        assert!(code.contains("fn batch_with_remaining_accounts<'a>("), "{code}");
+        assert!(!code.contains("__cpi_batch"), "{code}");
+        assert!(
+            code.contains("Calls `batch` with the accounts of `bets`: at most 61. Each is sent writable."),
+            "{code}"
+        );
+        assert!(code.contains("if remaining_accounts.len() > 61 {"), "{code}");
+        assert!(code.contains("(*is_writable || true)"), "{code}");
+        assert!(code.contains("(*is_signer || false)"), "{code}");
+        assert!(!code.contains("pub bets:"), "{code}");
+    }
+
+    #[test]
+    fn an_instruction_without_a_remaining_entry_has_no_public_remaining_method() {
+        let code = generated_with_accounts(json!([{ "name": "payer", "signer": true }]));
+        assert!(!code.contains("batch_with_remaining_accounts"), "{code}");
+        assert!(code.contains("fn __cpi_batch<'a>("), "{code}");
+        assert!(code.contains("#[doc(hidden)]\n    fn __cpi_batch"), "{code}");
+        assert!(!code.contains("remaining_accounts.len() >"), "{code}");
     }
 
     fn pinocchio_block(args: serde_json::Value) -> String {
