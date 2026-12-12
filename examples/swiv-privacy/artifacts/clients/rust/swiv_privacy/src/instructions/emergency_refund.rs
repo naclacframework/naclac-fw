@@ -53,6 +53,7 @@ pub struct EmergencyRefundCpiAccounts<'a> {
 }
 
 #[cfg(feature = "cpi")]
+#[doc(hidden)]
 pub struct EmergencyRefundCpiCall<'a> {
     pub accounts: EmergencyRefundCpiAccounts<'a>,
     pub signer_seeds: &'a [crate::sdk_core_cpi::CpiSigner<'a, 'a>],
@@ -74,7 +75,8 @@ pub trait EmergencyRefundCpi<'info> {
         signer_seeds: &[crate::sdk_core_cpi::CpiSigner<'_, '_>]
     ) -> crate::sdk_core_cpi::Result<()>;
 
-    fn emergency_refund_with_remaining_accounts<'a>(
+    #[doc(hidden)]
+    fn __cpi_emergency_refund<'a>(
         &self,
         call: EmergencyRefundCpiCall<'a>
     ) -> crate::sdk_core_cpi::Result<()>;
@@ -83,7 +85,7 @@ pub trait EmergencyRefundCpi<'info> {
 
 #[cfg(feature = "cpi")]
 impl<'info> EmergencyRefundCpi<'info> for crate::sdk_core_cpi::Program<crate::SwivPrivacy> {
-    fn emergency_refund_with_remaining_accounts<'a>(
+    fn __cpi_emergency_refund<'a>(
         &self,
         call: EmergencyRefundCpiCall<'a>
     ) -> crate::sdk_core_cpi::Result<()> {
@@ -117,14 +119,14 @@ impl<'info> EmergencyRefundCpi<'info> for crate::sdk_core_cpi::Program<crate::Sw
             idx += 1;
             for (acc, is_writable, is_signer) in remaining_accounts {
                 if idx >= 32 { break; }
-                let meta = if *is_writable {
-                    if *is_signer {
+                let meta = if (*is_writable || false) {
+                    if (*is_signer || false) {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable_signer(acc.view.address())
                     } else {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable(acc.view.address())
                     }
                 } else {
-                    if *is_signer {
+                    if (*is_signer || false) {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly_signer(acc.view.address())
                     } else {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly(acc.view.address())
@@ -191,10 +193,10 @@ impl<'info> EmergencyRefundCpi<'info> for crate::sdk_core_cpi::Program<crate::Sw
                 ::naclac_lang::solana_instruction::AccountMeta::new_readonly(accounts.token_program.address(), false),
             ];
             for (acc, is_writable, is_signer) in remaining_accounts {
-                let meta = if *is_writable {
-                    ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), *is_signer)
+                let meta = if (*is_writable || false) {
+                    ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), (*is_signer || false))
                 } else {
-                    ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), *is_signer)
+                    ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), (*is_signer || false))
                 };
                 account_metas.push(meta);
             }
@@ -253,7 +255,7 @@ impl<'info> EmergencyRefundCpi<'info> for crate::sdk_core_cpi::Program<crate::Sw
         }
         #[cfg(feature = "solana")]
         {
-            self.emergency_refund_with_remaining_accounts(EmergencyRefundCpiCall {
+            self.__cpi_emergency_refund(EmergencyRefundCpiCall {
         accounts,
         signer_seeds,
         remaining_accounts: &[],

@@ -368,6 +368,13 @@
             "SAFETY: only invoked, never read."
           ],
           "address": "Magic11111111111111111111111111111111111111"
+        },
+        {
+          "name": "bets",
+          "docs": [
+            "The delegated bets to commit and undelegate."
+          ],
+          "writable": true, "remaining": { "max": 59 }
         }
       ],
       "args": []
@@ -696,6 +703,14 @@
               { "kind": "account", "path": "pool.pool_id", "fieldType": "u64" }
             ]
           }
+        },
+        {
+          "name": "pairs",
+          "docs": [
+            "SAFETY: `[bet, stake]` pairs; the handler checks each account's owner,",
+            "type, writability and PDA."
+          ],
+          "remaining": { "max": 62 }
         }
       ],
       "args": []

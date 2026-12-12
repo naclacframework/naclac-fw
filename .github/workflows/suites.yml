@@ -36,7 +36,7 @@ jobs:
           MESSAGE: ${{ github.event.head_commit.message }}
           INPUT: ${{ inputs.suite }}
         run: |
-          all='["accounts-constraints","cpi","custom-discriminators","discriminator","dup-mut","enums","error-codes","event-cpi","events","fixed-capacity","interface","metadata","optional-accounts","pda-seeds","realloc","representation-routing","single-file-layout","stack-safety","token"]'
+          all='["accounts-constraints","cpi","custom-discriminators","discriminator","dup-mut","enums","error-codes","event-cpi","events","fixed-capacity","interface","metadata","optional-accounts","pda-seeds","realloc","remaining-accounts","representation-routing","single-file-layout","stack-safety","token"]'
           requested="$INPUT"
           if [ -z "$requested" ]; then
             requested=$(printf '%s' "$MESSAGE" | grep -oE '\[suite: *[a-z, -]+\]' | head -n1 | sed -E 's/\[suite: *([a-z, -]+)\]/\1/' || true)

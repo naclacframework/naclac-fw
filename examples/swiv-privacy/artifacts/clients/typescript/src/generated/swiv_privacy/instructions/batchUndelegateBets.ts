@@ -15,6 +15,11 @@ export interface BatchUndelegateBetsAccounts {
   magicContext?: naclac.Address | string;
   /** SAFETY: only invoked, never read. */
   magicProgram?: naclac.Address | string;
+  /**
+   * The delegated bets to commit and undelegate.
+   * At most 59 accounts. Each is sent writable.
+   */
+  bets: Array<naclac.Address | string | { address: naclac.Address | string; isWritable?: boolean; isSigner?: boolean }>;
 }
 
 /**

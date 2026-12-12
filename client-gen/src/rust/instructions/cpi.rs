@@ -217,8 +217,11 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
         ));
     }
     let force = |code: &str| {
-        code.replace("*is_writable", &format!("(*is_writable || {force_writable})"))
-            .replace("*is_signer", &format!("(*is_signer || {force_signer})"))
+        code.replace(
+            "*is_writable",
+            &format!("(*is_writable || {force_writable})"),
+        )
+        .replace("*is_signer", &format!("(*is_signer || {force_signer})"))
     };
 
     // internal body
@@ -746,7 +749,7 @@ mod tests {
         generate_cpi_ix(&idl.instructions[0], &idl)
     }
 
-    fn generated_with_accounts(accounts: serde_json::Value) -> String {
+    fn generated_with_account_list(accounts: serde_json::Value) -> String {
         let idl = json!({
             "address": "11111111111111111111111111111111",
             "metadata": {
@@ -765,17 +768,25 @@ mod tests {
 
     #[test]
     fn a_remaining_entry_keeps_the_remaining_method_with_its_limit_and_flags() {
-        let code = generated_with_accounts(json!([
+        let code = generated_with_account_list(json!([
             { "name": "payer", "signer": true, "writable": true },
             { "name": "bets", "writable": true, "remaining": { "max": 61 } }
         ]));
-        assert!(code.contains("fn batch_with_remaining_accounts<'a>("), "{code}");
-        assert!(!code.contains("__cpi_batch"), "{code}");
         assert!(
-            code.contains("Calls `batch` with the accounts of `bets`: at most 61. Each is sent writable."),
+            code.contains("fn batch_with_remaining_accounts<'a>("),
             "{code}"
         );
-        assert!(code.contains("if remaining_accounts.len() > 61 {"), "{code}");
+        assert!(!code.contains("__cpi_batch"), "{code}");
+        assert!(
+            code.contains(
+                "Calls `batch` with the accounts of `bets`: at most 61. Each is sent writable."
+            ),
+            "{code}"
+        );
+        assert!(
+            code.contains("if remaining_accounts.len() > 61 {"),
+            "{code}"
+        );
         assert!(code.contains("(*is_writable || true)"), "{code}");
         assert!(code.contains("(*is_signer || false)"), "{code}");
         assert!(!code.contains("pub bets:"), "{code}");
@@ -783,10 +794,13 @@ mod tests {
 
     #[test]
     fn an_instruction_without_a_remaining_entry_has_no_public_remaining_method() {
-        let code = generated_with_accounts(json!([{ "name": "payer", "signer": true }]));
+        let code = generated_with_account_list(json!([{ "name": "payer", "signer": true }]));
         assert!(!code.contains("batch_with_remaining_accounts"), "{code}");
         assert!(code.contains("fn __cpi_batch<'a>("), "{code}");
-        assert!(code.contains("#[doc(hidden)]\n    fn __cpi_batch"), "{code}");
+        assert!(
+            code.contains("#[doc(hidden)]\n    fn __cpi_batch"),
+            "{code}"
+        );
         assert!(!code.contains("remaining_accounts.len() >"), "{code}");
     }
 

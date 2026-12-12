@@ -828,10 +828,10 @@ mod optional_account_tests {
             batch.contains("At most 61 accounts. Each is sent writable."),
             "{batch}"
         );
-        assert!(batch.contains("  bets: Array<naclac.Address | string |"), "{batch}");
         assert!(
-            batch.contains("payer: naclac.Address | string;"),
+            batch.contains("  bets: Array<naclac.Address | string |"),
             "{batch}"
         );
+        assert!(batch.contains("payer: naclac.Address | string;"), "{batch}");
     }
 }

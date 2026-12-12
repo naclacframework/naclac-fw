@@ -24,6 +24,7 @@ pub(super) struct RemainingField {
     pub(super) owner: Option<Expr>,
     pub(super) slots: Option<Expr>,
     pub(super) has_safety_doc: bool,
+    #[cfg(feature = "idl-build")]
     pub(super) attrs: Vec<syn::Attribute>,
 }
 
@@ -91,6 +92,7 @@ pub(super) fn split(fields: &FieldsNamed) -> syn::Result<(FieldsNamed, Option<Re
             owner: attrs.owner,
             slots: attrs.slots,
             has_safety_doc: has_safety_doc_comment(&field.attrs),
+            #[cfg(feature = "idl-build")]
             attrs: field.attrs.clone(),
         });
     }

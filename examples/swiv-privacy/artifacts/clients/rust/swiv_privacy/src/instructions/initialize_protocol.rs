@@ -86,6 +86,7 @@ pub struct InitializeProtocolCpiAccounts<'a> {
 }
 
 #[cfg(feature = "cpi")]
+#[doc(hidden)]
 pub struct InitializeProtocolCpiCall<'a> {
     pub accounts: InitializeProtocolCpiAccounts<'a>,
     pub protocol_fee_bps: u64,
@@ -110,7 +111,8 @@ pub trait InitializeProtocolCpi<'info> {
         signer_seeds: &[crate::sdk_core_cpi::CpiSigner<'_, '_>]
     ) -> crate::sdk_core_cpi::Result<()>;
 
-    fn initialize_protocol_with_remaining_accounts<'a>(
+    #[doc(hidden)]
+    fn __cpi_initialize_protocol<'a>(
         &self,
         call: InitializeProtocolCpiCall<'a>
     ) -> crate::sdk_core_cpi::Result<()>;
@@ -119,7 +121,7 @@ pub trait InitializeProtocolCpi<'info> {
 
 #[cfg(feature = "cpi")]
 impl<'info> InitializeProtocolCpi<'info> for crate::sdk_core_cpi::Program<crate::SwivPrivacy> {
-    fn initialize_protocol_with_remaining_accounts<'a>(
+    fn __cpi_initialize_protocol<'a>(
         &self,
         call: InitializeProtocolCpiCall<'a>
     ) -> crate::sdk_core_cpi::Result<()> {
@@ -160,14 +162,14 @@ impl<'info> InitializeProtocolCpi<'info> for crate::sdk_core_cpi::Program<crate:
             idx += 1;
             for (acc, is_writable, is_signer) in remaining_accounts {
                 if idx >= 32 { break; }
-                let meta = if *is_writable {
-                    if *is_signer {
+                let meta = if (*is_writable || false) {
+                    if (*is_signer || false) {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable_signer(acc.view.address())
                     } else {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable(acc.view.address())
                     }
                 } else {
-                    if *is_signer {
+                    if (*is_signer || false) {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly_signer(acc.view.address())
                     } else {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly(acc.view.address())
@@ -225,10 +227,10 @@ impl<'info> InitializeProtocolCpi<'info> for crate::sdk_core_cpi::Program<crate:
                 ::naclac_lang::solana_instruction::AccountMeta::new_readonly(accounts.system_program.address(), false),
             ];
             for (acc, is_writable, is_signer) in remaining_accounts {
-                let meta = if *is_writable {
-                    ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), *is_signer)
+                let meta = if (*is_writable || false) {
+                    ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), (*is_signer || false))
                 } else {
-                    ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), *is_signer)
+                    ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), (*is_signer || false))
                 };
                 account_metas.push(meta);
             }
@@ -295,7 +297,7 @@ impl<'info> InitializeProtocolCpi<'info> for crate::sdk_core_cpi::Program<crate:
         }
         #[cfg(feature = "solana")]
         {
-            self.initialize_protocol_with_remaining_accounts(InitializeProtocolCpiCall {
+            self.__cpi_initialize_protocol(InitializeProtocolCpiCall {
         accounts,
         protocol_fee_bps,
         signer_seeds,

@@ -75,7 +75,26 @@ pub(super) fn declared_count_guard(n_declared_accounts: usize) -> TokenStream {
 /// The `MUT_MASK` value: a bit per declared slot that is mutable and not an
 /// `alias`. No account in such a slot may appear in any other slot.
 pub(super) fn mut_mask_body(shared: &Shared) -> TokenStream {
-    slot_mask_body(shared, |field| field.is_mut && !field.is_alias)
+    let declared = slot_mask_body(shared, |field| field.is_mut && !field.is_alias);
+    if shared.remaining.is_some_and(|remaining| remaining.mutable) {
+        with_list_slots(declared, shared.fields.len())
+    } else {
+        declared
+    }
+}
+
+/// `mask` with every slot from `first` to the struct's `LOOKUP_SLOTS` set: the
+/// slots a `mut` `Remaining` list can occupy, which no other account may repeat.
+fn with_list_slots(mask: TokenStream, first: usize) -> TokenStream {
+    quote! {{
+        let mut __mask = #mask;
+        let mut __slot = #first;
+        while __slot < Self::LOOKUP_SLOTS {
+            __mask = naclac_lang::prelude::mut_mask_set_bit(__mask, __slot);
+            __slot += 1;
+        }
+        __mask
+    }}
 }
 
 /// The `UNIQUE_MASK` value: a bit per declared slot that is neither `dup` nor

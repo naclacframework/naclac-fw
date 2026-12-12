@@ -39,6 +39,8 @@ node_modules/
 /tests/optional-accounts/Naclac.toml
 /tests/dup-mut/programs/
 /tests/dup-mut/Naclac.toml
+/tests/remaining-accounts/programs/
+/tests/remaining-accounts/Naclac.toml
 /tests/fixed-capacity/programs/
 /tests/fixed-capacity/Naclac.toml
 /tests/enums/programs/

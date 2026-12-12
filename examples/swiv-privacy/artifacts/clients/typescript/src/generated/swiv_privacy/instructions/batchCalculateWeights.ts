@@ -10,6 +10,12 @@ export const BATCH_CALCULATE_WEIGHTS_DISCRIMINATOR = new Uint8Array([120, 37, 15
 export interface BatchCalculateWeightsAccounts {
   admin: naclac.Address | string;
   pool?: naclac.Address | string;
+  /**
+   * SAFETY: `[bet, stake]` pairs; the handler checks each account's owner,
+   * type, writability and PDA.
+   * At most 62 accounts.
+   */
+  pairs: Array<naclac.Address | string | { address: naclac.Address | string; isWritable?: boolean; isSigner?: boolean }>;
 }
 
 /**

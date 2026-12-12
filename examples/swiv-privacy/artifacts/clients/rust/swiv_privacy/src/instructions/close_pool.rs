@@ -41,6 +41,7 @@ pub struct ClosePoolCpiAccounts<'a> {
 }
 
 #[cfg(feature = "cpi")]
+#[doc(hidden)]
 pub struct ClosePoolCpiCall<'a> {
     pub accounts: ClosePoolCpiAccounts<'a>,
     pub signer_seeds: &'a [crate::sdk_core_cpi::CpiSigner<'a, 'a>],
@@ -62,7 +63,8 @@ pub trait ClosePoolCpi<'info> {
         signer_seeds: &[crate::sdk_core_cpi::CpiSigner<'_, '_>]
     ) -> crate::sdk_core_cpi::Result<()>;
 
-    fn close_pool_with_remaining_accounts<'a>(
+    #[doc(hidden)]
+    fn __cpi_close_pool<'a>(
         &self,
         call: ClosePoolCpiCall<'a>
     ) -> crate::sdk_core_cpi::Result<()>;
@@ -71,7 +73,7 @@ pub trait ClosePoolCpi<'info> {
 
 #[cfg(feature = "cpi")]
 impl<'info> ClosePoolCpi<'info> for crate::sdk_core_cpi::Program<crate::SwivPrivacy> {
-    fn close_pool_with_remaining_accounts<'a>(
+    fn __cpi_close_pool<'a>(
         &self,
         call: ClosePoolCpiCall<'a>
     ) -> crate::sdk_core_cpi::Result<()> {
@@ -97,14 +99,14 @@ impl<'info> ClosePoolCpi<'info> for crate::sdk_core_cpi::Program<crate::SwivPriv
             idx += 1;
             for (acc, is_writable, is_signer) in remaining_accounts {
                 if idx >= 32 { break; }
-                let meta = if *is_writable {
-                    if *is_signer {
+                let meta = if (*is_writable || false) {
+                    if (*is_signer || false) {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable_signer(acc.view.address())
                     } else {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable(acc.view.address())
                     }
                 } else {
-                    if *is_signer {
+                    if (*is_signer || false) {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly_signer(acc.view.address())
                     } else {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly(acc.view.address())
@@ -159,10 +161,10 @@ impl<'info> ClosePoolCpi<'info> for crate::sdk_core_cpi::Program<crate::SwivPriv
                 ::naclac_lang::solana_instruction::AccountMeta::new_readonly(accounts.token_program.address(), false),
             ];
             for (acc, is_writable, is_signer) in remaining_accounts {
-                let meta = if *is_writable {
-                    ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), *is_signer)
+                let meta = if (*is_writable || false) {
+                    ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), (*is_signer || false))
                 } else {
-                    ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), *is_signer)
+                    ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), (*is_signer || false))
                 };
                 account_metas.push(meta);
             }
@@ -213,7 +215,7 @@ impl<'info> ClosePoolCpi<'info> for crate::sdk_core_cpi::Program<crate::SwivPriv
         }
         #[cfg(feature = "solana")]
         {
-            self.close_pool_with_remaining_accounts(ClosePoolCpiCall {
+            self.__cpi_close_pool(ClosePoolCpiCall {
         accounts,
         signer_seeds,
         remaining_accounts: &[],

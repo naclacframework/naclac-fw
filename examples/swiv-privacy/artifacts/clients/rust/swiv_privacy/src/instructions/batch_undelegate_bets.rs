@@ -10,6 +10,9 @@ pub struct BatchUndelegateBetsAccounts {
     pub magic_context: naclac_client::Address,
     /// SAFETY: only invoked, never read.
     pub magic_program: naclac_client::Address,
+    /// The delegated bets to commit and undelegate.
+    /// At most 59 accounts. Each is sent writable.
+    pub bets: Vec<naclac_client::AccountMeta>,
 }
 
 #[cfg(feature = "offchain")]
@@ -25,6 +28,7 @@ pub fn build_batch_undelegate_bets<'a>(
         .account(naclac_client::AccountMeta { address: accounts.pool, is_signer: false, is_writable: false }, "pool")
         .account(naclac_client::AccountMeta { address: accounts.magic_context, is_signer: false, is_writable: true }, "magic_context")
         .account(naclac_client::AccountMeta { address: accounts.magic_program, is_signer: false, is_writable: false }, "magic_program")
+        .remaining_accounts_limited("bets", 59, accounts.bets.into_iter().map(|meta| naclac_client::AccountMeta { address: meta.address, is_signer: meta.is_signer, is_writable: true }).collect())
 }
 
 #[cfg(feature = "cpi")]
@@ -60,6 +64,7 @@ pub trait BatchUndelegateBetsCpi<'info> {
         signer_seeds: &[crate::sdk_core_cpi::CpiSigner<'_, '_>]
     ) -> crate::sdk_core_cpi::Result<()>;
 
+    /// Calls `batch_undelegate_bets` with the accounts of `bets`: at most 59. Each is sent writable.
     fn batch_undelegate_bets_with_remaining_accounts<'a>(
         &self,
         call: BatchUndelegateBetsCpiCall<'a>
@@ -74,6 +79,9 @@ impl<'info> BatchUndelegateBetsCpi<'info> for crate::sdk_core_cpi::Program<crate
         call: BatchUndelegateBetsCpiCall<'a>
     ) -> crate::sdk_core_cpi::Result<()> {
         let BatchUndelegateBetsCpiCall { accounts, signer_seeds, remaining_accounts } = call;
+        if remaining_accounts.len() > 59 {
+            return Err(crate::sdk_core_cpi::NaclacError::TooManyExtraAccounts.into());
+        }
         #[cfg(feature = "pinocchio")]
         {
             let ix_data: &[u8] = &[147, 57, 30, 144, 142, 241, 140, 254];
@@ -91,14 +99,14 @@ impl<'info> BatchUndelegateBetsCpi<'info> for crate::sdk_core_cpi::Program<crate
             idx += 1;
             for (acc, is_writable, is_signer) in remaining_accounts {
                 if idx >= 32 { break; }
-                let meta = if *is_writable {
-                    if *is_signer {
+                let meta = if (*is_writable || true) {
+                    if (*is_signer || false) {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable_signer(acc.view.address())
                     } else {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable(acc.view.address())
                     }
                 } else {
-                    if *is_signer {
+                    if (*is_signer || false) {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly_signer(acc.view.address())
                     } else {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly(acc.view.address())
@@ -147,10 +155,10 @@ impl<'info> BatchUndelegateBetsCpi<'info> for crate::sdk_core_cpi::Program<crate
                 ::naclac_lang::solana_instruction::AccountMeta::new_readonly(accounts.magic_program.address(), false),
             ];
             for (acc, is_writable, is_signer) in remaining_accounts {
-                let meta = if *is_writable {
-                    ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), *is_signer)
+                let meta = if (*is_writable || true) {
+                    ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), (*is_signer || false))
                 } else {
-                    ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), *is_signer)
+                    ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), (*is_signer || false))
                 };
                 account_metas.push(meta);
             }

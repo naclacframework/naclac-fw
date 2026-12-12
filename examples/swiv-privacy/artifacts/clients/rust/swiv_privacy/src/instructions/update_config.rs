@@ -102,6 +102,7 @@ pub struct UpdateConfigCpiAccounts<'a> {
 }
 
 #[cfg(feature = "cpi")]
+#[doc(hidden)]
 pub struct UpdateConfigCpiCall<'a> {
     pub accounts: UpdateConfigCpiAccounts<'a>,
     pub new_treasury: Option<crate::sdk_core_cpi::Address>,
@@ -132,7 +133,8 @@ pub trait UpdateConfigCpi<'info> {
         signer_seeds: &[crate::sdk_core_cpi::CpiSigner<'_, '_>]
     ) -> crate::sdk_core_cpi::Result<()>;
 
-    fn update_config_with_remaining_accounts<'a>(
+    #[doc(hidden)]
+    fn __cpi_update_config<'a>(
         &self,
         call: UpdateConfigCpiCall<'a>
     ) -> crate::sdk_core_cpi::Result<()>;
@@ -141,7 +143,7 @@ pub trait UpdateConfigCpi<'info> {
 
 #[cfg(feature = "cpi")]
 impl<'info> UpdateConfigCpi<'info> for crate::sdk_core_cpi::Program<crate::SwivPrivacy> {
-    fn update_config_with_remaining_accounts<'a>(
+    fn __cpi_update_config<'a>(
         &self,
         call: UpdateConfigCpiCall<'a>
     ) -> crate::sdk_core_cpi::Result<()> {
@@ -205,14 +207,14 @@ impl<'info> UpdateConfigCpi<'info> for crate::sdk_core_cpi::Program<crate::SwivP
             idx += 1;
             for (acc, is_writable, is_signer) in remaining_accounts {
                 if idx >= 32 { break; }
-                let meta = if *is_writable {
-                    if *is_signer {
+                let meta = if (*is_writable || false) {
+                    if (*is_signer || false) {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable_signer(acc.view.address())
                     } else {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable(acc.view.address())
                     }
                 } else {
-                    if *is_signer {
+                    if (*is_signer || false) {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly_signer(acc.view.address())
                     } else {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly(acc.view.address())
@@ -296,10 +298,10 @@ impl<'info> UpdateConfigCpi<'info> for crate::sdk_core_cpi::Program<crate::SwivP
                 ::naclac_lang::solana_instruction::AccountMeta::new_readonly(accounts.system_program.address(), false),
             ];
             for (acc, is_writable, is_signer) in remaining_accounts {
-                let meta = if *is_writable {
-                    ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), *is_signer)
+                let meta = if (*is_writable || false) {
+                    ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), (*is_signer || false))
                 } else {
-                    ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), *is_signer)
+                    ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), (*is_signer || false))
                 };
                 account_metas.push(meta);
             }
@@ -391,7 +393,7 @@ impl<'info> UpdateConfigCpi<'info> for crate::sdk_core_cpi::Program<crate::SwivP
         }
         #[cfg(feature = "solana")]
         {
-            self.update_config_with_remaining_accounts(UpdateConfigCpiCall {
+            self.__cpi_update_config(UpdateConfigCpiCall {
         accounts,
         new_treasury,
         new_protocol_fee_bps,

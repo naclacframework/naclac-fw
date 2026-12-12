@@ -5,6 +5,10 @@
 pub struct BatchCalculateWeightsAccounts {
     pub admin: naclac_client::Address,
     pub pool: naclac_client::Address,
+    /// SAFETY: `[bet, stake]` pairs; the handler checks each account's owner,
+    /// type, writability and PDA.
+    /// At most 62 accounts.
+    pub pairs: Vec<naclac_client::AccountMeta>,
 }
 
 #[cfg(feature = "offchain")]
@@ -17,6 +21,7 @@ pub fn build_batch_calculate_weights<'a>(
     naclac_client::InstructionBuilder::new(provider, program_id, ix_data)
         .account(naclac_client::AccountMeta { address: accounts.admin, is_signer: true, is_writable: false }, "admin")
         .account(naclac_client::AccountMeta { address: accounts.pool, is_signer: false, is_writable: true }, "pool")
+        .remaining_accounts_limited("pairs", 62, accounts.pairs)
 }
 
 #[cfg(feature = "cpi")]
@@ -47,6 +52,7 @@ pub trait BatchCalculateWeightsCpi<'info> {
         signer_seeds: &[crate::sdk_core_cpi::CpiSigner<'_, '_>]
     ) -> crate::sdk_core_cpi::Result<()>;
 
+    /// Calls `batch_calculate_weights` with the accounts of `pairs`: at most 62.
     fn batch_calculate_weights_with_remaining_accounts<'a>(
         &self,
         call: BatchCalculateWeightsCpiCall<'a>
@@ -61,6 +67,9 @@ impl<'info> BatchCalculateWeightsCpi<'info> for crate::sdk_core_cpi::Program<cra
         call: BatchCalculateWeightsCpiCall<'a>
     ) -> crate::sdk_core_cpi::Result<()> {
         let BatchCalculateWeightsCpiCall { accounts, signer_seeds, remaining_accounts } = call;
+        if remaining_accounts.len() > 62 {
+            return Err(crate::sdk_core_cpi::NaclacError::TooManyExtraAccounts.into());
+        }
         #[cfg(feature = "pinocchio")]
         {
             let ix_data: &[u8] = &[120, 37, 151, 131, 92, 2, 221, 252];
@@ -72,14 +81,14 @@ impl<'info> BatchCalculateWeightsCpi<'info> for crate::sdk_core_cpi::Program<cra
             idx += 1;
             for (acc, is_writable, is_signer) in remaining_accounts {
                 if idx >= 32 { break; }
-                let meta = if *is_writable {
-                    if *is_signer {
+                let meta = if (*is_writable || false) {
+                    if (*is_signer || false) {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable_signer(acc.view.address())
                     } else {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable(acc.view.address())
                     }
                 } else {
-                    if *is_signer {
+                    if (*is_signer || false) {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly_signer(acc.view.address())
                     } else {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly(acc.view.address())
@@ -119,10 +128,10 @@ impl<'info> BatchCalculateWeightsCpi<'info> for crate::sdk_core_cpi::Program<cra
                 ::naclac_lang::solana_instruction::AccountMeta::new(accounts.pool.address(), false),
             ];
             for (acc, is_writable, is_signer) in remaining_accounts {
-                let meta = if *is_writable {
-                    ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), *is_signer)
+                let meta = if (*is_writable || false) {
+                    ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), (*is_signer || false))
                 } else {
-                    ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), *is_signer)
+                    ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), (*is_signer || false))
                 };
                 account_metas.push(meta);
             }

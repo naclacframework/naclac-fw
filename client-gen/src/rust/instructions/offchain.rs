@@ -154,7 +154,11 @@ pub fn generate_offchain_ix(ix: &IdlInstruction, idl: &Idl) -> String {
         if let Some(remaining) = &acc.remaining {
             let items = if acc.writable || acc.signer {
                 let is_signer = if acc.signer { "true" } else { "meta.is_signer" };
-                let is_writable = if acc.writable { "true" } else { "meta.is_writable" };
+                let is_writable = if acc.writable {
+                    "true"
+                } else {
+                    "meta.is_writable"
+                };
                 format!(
                     "accounts.{acc_snake}.into_iter().map(|meta| naclac_client::AccountMeta {{ address: meta.address, is_signer: {is_signer}, is_writable: {is_writable} }}).collect()"
                 )

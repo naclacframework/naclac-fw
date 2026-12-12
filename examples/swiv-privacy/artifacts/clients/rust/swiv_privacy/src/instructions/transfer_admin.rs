@@ -78,6 +78,7 @@ pub struct TransferAdminCpiAccounts<'a> {
 }
 
 #[cfg(feature = "cpi")]
+#[doc(hidden)]
 pub struct TransferAdminCpiCall<'a> {
     pub accounts: TransferAdminCpiAccounts<'a>,
     pub new_admin: crate::sdk_core_cpi::Address,
@@ -102,7 +103,8 @@ pub trait TransferAdminCpi<'info> {
         signer_seeds: &[crate::sdk_core_cpi::CpiSigner<'_, '_>]
     ) -> crate::sdk_core_cpi::Result<()>;
 
-    fn transfer_admin_with_remaining_accounts<'a>(
+    #[doc(hidden)]
+    fn __cpi_transfer_admin<'a>(
         &self,
         call: TransferAdminCpiCall<'a>
     ) -> crate::sdk_core_cpi::Result<()>;
@@ -111,7 +113,7 @@ pub trait TransferAdminCpi<'info> {
 
 #[cfg(feature = "cpi")]
 impl<'info> TransferAdminCpi<'info> for crate::sdk_core_cpi::Program<crate::SwivPrivacy> {
-    fn transfer_admin_with_remaining_accounts<'a>(
+    fn __cpi_transfer_admin<'a>(
         &self,
         call: TransferAdminCpiCall<'a>
     ) -> crate::sdk_core_cpi::Result<()> {
@@ -148,14 +150,14 @@ impl<'info> TransferAdminCpi<'info> for crate::sdk_core_cpi::Program<crate::Swiv
             idx += 1;
             for (acc, is_writable, is_signer) in remaining_accounts {
                 if idx >= 32 { break; }
-                let meta = if *is_writable {
-                    if *is_signer {
+                let meta = if (*is_writable || false) {
+                    if (*is_signer || false) {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable_signer(acc.view.address())
                     } else {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable(acc.view.address())
                     }
                 } else {
-                    if *is_signer {
+                    if (*is_signer || false) {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly_signer(acc.view.address())
                     } else {
                         crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly(acc.view.address())
@@ -207,10 +209,10 @@ impl<'info> TransferAdminCpi<'info> for crate::sdk_core_cpi::Program<crate::Swiv
                 ::naclac_lang::solana_instruction::AccountMeta::new(accounts.protocol.address(), false),
             ];
             for (acc, is_writable, is_signer) in remaining_accounts {
-                let meta = if *is_writable {
-                    ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), *is_signer)
+                let meta = if (*is_writable || false) {
+                    ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), (*is_signer || false))
                 } else {
-                    ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), *is_signer)
+                    ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), (*is_signer || false))
                 };
                 account_metas.push(meta);
             }
@@ -273,7 +275,7 @@ impl<'info> TransferAdminCpi<'info> for crate::sdk_core_cpi::Program<crate::Swiv
         }
         #[cfg(feature = "solana")]
         {
-            self.transfer_admin_with_remaining_accounts(TransferAdminCpiCall {
+            self.__cpi_transfer_admin(TransferAdminCpiCall {
         accounts,
         new_admin,
         signer_seeds,

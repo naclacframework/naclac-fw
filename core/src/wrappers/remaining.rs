@@ -307,3 +307,71 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod list_tests {
+    use {
+        super::{Remaining, RemainingRules},
+        crate::prelude::{
+            portable_unchecked_account_tests::account_with, Address, LazyRent, UncheckedAccount,
+        },
+        alloc::boxed::Box,
+    };
+
+    fn list(owners: &[u8]) -> Remaining<UncheckedAccount> {
+        let views: &'static [UncheckedAccount] = Box::leak(
+            owners
+                .iter()
+                .map(|owner| account_with(false, false, false, *owner))
+                .collect::<crate::prelude::Vec<_>>()
+                .into_boxed_slice(),
+        );
+        let program_id: &'static Address = Box::leak(Box::new(Address::default()));
+        // SAFETY: both references were leaked, so they outlive the list.
+        unsafe {
+            Remaining::new(
+                program_id,
+                views,
+                3,
+                RemainingRules::default(),
+                None,
+                &LazyRent::default(),
+            )
+        }
+        .ok()
+        .unwrap()
+    }
+
+    fn owner_byte(item: crate::prelude::Result<UncheckedAccount>) -> u8 {
+        AsRef::<[u8]>::as_ref(&item.ok().unwrap().owner())[0]
+    }
+
+    #[test]
+    fn the_length_and_the_raw_accounts_are_what_was_passed() {
+        let items = list(&[1, 2, 3]);
+        assert!(items.len() == 3 && !items.is_empty());
+        assert!(items.as_slice().len() == 3);
+        assert!(list(&[]).is_empty());
+    }
+
+    #[test]
+    fn items_come_back_in_the_order_given() {
+        let items = list(&[7, 8, 9]);
+        let owners: crate::prelude::Vec<u8> = items.iter().map(owner_byte).collect();
+        assert!(owners == [7, 8, 9]);
+        assert!(items.iter().len() == 3);
+    }
+
+    #[test]
+    fn get_returns_one_item_or_none_past_the_end() {
+        let items = list(&[7, 8]);
+        assert!(owner_byte(items.get(1).unwrap()) == 8);
+        assert!(items.get(2).is_none());
+    }
+
+    #[test]
+    fn an_items_slot_follows_the_declared_accounts() {
+        let items = list(&[1, 2, 3]);
+        assert!(items.slot(0) == 3 && items.slot(2) == 5);
+    }
+}

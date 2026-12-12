@@ -678,3 +678,50 @@ fn the_client_rejects_more_remaining_accounts_than_the_program_takes() {
         other => panic!("expected the client's own limit error, got {other:?}"),
     }
 }
+
+/// A `mut` list may not repeat an account: two entries for one vault are
+/// `ConstraintDuplicateMutableAccount` at the first list slot, 10000 + 1*100 + 25.
+#[test]
+fn a_mut_remaining_list_may_not_repeat_an_account() {
+    let (provider, vault_a_pda, vault_b_pda) = setup();
+    let vault_b = AccountMeta {
+        address: vault_b_pda,
+        is_signer: false,
+        is_writable: true,
+    };
+
+    let result = build_touch_remaining_vaults(
+        &provider,
+        PROGRAM_ID,
+        TouchRemainingVaultsAccounts {
+            first: vault_a_pda,
+            rest: vec![vault_b.clone(), vault_b],
+        },
+    )
+    .send_and_confirm();
+
+    assert_custom_code(result, 10125);
+}
+
+/// A repeat that involves a `mut` list item is rejected whichever account it
+/// repeats, a declared one included: the declared slot 0 is the lowest involved.
+#[test]
+fn a_mut_remaining_item_may_not_repeat_a_declared_account() {
+    let (provider, vault_a_pda, _) = setup();
+
+    let result = build_touch_remaining_vaults(
+        &provider,
+        PROGRAM_ID,
+        TouchRemainingVaultsAccounts {
+            first: vault_a_pda,
+            rest: vec![AccountMeta {
+                address: vault_a_pda,
+                is_signer: false,
+                is_writable: true,
+            }],
+        },
+    )
+    .send_and_confirm();
+
+    assert_custom_code(result, 10025);
+}
