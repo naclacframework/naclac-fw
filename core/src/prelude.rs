@@ -293,6 +293,11 @@ impl UncheckedAccount {
         self.0.executable
     }
 
+    #[inline(always)]
+    pub fn owner(&self) -> Address {
+        *self.0.owner
+    }
+
     /// Whether the account's data is empty. Fails with `AccountBorrowFailed`
     /// while the data is mutably borrowed. Must stay an inherent method: the
     /// SDK method of the same name, reached through `Deref`, panics instead.
@@ -869,6 +874,67 @@ mod borrowed_account_tests {
         assert!(info.lamports().is_err());
         assert!(info.data_len().is_err());
         assert!(info.data_is_empty().is_err());
+    }
+}
+
+#[cfg(test)]
+mod portable_unchecked_account_tests {
+    use {super::UncheckedAccount, alloc::boxed::Box};
+
+    #[cfg(not(feature = "pinocchio"))]
+    fn account() -> UncheckedAccount {
+        use {
+            super::{Address, UncheckedAccountData},
+            alloc::rc::Rc,
+            core::cell::RefCell,
+        };
+
+        let data: &'static mut [u8] = Box::leak([1u8, 2, 3].to_vec().into_boxed_slice());
+        UncheckedAccount::from_data(Box::leak(Box::new(UncheckedAccountData {
+            key: Box::leak(Box::new(Address::new_from_array([5u8; 32]))),
+            lamports: Rc::new(RefCell::new(Box::leak(Box::new(42u64)))),
+            data: Rc::new(RefCell::new(data)),
+            owner: Box::leak(Box::new(Address::new_from_array([9u8; 32]))),
+            _unused: 0,
+            is_signer: true,
+            is_writable: false,
+            executable: true,
+        })))
+    }
+
+    #[cfg(feature = "pinocchio")]
+    fn account() -> UncheckedAccount {
+        use pinocchio::account::{AccountView, RuntimeAccount};
+
+        let words: &'static mut [u64; 16] = Box::leak(Box::new([0u64; 16]));
+        // SAFETY: `words` is 128 bytes, 8-aligned, and nothing else uses it.
+        let bytes = unsafe { core::slice::from_raw_parts_mut(words.as_mut_ptr() as *mut u8, 128) };
+        bytes[..4].copy_from_slice(&[0xFF, 1, 0, 1]);
+        bytes[8..40].fill(5);
+        bytes[40..72].fill(9);
+        bytes[72..80].copy_from_slice(&42u64.to_le_bytes());
+        bytes[80..88].copy_from_slice(&3u64.to_le_bytes());
+        bytes[88..91].copy_from_slice(&[1, 2, 3]);
+        UncheckedAccount {
+            // SAFETY: the buffer above is laid out as a `RuntimeAccount`.
+            view: unsafe { AccountView::new_unchecked(words.as_mut_ptr() as *mut RuntimeAccount) },
+        }
+    }
+
+    #[test]
+    fn both_runtimes_answer_the_same_calls_the_same_way() {
+        let info = account();
+        assert!(info.is_signer());
+        assert!(!info.is_writable());
+        assert!(info.is_executable());
+        assert!(info.lamports() == Ok(42));
+        assert!(info.data_len() == Ok(3));
+        assert!(info.data_is_empty() == Ok(false));
+        assert!(info.try_borrow_data().unwrap()[..] == [1u8, 2, 3]);
+        let address = info.address();
+        assert!(AsRef::<[u8]>::as_ref(&address) == [5u8; 32]);
+        let owner = info.owner();
+        assert!(AsRef::<[u8]>::as_ref(&owner) == [9u8; 32]);
     }
 }
 
