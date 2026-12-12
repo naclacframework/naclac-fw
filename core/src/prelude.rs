@@ -429,12 +429,12 @@ pub use pinocchio::{
 #[cfg(feature = "pinocchio")]
 use pinocchio::AccountView;
 
-#[cfg(feature = "pinocchio")]
-pub use crate::cursor::{parse_ix_context, AccountCursor};
 pub use crate::cursor::{
     account_count_error, account_header_check, default_lookup_slots, lookup_slots_with,
     max_lookup_slots, mut_mask_set_bit, AccountBitvec, DuplicateSlots, MAX_ACCOUNT_ENTRIES,
 };
+#[cfg(feature = "pinocchio")]
+pub use crate::cursor::{parse_ix_context, AccountCursor};
 
 /// Converts an instruction's result into the value the entrypoint returns to
 /// the runtime. Inlined into each dispatch arm so a successful arm returns

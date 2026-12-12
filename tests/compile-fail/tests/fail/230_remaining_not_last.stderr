@@ -1,0 +1,5 @@
+error: Naclac Error: a `Remaining` field must be the last field of the struct, and a struct can have only one.
+ --> tests/fail/230_remaining_not_last.rs:8:15
+  |
+8 |     pub rest: Remaining<UncheckedAccount>,
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -93,35 +93,35 @@ pub(super) fn dispatch_items(
 
     // Standard Solana path: takes pre-built &[UncheckedAccount].
     items.push(syn::parse_quote! {
-                    #[cfg(feature = "solana")]
-                    pub(crate) fn #dispatch_func_name(
-                        program_id: &naclac_lang::prelude::Address,
-                        accounts: &[naclac_lang::prelude::UncheckedAccount],
-                        instruction_data: &[u8],
-                        __duplicates: Option<&naclac_lang::prelude::DuplicateSlots>,
-                    ) -> naclac_lang::prelude::Result {
-                        #args_deserialization
-                        let (mut accounts, bumps) = #ctx_struct::load_and_validate::<#ix_disc_len>(
-                            program_id,
-                            accounts,
-                            instruction_data,
-                            __duplicates,
-                        )?;
-                        let ctx = unsafe {
-                            naclac_lang::prelude::Context::new(
-                                program_id,
-                                #ctx_struct::as_mut_payload(&mut accounts),
-                                bumps,
-                            )
-                        };
-                        let __result = #mod_name::#func_name(ctx #arg_injections);
-                        #set_return_data_solana
-                        if __result.is_ok() {
-                            #ctx_struct::teardown_payload(&mut accounts, program_id, &bumps)?;
-                        }
-                        __result.map(|_| ())
-                    }
-                });
+        #[cfg(feature = "solana")]
+        pub(crate) fn #dispatch_func_name(
+            program_id: &naclac_lang::prelude::Address,
+            accounts: &[naclac_lang::prelude::UncheckedAccount],
+            instruction_data: &[u8],
+            __duplicates: Option<&naclac_lang::prelude::DuplicateSlots>,
+        ) -> naclac_lang::prelude::Result {
+            #args_deserialization
+            let (mut accounts, bumps) = #ctx_struct::load_and_validate::<#ix_disc_len>(
+                program_id,
+                accounts,
+                instruction_data,
+                __duplicates,
+            )?;
+            let ctx = unsafe {
+                naclac_lang::prelude::Context::new(
+                    program_id,
+                    #ctx_struct::as_mut_payload(&mut accounts),
+                    bumps,
+                )
+            };
+            let __result = #mod_name::#func_name(ctx #arg_injections);
+            #set_return_data_solana
+            if __result.is_ok() {
+                #ctx_struct::teardown_payload(&mut accounts, program_id, &bumps)?;
+            }
+            __result.map(|_| ())
+        }
+    });
 
     items
 }

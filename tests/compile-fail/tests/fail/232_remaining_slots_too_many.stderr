@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: Naclac Error: this Accounts struct's declared accounts plus `slots` exceed what one instruction can carry. Lower `slots` or split the struct.
+ --> tests/fail/232_remaining_slots_too_many.rs:5:10
+  |
+5 | #[derive(Accounts)]
+  |          ^^^^^^^^ evaluation of `_` failed here

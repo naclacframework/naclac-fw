@@ -115,13 +115,18 @@ pub(super) fn lookup_slots_expr(shared: &Shared) -> TokenStream {
 /// instruction, and a field of an unchecked type carries a `/// SAFETY:` doc.
 pub(super) fn guards(shared: &Shared) -> TokenStream {
     let struct_name = shared.struct_name;
-    let capacity_msg = "Naclac Error: this Accounts struct's declared accounts plus `slots` exceed \
+    let capacity_msg =
+        "Naclac Error: this Accounts struct's declared accounts plus `slots` exceed \
                         what one instruction can carry. Lower `slots` or split the struct.";
-    let capacity = quote! {
-        const _: () = assert!(
-            #struct_name::LOOKUP_SLOTS <= naclac_lang::prelude::MAX_ACCOUNT_ENTRIES,
-            #capacity_msg
-        );
+    let capacity = if shared.remaining.is_some() {
+        quote! {
+            const _: () = assert!(
+                #struct_name::LOOKUP_SLOTS <= naclac_lang::prelude::MAX_ACCOUNT_ENTRIES,
+                #capacity_msg
+            );
+        }
+    } else {
+        quote! {}
     };
     let safety = match shared.remaining {
         Some(remaining) if !remaining.has_safety_doc => {

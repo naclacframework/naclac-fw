@@ -19,16 +19,17 @@ fn error_of(source: &str) -> String {
 
 #[test]
 fn a_struct_without_the_field_is_returned_unchanged() {
-    let (declared, remaining) =
-        split(&fields_of("struct S { a: Signer, b: Account<X> }")).unwrap();
+    let (declared, remaining) = split(&fields_of("struct S { a: Signer, b: Account<X> }")).unwrap();
     assert!(remaining.is_none());
     assert!(declared.named.len() == 2);
 }
 
 #[test]
 fn the_trailing_field_is_split_off_with_its_item_type() {
-    let (declared, remaining) =
-        split(&fields_of("struct S { a: Signer, rest: Remaining<Account<Bet>> }")).unwrap();
+    let (declared, remaining) = split(&fields_of(
+        "struct S { a: Signer, rest: Remaining<Account<Bet>> }",
+    ))
+    .unwrap();
     let remaining = remaining.unwrap();
     assert!(declared.named.len() == 1);
     assert!(remaining.ident == "rest");
