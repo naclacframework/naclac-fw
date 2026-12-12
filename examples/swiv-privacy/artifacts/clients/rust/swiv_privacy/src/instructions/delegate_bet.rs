@@ -10,7 +10,8 @@ pub struct DelegateBetAccounts {
     /// deserialized here; `owner` and `seeds` pin it to this user's bet in
     /// this pool.
     pub bet: naclac_client::Address,
-    /// SAFETY: only its address is read, as the validator the delegation binds to.
+    /// SAFETY: only its address is read, as the validator the delegation binds
+    /// to; it must equal the pool's validator.
     pub validator: naclac_client::Address,
     /// SAFETY: created by the delegation CPI under this program's buffer seeds
     /// for the bet; the runtime rejects any other address.
@@ -56,7 +57,8 @@ pub struct DelegateBetCpiAccounts<'a> {
     /// deserialized here; `owner` and `seeds` pin it to this user's bet in
     /// this pool.
     pub bet: crate::sdk_core_cpi::CpiHandleMut<'a>,
-    /// SAFETY: only its address is read, as the validator the delegation binds to.
+    /// SAFETY: only its address is read, as the validator the delegation binds
+    /// to; it must equal the pool's validator.
     pub validator: crate::sdk_core_cpi::CpiHandle<'a>,
     /// SAFETY: created by the delegation CPI under this program's buffer seeds
     /// for the bet; the runtime rejects any other address.

@@ -5,7 +5,10 @@ use {crate::accounts::field::parser::ParsedField, proc_macro2::TokenStream, quot
 
 /// The index of the struct field `expr` names as a bare identifier, if it is
 /// one. Both constraints use it to detect a cross-field reference.
-fn relational_field_index(expr: &syn::Expr, all_fields: &[ParsedField]) -> Option<usize> {
+pub(crate) fn relational_field_index(
+    expr: &syn::Expr,
+    all_fields: &[ParsedField],
+) -> Option<usize> {
     if let syn::Expr::Path(expr_path) = expr {
         if let Some(ident) = expr_path.path.get_ident() {
             return all_fields.iter().position(|f| &f.ident == ident);
@@ -58,6 +61,24 @@ pub(super) fn address_checks(field: &ParsedField, all_fields: &[ParsedField]) ->
     checks
 }
 
+/// The 32 bytes of a base58 `owner = "..."` literal, or the compile error to
+/// emit in their place.
+pub(crate) fn decode_owner_literal(lit_str: &syn::LitStr) -> Result<Vec<u8>, TokenStream> {
+    match bs58::decode(lit_str.value()).into_vec() {
+        Ok(bytes) if bytes.len() == 32 => Ok(bytes),
+        Ok(_) => Err(syn::Error::new_spanned(
+            lit_str,
+            "Naclac Error: `owner = \"...\"` must decode to exactly 32 bytes.",
+        )
+        .to_compile_error()),
+        Err(_) => Err(syn::Error::new_spanned(
+            lit_str,
+            "Naclac Error: invalid base58 address in `owner = \"...\"`.",
+        )
+        .to_compile_error()),
+    }
+}
+
 fn owner_mismatch(idx: usize, expected: TokenStream) -> TokenStream {
     quote! {
         let __owner = naclac_lang::prelude::Owner::program_owner(info);
@@ -83,8 +104,8 @@ pub(super) fn owner_checks(field: &ParsedField, all_fields: &[ParsedField]) -> V
             ..
         }) = owner_expr
         {
-            match bs58::decode(lit_str.value()).into_vec() {
-                Ok(owner_bytes) if owner_bytes.len() == 32 => {
+            match decode_owner_literal(lit_str) {
+                Ok(owner_bytes) => {
                     let byte_lit: Vec<_> = owner_bytes.iter().map(|b| quote! { #b }).collect();
                     checks.push(quote! {
                         let expected_owner = naclac_lang::prelude::Address::new_from_array([ #(#byte_lit),* ]);
@@ -94,20 +115,7 @@ pub(super) fn owner_checks(field: &ParsedField, all_fields: &[ParsedField]) -> V
                         }
                     });
                 }
-                Ok(_) => checks.push(
-                    syn::Error::new_spanned(
-                        lit_str,
-                        "Naclac Error: `owner = \"...\"` must decode to exactly 32 bytes.",
-                    )
-                    .to_compile_error(),
-                ),
-                Err(_) => checks.push(
-                    syn::Error::new_spanned(
-                        lit_str,
-                        "Naclac Error: invalid base58 address in `owner = \"...\"`.",
-                    )
-                    .to_compile_error(),
-                ),
+                Err(error) => checks.push(error),
             }
         } else {
             checks.push(owner_mismatch(idx, quote! { &(#owner_expr) }));

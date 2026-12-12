@@ -54,6 +54,32 @@ unsafe impl crate::sdk_core_offchain::bytemuck::Zeroable for CounterDecremented 
 #[cfg(not(any(feature = "borsh", feature = "wincode")))]
 unsafe impl crate::sdk_core_offchain::bytemuck::Pod for CounterDecremented {}
 
+#[cfg(feature = "offchain")]
+#[cfg(not(any(feature = "borsh", feature = "wincode")))]
+impl crate::sdk_core_offchain::PodValidate for CounterDecremented {
+    const TRIVIAL: bool = true && <u64 as crate::sdk_core_offchain::PodValidate>::TRIVIAL
+        && <i64 as crate::sdk_core_offchain::PodValidate>::TRIVIAL;
+    #[inline(always)]
+    fn validate_bytes(
+        bytes: &[u8],
+    ) -> ::core::result::Result<(), crate::sdk_core_offchain::PodError> {
+        if Self::TRIVIAL {
+            return Ok(());
+        }
+        <u64 as crate::sdk_core_offchain::PodValidate>::validate_bytes(
+            &bytes[::core::mem::offset_of!(
+                CounterDecremented, new_count
+            )..][..::core::mem::size_of::<u64>()],
+        )?;
+        <i64 as crate::sdk_core_offchain::PodValidate>::validate_bytes(
+            &bytes[::core::mem::offset_of!(
+                CounterDecremented, timestamp
+            )..][..::core::mem::size_of::<i64>()],
+        )?;
+        Ok(())
+    }
+}
+
 #[cfg(feature = "cpi")]
 #[cfg(any(feature = "borsh", feature = "wincode"))]
 #[cfg_attr(feature = "borsh", derive(Clone, Debug, BorshSerialize, BorshDeserialize))]
@@ -101,6 +127,32 @@ unsafe impl crate::sdk_core_cpi::bytemuck::Zeroable for CounterDecrementedCpi {}
 #[cfg(feature = "cpi")]
 #[cfg(not(any(feature = "borsh", feature = "wincode")))]
 unsafe impl crate::sdk_core_cpi::bytemuck::Pod for CounterDecrementedCpi {}
+
+#[cfg(feature = "cpi")]
+#[cfg(not(any(feature = "borsh", feature = "wincode")))]
+impl crate::sdk_core_cpi::PodValidate for CounterDecrementedCpi {
+    const TRIVIAL: bool = true && <u64 as crate::sdk_core_cpi::PodValidate>::TRIVIAL
+        && <i64 as crate::sdk_core_cpi::PodValidate>::TRIVIAL;
+    #[inline(always)]
+    fn validate_bytes(
+        bytes: &[u8],
+    ) -> ::core::result::Result<(), crate::sdk_core_cpi::PodError> {
+        if Self::TRIVIAL {
+            return Ok(());
+        }
+        <u64 as crate::sdk_core_cpi::PodValidate>::validate_bytes(
+            &bytes[::core::mem::offset_of!(
+                CounterDecrementedCpi, new_count
+            )..][..::core::mem::size_of::<u64>()],
+        )?;
+        <i64 as crate::sdk_core_cpi::PodValidate>::validate_bytes(
+            &bytes[::core::mem::offset_of!(
+                CounterDecrementedCpi, timestamp
+            )..][..::core::mem::size_of::<i64>()],
+        )?;
+        Ok(())
+    }
+}
 
 #[cfg(feature = "offchain")]
 impl crate::sdk_core_offchain::NaclacEvent for CounterDecremented {
@@ -157,6 +209,32 @@ unsafe impl crate::sdk_core_offchain::bytemuck::Zeroable for CounterIncremented 
 #[cfg(not(any(feature = "borsh", feature = "wincode")))]
 unsafe impl crate::sdk_core_offchain::bytemuck::Pod for CounterIncremented {}
 
+#[cfg(feature = "offchain")]
+#[cfg(not(any(feature = "borsh", feature = "wincode")))]
+impl crate::sdk_core_offchain::PodValidate for CounterIncremented {
+    const TRIVIAL: bool = true && <u64 as crate::sdk_core_offchain::PodValidate>::TRIVIAL
+        && <i64 as crate::sdk_core_offchain::PodValidate>::TRIVIAL;
+    #[inline(always)]
+    fn validate_bytes(
+        bytes: &[u8],
+    ) -> ::core::result::Result<(), crate::sdk_core_offchain::PodError> {
+        if Self::TRIVIAL {
+            return Ok(());
+        }
+        <u64 as crate::sdk_core_offchain::PodValidate>::validate_bytes(
+            &bytes[::core::mem::offset_of!(
+                CounterIncremented, new_count
+            )..][..::core::mem::size_of::<u64>()],
+        )?;
+        <i64 as crate::sdk_core_offchain::PodValidate>::validate_bytes(
+            &bytes[::core::mem::offset_of!(
+                CounterIncremented, timestamp
+            )..][..::core::mem::size_of::<i64>()],
+        )?;
+        Ok(())
+    }
+}
+
 #[cfg(feature = "cpi")]
 #[cfg(any(feature = "borsh", feature = "wincode"))]
 #[cfg_attr(feature = "borsh", derive(Clone, Debug, BorshSerialize, BorshDeserialize))]
@@ -204,6 +282,32 @@ unsafe impl crate::sdk_core_cpi::bytemuck::Zeroable for CounterIncrementedCpi {}
 #[cfg(feature = "cpi")]
 #[cfg(not(any(feature = "borsh", feature = "wincode")))]
 unsafe impl crate::sdk_core_cpi::bytemuck::Pod for CounterIncrementedCpi {}
+
+#[cfg(feature = "cpi")]
+#[cfg(not(any(feature = "borsh", feature = "wincode")))]
+impl crate::sdk_core_cpi::PodValidate for CounterIncrementedCpi {
+    const TRIVIAL: bool = true && <u64 as crate::sdk_core_cpi::PodValidate>::TRIVIAL
+        && <i64 as crate::sdk_core_cpi::PodValidate>::TRIVIAL;
+    #[inline(always)]
+    fn validate_bytes(
+        bytes: &[u8],
+    ) -> ::core::result::Result<(), crate::sdk_core_cpi::PodError> {
+        if Self::TRIVIAL {
+            return Ok(());
+        }
+        <u64 as crate::sdk_core_cpi::PodValidate>::validate_bytes(
+            &bytes[::core::mem::offset_of!(
+                CounterIncrementedCpi, new_count
+            )..][..::core::mem::size_of::<u64>()],
+        )?;
+        <i64 as crate::sdk_core_cpi::PodValidate>::validate_bytes(
+            &bytes[::core::mem::offset_of!(
+                CounterIncrementedCpi, timestamp
+            )..][..::core::mem::size_of::<i64>()],
+        )?;
+        Ok(())
+    }
+}
 
 #[cfg(feature = "offchain")]
 impl crate::sdk_core_offchain::NaclacEvent for CounterIncremented {

@@ -29,7 +29,7 @@ pub use {
     cpi_handle::*,
     interface::*,
     program::*,
-    remaining::{Remaining, RemainingIter},
+    remaining::{Remaining, RemainingIter, RemainingRules},
     serialized_bounds::{MaxLen1, MaxLen2, MaxLen3, SerializedBounds},
     signer::*,
 };

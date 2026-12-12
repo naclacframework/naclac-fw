@@ -14,6 +14,7 @@ pub struct CreatePoolIxArgs {
     pub end_time: i64,
     pub max_accuracy_buffer: u64,
     pub conviction_bonus_bps: u64,
+    pub validator: crate::sdk_core_offchain::Address,
 }
 
 #[cfg(feature = "offchain")]
@@ -36,6 +37,7 @@ pub struct CreatePoolCpiIxArgs {
     pub end_time: i64,
     pub max_accuracy_buffer: u64,
     pub conviction_bonus_bps: u64,
+    pub validator: crate::sdk_core_cpi::Address,
 }
 
 #[cfg(feature = "cpi")]
@@ -65,6 +67,7 @@ pub fn build_create_pool<'a>(
     end_time: i64,
     max_accuracy_buffer: u64,
     conviction_bonus_bps: u64,
+    validator: crate::sdk_core_offchain::Address,
     accounts: CreatePoolAccounts,
 ) -> naclac_client::InstructionBuilder<'a> {
     let mut ix_data = crate::sdk_core_offchain::vec![233, 146, 209, 142, 207, 104, 64, 188];
@@ -74,6 +77,7 @@ pub fn build_create_pool<'a>(
         end_time,
         max_accuracy_buffer,
         conviction_bonus_bps,
+        validator,
     };
     #[cfg(not(any(feature = "borsh", feature = "wincode")))]
     {
@@ -116,6 +120,7 @@ pub struct CreatePoolCpiCall<'a> {
     pub end_time: i64,
     pub max_accuracy_buffer: u64,
     pub conviction_bonus_bps: u64,
+    pub validator: crate::sdk_core_cpi::Address,
     pub signer_seeds: &'a [crate::sdk_core_cpi::CpiSigner<'a, 'a>],
     pub remaining_accounts: &'a [(crate::sdk_core_cpi::UncheckedAccount, bool, bool)],
 }
@@ -129,9 +134,10 @@ pub trait CreatePoolCpi<'info> {
         start_time: i64,
         end_time: i64,
         max_accuracy_buffer: u64,
-        conviction_bonus_bps: u64
+        conviction_bonus_bps: u64,
+        validator: crate::sdk_core_cpi::Address
     ) -> crate::sdk_core_cpi::Result<()> {
-        self.create_pool_signed(accounts, title, start_time, end_time, max_accuracy_buffer, conviction_bonus_bps, &[])
+        self.create_pool_signed(accounts, title, start_time, end_time, max_accuracy_buffer, conviction_bonus_bps, validator, &[])
     }
 
     fn create_pool_signed<'a>(
@@ -142,6 +148,7 @@ pub trait CreatePoolCpi<'info> {
         end_time: i64,
         max_accuracy_buffer: u64,
         conviction_bonus_bps: u64,
+        validator: crate::sdk_core_cpi::Address,
         signer_seeds: &[crate::sdk_core_cpi::CpiSigner<'_, '_>]
     ) -> crate::sdk_core_cpi::Result<()>;
 
@@ -158,13 +165,14 @@ impl<'info> CreatePoolCpi<'info> for crate::sdk_core_cpi::Program<crate::SwivPri
         &self,
         call: CreatePoolCpiCall<'a>
     ) -> crate::sdk_core_cpi::Result<()> {
-        let CreatePoolCpiCall { accounts, title, start_time, end_time, max_accuracy_buffer, conviction_bonus_bps, signer_seeds, remaining_accounts } = call;
+        let CreatePoolCpiCall { accounts, title, start_time, end_time, max_accuracy_buffer, conviction_bonus_bps, validator, signer_seeds, remaining_accounts } = call;
         let args = CreatePoolCpiIxArgs {
             title,
             start_time,
             end_time,
             max_accuracy_buffer,
             conviction_bonus_bps,
+            validator,
         };
         #[cfg(feature = "pinocchio")]
         {
@@ -325,6 +333,7 @@ impl<'info> CreatePoolCpi<'info> for crate::sdk_core_cpi::Program<crate::SwivPri
         end_time: i64,
         max_accuracy_buffer: u64,
         conviction_bonus_bps: u64,
+        validator: crate::sdk_core_cpi::Address,
         signer_seeds: &[crate::sdk_core_cpi::CpiSigner<'_, '_>]
     ) -> crate::sdk_core_cpi::Result<()> {
         #[cfg(feature = "pinocchio")]
@@ -335,6 +344,7 @@ impl<'info> CreatePoolCpi<'info> for crate::sdk_core_cpi::Program<crate::SwivPri
             end_time,
             max_accuracy_buffer,
             conviction_bonus_bps,
+            validator,
         };
             #[cfg(not(feature = "wincode"))]
             #[derive(Clone, Copy)]
@@ -370,6 +380,7 @@ impl<'info> CreatePoolCpi<'info> for crate::sdk_core_cpi::Program<crate::SwivPri
         end_time,
         max_accuracy_buffer,
         conviction_bonus_bps,
+        validator,
         signer_seeds,
         remaining_accounts: &[],
     })

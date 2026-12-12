@@ -39,6 +39,14 @@ pub mod dup_mut {
         check_read_only_dup::check_read_only_dup(ctx)
     }
 
+    pub fn check_remaining_owner_rent(ctx: Context<CheckRemainingOwnerRent>) -> Result {
+        check_remaining_owner_rent::check_remaining_owner_rent(ctx)
+    }
+
+    pub fn check_remaining_rules(ctx: Context<CheckRemainingRules>) -> Result {
+        check_remaining_rules::check_remaining_rules(ctx)
+    }
+
     pub fn touch_remaining_vaults(ctx: Context<TouchRemainingVaults>) -> Result {
         touch_remaining_vaults::touch_remaining_vaults(ctx)
     }

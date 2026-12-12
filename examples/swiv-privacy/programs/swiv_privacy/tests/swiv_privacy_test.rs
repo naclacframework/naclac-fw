@@ -24,6 +24,18 @@ fn validator() -> Address {
     Keypair::new_from_array([90; 32]).address()
 }
 
+fn magic_program() -> Address {
+    Address::from_str_const("Magic11111111111111111111111111111111111111")
+}
+
+fn magic_vault() -> Address {
+    Address::from_str_const("MagicVau1t999999999999999999999999999999999")
+}
+
+fn permission_program() -> Address {
+    Address::from_str_const("ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1")
+}
+
 struct User {
     key: Keypair,
     tokens: Address,
@@ -142,6 +154,10 @@ impl Fixture {
     }
 
     fn create_pool(&self, end: i64, conviction: u64) -> TxResult {
+        self.create_pool_for(end, conviction, validator())
+    }
+
+    fn create_pool_for(&self, end: i64, conviction: u64, validator: Address) -> TxResult {
         let market = self.market();
         let mut title = FixedString::<128>::new();
         title.try_set(&"x".repeat(128)).unwrap();
@@ -153,7 +169,7 @@ impl Fixture {
             end,
             10,
             conviction,
-            validator(),
+            validator,
             CreatePoolAccounts {
                 created_by: self.admin(),
                 protocol: self.protocol,
@@ -412,6 +428,135 @@ impl Fixture {
         )
     }
 
+    fn delegate(&self, market: Market, user: &User, validator: Address) -> TxResult {
+        self.send(
+            build_delegate_bet(
+                &self.provider,
+                PROGRAM_ID,
+                DelegateBetAccounts {
+                    user: user.key.address(),
+                    payer: self.admin(),
+                    pool: market.pool,
+                    bet: self.bet_address(market, user),
+                    validator,
+                    buffer: Keypair::new_from_array([91; 32]).address(),
+                    delegation_record: Keypair::new_from_array([92; 32]).address(),
+                    delegation_metadata: Keypair::new_from_array([93; 32]).address(),
+                    owner_program: PROGRAM_ID,
+                    delegation_program: Address::from_str_const(
+                        "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh",
+                    ),
+                    system_program: SYSTEM_PROGRAM_ID,
+                },
+            )
+            .signer(&user.key),
+        )
+    }
+
+    fn with_payer<'a>(
+        &self,
+        builder: InstructionBuilder<'a>,
+        payer: &Keypair,
+    ) -> InstructionBuilder<'a> {
+        if payer.address() == self.admin() {
+            builder
+        } else {
+            builder.signer(payer)
+        }
+    }
+
+    fn undelegate(&self, market: Market, payer: &Keypair, user: &User) -> TxResult {
+        self.send(self.with_payer(
+            build_undelegate_bet(
+                &self.provider,
+                PROGRAM_ID,
+                UndelegateBetAccounts {
+                    payer: payer.address(),
+                    protocol: self.protocol,
+                    pool: market.pool,
+                    bet: self.bet_address(market, user),
+                    magic_context: Address::from_str_const(
+                        "MagicContext1111111111111111111111111111111",
+                    ),
+                    magic_program: Address::from_str_const(
+                        "Magic11111111111111111111111111111111111111",
+                    ),
+                },
+            ),
+            payer,
+        ))
+    }
+
+    fn batch_undelegate(&self, market: Market, payer: &Keypair, bets: &[Address]) -> TxResult {
+        self.send(self.with_payer(
+            build_batch_undelegate_bets(
+                &self.provider,
+                PROGRAM_ID,
+                BatchUndelegateBetsAccounts {
+                    payer: payer.address(),
+                    protocol: self.protocol,
+                    pool: market.pool,
+                    magic_context: Address::from_str_const(
+                        "MagicContext1111111111111111111111111111111",
+                    ),
+                    magic_program: Address::from_str_const(
+                        "Magic11111111111111111111111111111111111111",
+                    ),
+                },
+            )
+            .remaining_accounts(
+                bets.iter()
+                    .map(|address| AccountMeta::new(*address, false))
+                    .collect(),
+            ),
+            payer,
+        ))
+    }
+
+    fn create_permission(
+        &self,
+        user: Address,
+        pool: Address,
+        bet: Address,
+        vault: Address,
+        permission_program: Address,
+    ) -> TxResult {
+        self.send(build_create_bet_permission(
+            &self.provider,
+            PROGRAM_ID,
+            CreateBetPermissionAccounts {
+                user,
+                pool,
+                bet,
+                permission: Keypair::new_from_array([95; 32]).address(),
+                permission_program,
+                vault,
+                magic_program: magic_program(),
+            },
+        ))
+    }
+
+    fn close_permission(
+        &self,
+        pool: Address,
+        bet: Address,
+        vault: Address,
+        permission_program: Address,
+    ) -> TxResult {
+        self.send(build_close_bet_permission(
+            &self.provider,
+            PROGRAM_ID,
+            CloseBetPermissionAccounts {
+                pool,
+                bet,
+                permission: Keypair::new_from_array([95; 32]).address(),
+                permission_program,
+                vault,
+                magic_program: magic_program(),
+            },
+        ))
+    }
+
     fn refund(&self, market: Market, user: &User) -> TxResult {
         self.send(
             build_emergency_refund(
@@ -450,6 +595,17 @@ fn program_error(result: TxResult, expected: ProgramError) {
             );
         }
         error => panic!("Expected on-chain {expected:?}, got {error:?}"),
+    }
+}
+
+fn not_program_error(result: TxResult, rejected: ProgramError) {
+    let error = result.unwrap_err();
+    if let NaclacClientError::TransactionFailed {
+        instruction_err: InstructionError::Custom(code),
+        ..
+    } = &error
+    {
+        assert_ne!(ProgramError::from_code(*code), Some(rejected), "{error:?}");
     }
 }
 
@@ -873,8 +1029,8 @@ fn unplaced_bets_score_zero_weight_and_forfeit_their_stake() {
     f.resolve(market, 100).unwrap();
     f.score(market, &f.scoring(market, &users)).unwrap();
     let pool = f.pool(market);
-    assert_eq!((pool.total_weight, pool.weights_calculated_count), (250, 3));
-    for (user, weight) in users.iter().zip([250, 0, 0]) {
+    assert_eq!((pool.total_weight, pool.weights_calculated_count), (375, 3));
+    for (user, weight) in users.iter().zip([375, 0, 0]) {
         let bet = f.bet(market, user);
         assert_eq!({ bet.calculated_weight }, weight);
         assert!(matches!(bet.status.get(), Ok(BetStatus::Resolved)));
@@ -887,4 +1043,202 @@ fn unplaced_bets_score_zero_weight_and_forfeit_their_stake() {
     assert_eq!(f.balance(users[0].tokens), USER_TOKENS + 500);
     assert_eq!(f.balance(users[1].tokens), USER_TOKENS - 200);
     assert_eq!(f.balance(users[2].tokens), USER_TOKENS - 300);
+}
+
+#[test]
+fn create_pool_rejects_the_zero_validator() {
+    let f = Fixture::new(0);
+    let market = f.market();
+    let before = f.data(f.protocol);
+    program_error(
+        f.create_pool_for(END, 0, Address::default()),
+        ProgramError::InvalidValidator,
+    );
+    assert_eq!(f.data(f.protocol), before);
+    f.absent(market.pool);
+    f.absent(market.vault);
+}
+
+#[test]
+fn delegate_bet_rejects_a_foreign_validator_a_used_bet_and_a_closed_window() {
+    let f = Fixture::new(0);
+    let market = f.market();
+    f.create_pool(END, 0).unwrap();
+    let users = [f.user(10), f.user(20)];
+    f.init(market, &users[0], 100).unwrap();
+    f.init(market, &users[1], 100).unwrap();
+    let bet = f.bet_address(market, &users[0]);
+    let before = f.data(bet);
+    let foreign = Keypair::new_from_array([94; 32]).address();
+    program_error(
+        f.delegate(market, &users[0], foreign),
+        ProgramError::InvalidValidator,
+    );
+    f.mark_delegated(market, &users[1]);
+    program_error(
+        f.delegate(market, &users[1], validator()),
+        ProgramError::InvalidBet,
+    );
+    f.clock(END - 10);
+    program_error(
+        f.delegate(market, &users[0], validator()),
+        ProgramError::MarketClosed,
+    );
+    assert_eq!(f.data(bet), before);
+}
+
+#[test]
+fn undelegation_requires_a_scored_bet_unless_the_admin_asks() {
+    let f = Fixture::new(0);
+    let market = f.market();
+    f.create_pool(END, 0).unwrap();
+    let users = [f.user(10), f.user(20)];
+    f.init(market, &users[0], 100).unwrap();
+    f.mark_delegated(market, &users[0]);
+    f.place(market, &users[0], 100).unwrap();
+    f.init(market, &users[1], 100).unwrap();
+    let bets = [
+        f.bet_address(market, &users[0]),
+        f.bet_address(market, &users[1]),
+    ];
+    let before = [f.data(bets[0]), f.data(bets[1])];
+    let outsider = &users[1].key;
+    let admin = &f.provider.payer;
+
+    f.clock(END - 20);
+    program_error(
+        f.undelegate(market, outsider, &users[0]),
+        ProgramError::UndelegationNotAllowed,
+    );
+    f.clock(END);
+    program_error(
+        f.undelegate(market, outsider, &users[0]),
+        ProgramError::UndelegationNotAllowed,
+    );
+    program_error(
+        f.batch_undelegate(market, outsider, &bets),
+        ProgramError::UndelegationNotAllowed,
+    );
+    assert_eq!([f.data(bets[0]), f.data(bets[1])], before);
+
+    not_program_error(
+        f.undelegate(market, admin, &users[0]),
+        ProgramError::UndelegationNotAllowed,
+    );
+    not_program_error(
+        f.batch_undelegate(market, admin, &bets),
+        ProgramError::UndelegationNotAllowed,
+    );
+
+    f.resolve(market, 100).unwrap();
+    f.score(market, &f.scoring(market, &users)).unwrap();
+    not_program_error(
+        f.undelegate(market, outsider, &users[0]),
+        ProgramError::UndelegationNotAllowed,
+    );
+    not_program_error(
+        f.batch_undelegate(market, outsider, &bets),
+        ProgramError::UndelegationNotAllowed,
+    );
+}
+
+#[test]
+fn cancelled_pool_refunds_pending_delegated_and_placed_bets() {
+    let f = Fixture::new(0);
+    let market = f.market();
+    f.create_pool(END, 0).unwrap();
+    let users = [f.user(10), f.user(20), f.user(30)];
+    for (user, stake) in users.iter().zip([100, 200, 300]) {
+        f.init(market, user, stake).unwrap();
+    }
+    f.mark_delegated(market, &users[1]);
+    f.mark_delegated(market, &users[2]);
+    f.place(market, &users[2], 100).unwrap();
+    f.cancel(market).unwrap();
+    for user in &users {
+        f.refund(market, user).unwrap();
+        assert_eq!(f.balance(user.tokens), USER_TOKENS);
+        f.absent(f.bet_address(market, user));
+        f.absent(f.stake_address(market, user));
+    }
+    f.absent(market.pool);
+    f.absent(market.vault);
+}
+
+#[test]
+fn create_bet_permission_rejects_a_foreign_user_pool_vault_or_permission_program() {
+    let f = Fixture::new(0);
+    let market = f.market();
+    f.create_pool(END, 0).unwrap();
+    let other = f.market();
+    f.create_pool(END, 0).unwrap();
+    let users = [f.user(10), f.user(20)];
+    f.init(market, &users[0], 100).unwrap();
+    f.init(other, &users[0], 100).unwrap();
+    let bet = f.bet_address(market, &users[0]);
+    let owner = users[0].key.address();
+    let before = f.data(bet);
+
+    framework_error(
+        f.create_permission(
+            users[1].key.address(),
+            market.pool,
+            bet,
+            magic_vault(),
+            permission_program(),
+        ),
+        NaclacError::ConstraintSeeds,
+    );
+    framework_error(
+        f.create_permission(owner, other.pool, bet, magic_vault(), permission_program()),
+        NaclacError::ConstraintSeeds,
+    );
+    framework_error(
+        f.create_permission(owner, market.pool, bet, users[1].tokens, permission_program()),
+        NaclacError::ConstraintAddress,
+    );
+    framework_error(
+        f.create_permission(owner, market.pool, bet, magic_vault(), magic_program()),
+        NaclacError::ConstraintAddress,
+    );
+    assert_eq!(f.data(bet), before);
+}
+
+#[test]
+fn close_bet_permission_needs_an_ended_pool_and_a_bet_of_that_pool() {
+    let f = Fixture::new(0);
+    let market = f.market();
+    f.create_pool(END, 0).unwrap();
+    let other = f.market();
+    f.create_pool(END, 0).unwrap();
+    let user = f.user(10);
+    f.init(market, &user, 100).unwrap();
+    f.init(other, &user, 100).unwrap();
+    let bet = f.bet_address(market, &user);
+    let other_bet = f.bet_address(other, &user);
+    let before = f.data(bet);
+
+    f.clock(END - 20);
+    program_error(
+        f.close_permission(market.pool, bet, magic_vault(), permission_program()),
+        ProgramError::UndelegationTooEarly,
+    );
+    f.clock(END);
+    program_error(
+        f.close_permission(market.pool, other_bet, magic_vault(), permission_program()),
+        ProgramError::PoolMismatch,
+    );
+    framework_error(
+        f.close_permission(market.pool, bet, f.treasury, permission_program()),
+        NaclacError::ConstraintAddress,
+    );
+    framework_error(
+        f.close_permission(market.pool, bet, magic_vault(), magic_program()),
+        NaclacError::ConstraintAddress,
+    );
+    not_program_error(
+        f.close_permission(market.pool, bet, magic_vault(), permission_program()),
+        ProgramError::UndelegationTooEarly,
+    );
+    assert_eq!(f.data(bet), before);
 }

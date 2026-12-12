@@ -4,6 +4,7 @@
 #[cfg(feature = "offchain")]
 pub struct BatchUndelegateBetsAccounts {
     pub payer: naclac_client::Address,
+    pub protocol: naclac_client::Address,
     pub pool: naclac_client::Address,
     /// SAFETY: written by the magic program during the commit.
     pub magic_context: naclac_client::Address,
@@ -20,6 +21,7 @@ pub fn build_batch_undelegate_bets<'a>(
     let ix_data = crate::sdk_core_offchain::vec![147, 57, 30, 144, 142, 241, 140, 254];
     naclac_client::InstructionBuilder::new(provider, program_id, ix_data)
         .account(naclac_client::AccountMeta { address: accounts.payer, is_signer: true, is_writable: true }, "payer")
+        .account(naclac_client::AccountMeta { address: accounts.protocol, is_signer: false, is_writable: false }, "protocol")
         .account(naclac_client::AccountMeta { address: accounts.pool, is_signer: false, is_writable: false }, "pool")
         .account(naclac_client::AccountMeta { address: accounts.magic_context, is_signer: false, is_writable: true }, "magic_context")
         .account(naclac_client::AccountMeta { address: accounts.magic_program, is_signer: false, is_writable: false }, "magic_program")
@@ -28,6 +30,7 @@ pub fn build_batch_undelegate_bets<'a>(
 #[cfg(feature = "cpi")]
 pub struct BatchUndelegateBetsCpiAccounts<'a> {
     pub payer: crate::sdk_core_cpi::CpiHandleMut<'a>,
+    pub protocol: crate::sdk_core_cpi::CpiHandle<'a>,
     pub pool: crate::sdk_core_cpi::CpiHandle<'a>,
     /// SAFETY: written by the magic program during the commit.
     pub magic_context: crate::sdk_core_cpi::CpiHandleMut<'a>,
@@ -78,6 +81,8 @@ impl<'info> BatchUndelegateBetsCpi<'info> for crate::sdk_core_cpi::Program<crate
             let mut idx = 0;
             metas_arr[idx].write(crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable_signer(accounts.payer.info.view.address()));
             idx += 1;
+            metas_arr[idx].write(crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly(accounts.protocol.info.view.address()));
+            idx += 1;
             metas_arr[idx].write(crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly(accounts.pool.info.view.address()));
             idx += 1;
             metas_arr[idx].write(crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable(accounts.magic_context.info.view.address()));
@@ -113,6 +118,8 @@ impl<'info> BatchUndelegateBetsCpi<'info> for crate::sdk_core_cpi::Program<crate
             let mut h_idx = 0;
             handles_arr[h_idx].write(crate::sdk_core_cpi::CpiHandle::from(accounts.payer));
             h_idx += 1;
+            handles_arr[h_idx].write(accounts.protocol);
+            h_idx += 1;
             handles_arr[h_idx].write(accounts.pool);
             h_idx += 1;
             handles_arr[h_idx].write(crate::sdk_core_cpi::CpiHandle::from(accounts.magic_context));
@@ -134,6 +141,7 @@ impl<'info> BatchUndelegateBetsCpi<'info> for crate::sdk_core_cpi::Program<crate
             use crate::sdk_core_cpi::ToAddress;
             let mut account_metas = crate::sdk_core_cpi::vec![
                 ::naclac_lang::solana_instruction::AccountMeta::new(accounts.payer.address(), true),
+                ::naclac_lang::solana_instruction::AccountMeta::new_readonly(accounts.protocol.address(), false),
                 ::naclac_lang::solana_instruction::AccountMeta::new_readonly(accounts.pool.address(), false),
                 ::naclac_lang::solana_instruction::AccountMeta::new(accounts.magic_context.address(), false),
                 ::naclac_lang::solana_instruction::AccountMeta::new_readonly(accounts.magic_program.address(), false),
@@ -154,6 +162,8 @@ impl<'info> BatchUndelegateBetsCpi<'info> for crate::sdk_core_cpi::Program<crate
             let mut handles_arr = [const { core::mem::MaybeUninit::<crate::sdk_core_cpi::CpiHandle>::uninit() }; 32];
             let mut h_idx = 0;
             handles_arr[h_idx].write(crate::sdk_core_cpi::CpiHandle::from(accounts.payer));
+            h_idx += 1;
+            handles_arr[h_idx].write(accounts.protocol);
             h_idx += 1;
             handles_arr[h_idx].write(accounts.pool);
             h_idx += 1;
@@ -180,8 +190,8 @@ impl<'info> BatchUndelegateBetsCpi<'info> for crate::sdk_core_cpi::Program<crate
         {
             let ix_data: &[u8] = &[147, 57, 30, 144, 142, 241, 140, 254];
             let __cpi_self_handle: crate::sdk_core_cpi::CpiHandle = crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(self);
-            let handles: [crate::sdk_core_cpi::CpiHandle; 4] = [crate::sdk_core_cpi::CpiHandle::from(accounts.payer), accounts.pool, crate::sdk_core_cpi::CpiHandle::from(accounts.magic_context), accounts.magic_program];
-            let metas: [crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount; 4] = [crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable_signer(handles[0].info.view.address()), crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly(handles[1].info.view.address()), crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable(handles[2].info.view.address()), crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly(handles[3].info.view.address())];
+            let handles: [crate::sdk_core_cpi::CpiHandle; 5] = [crate::sdk_core_cpi::CpiHandle::from(accounts.payer), accounts.protocol, accounts.pool, crate::sdk_core_cpi::CpiHandle::from(accounts.magic_context), accounts.magic_program];
+            let metas: [crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount; 5] = [crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable_signer(handles[0].info.view.address()), crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly(handles[1].info.view.address()), crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly(handles[2].info.view.address()), crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable(handles[3].info.view.address()), crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::readonly(handles[4].info.view.address())];
             let instruction = crate::sdk_core_cpi::pinocchio::instruction::InstructionView { program_id: __cpi_self_handle.info.view.address(), accounts: &metas, data: ix_data };
             crate::sdk_core_cpi::cpi::invoke_signed_pinocchio_paired(&instruction, &handles, signer_seeds)
         }

@@ -72,10 +72,29 @@ fn a_second_field_is_rejected_because_the_first_is_then_not_last() {
 }
 
 #[test]
+fn every_supported_key_is_read() {
+    let (_, remaining) = split(&fields_of(
+        "struct S { #[account(mut, signer, executable, rent_exempt, owner = token_program, \
+         slots = 3)] rest: Remaining<A> }",
+    ))
+    .unwrap();
+    let remaining = remaining.unwrap();
+    assert!(remaining.mutable && remaining.signer && remaining.executable && remaining.rent_exempt);
+    let owner = remaining.owner.unwrap();
+    assert!(quote::quote!(#owner).to_string() == "token_program");
+    assert!(remaining.slots.is_some());
+}
+
+#[test]
+fn no_key_means_no_check() {
+    let (_, remaining) = split(&fields_of("struct S { rest: Remaining<A> }")).unwrap();
+    let remaining = remaining.unwrap();
+    assert!(!remaining.mutable && !remaining.signer && !remaining.executable);
+    assert!(!remaining.rent_exempt && remaining.owner.is_none());
+}
+
+#[test]
 fn other_account_keys_are_rejected() {
     let error = error_of("struct S { #[account(seeds = [b\"x\"])] rest: Remaining<A> }");
-    assert!(
-        error.contains("accepts only `mut` and `slots = N`"),
-        "{error}"
-    );
+    assert!(error.contains("accepts only `mut`, `signer`"), "{error}");
 }

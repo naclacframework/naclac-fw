@@ -17,7 +17,10 @@ export interface DelegateBetAccounts {
    * this pool.
    */
   bet?: naclac.Address | string;
-  /** SAFETY: only its address is read, as the validator the delegation binds to. */
+  /**
+   * SAFETY: only its address is read, as the validator the delegation binds
+   * to; it must equal the pool's validator.
+   */
   validator: naclac.Address | string;
   /**
    * SAFETY: created by the delegation CPI under this program's buffer seeds

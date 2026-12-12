@@ -61,6 +61,14 @@ pub enum ProgramError {
     InvalidBet,
     /// Invalid pool status.
     InvalidPoolStatus,
+    /// Bet must be delegated before a prediction is placed.
+    BetNotDelegated,
+    /// Place a bet before updating it.
+    BetNotPlaced,
+    /// Validator does not match the pool's validator.
+    InvalidValidator,
+    /// Bet can only be undelegated once scored after the pool ends, or by the admin.
+    UndelegationNotAllowed,
 }
 
 impl ProgramError {
@@ -95,6 +103,10 @@ impl ProgramError {
             6026 => Some(Self::InvalidTitle),
             6027 => Some(Self::InvalidBet),
             6028 => Some(Self::InvalidPoolStatus),
+            6029 => Some(Self::BetNotDelegated),
+            6030 => Some(Self::BetNotPlaced),
+            6031 => Some(Self::InvalidValidator),
+            6032 => Some(Self::UndelegationNotAllowed),
             _ => None,
         }
     }
@@ -130,6 +142,10 @@ impl ProgramError {
             Self::InvalidTitle => "Invalid pool title.",
             Self::InvalidBet => "Invalid bet account or status.",
             Self::InvalidPoolStatus => "Invalid pool status.",
+            Self::BetNotDelegated => "Bet must be delegated before a prediction is placed.",
+            Self::BetNotPlaced => "Place a bet before updating it.",
+            Self::InvalidValidator => "Validator does not match the pool's validator.",
+            Self::UndelegationNotAllowed => "Bet can only be undelegated once scored after the pool ends, or by the admin.",
         }
     }
 }

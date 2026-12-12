@@ -200,7 +200,8 @@ export const IDL = {
         {
           "name": "validator",
           "docs": [
-            "SAFETY: only its address is read, as the validator the delegation binds to."
+            "SAFETY: only its address is read, as the validator the delegation binds",
+            "to; it must equal the pool's validator."
           ]
         },
         {
@@ -287,6 +288,14 @@ export const IDL = {
       "accounts": [
         { "name": "payer", "writable": true, "signer": true },
         {
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [112,114,111,116,111,99,111,108,95,118,49], "name": "SEED_PROTOCOL" }
+            ]
+          }
+        },
+        {
           "name": "pool",
           "pda": {
             "seeds": [
@@ -328,6 +337,14 @@ export const IDL = {
       "discriminator": [147,57,30,144,142,241,140,254],
       "accounts": [
         { "name": "payer", "writable": true, "signer": true },
+        {
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [112,114,111,116,111,99,111,108,95,118,49], "name": "SEED_PROTOCOL" }
+            ]
+          }
+        },
         {
           "name": "pool",
           "pda": {
@@ -533,7 +550,8 @@ export const IDL = {
         { "name": "start_time", "type": "i64" },
         { "name": "end_time", "type": "i64" },
         { "name": "max_accuracy_buffer", "type": "u64" },
-        { "name": "conviction_bonus_bps", "type": "u64" }
+        { "name": "conviction_bonus_bps", "type": "u64" },
+        { "name": "validator", "type": "publicKey" }
       ]
     },
     {
@@ -1023,6 +1041,7 @@ export const IDL = {
           { "name": "title", "type": "string", "slots": 128 },
           { "name": "pool_id", "type": "u64" },
           { "name": "stake_token_mint", "type": "publicKey" },
+          { "name": "validator", "type": "publicKey" },
           { "name": "start_time", "type": "i64" },
           { "name": "end_time", "type": "i64" },
           { "name": "cutoff_time", "type": "i64" },
@@ -1263,6 +1282,26 @@ export const IDL = {
       "code": 6028,
       "name": "InvalidPoolStatus",
       "msg": "Invalid pool status."
+    },
+    {
+      "code": 6029,
+      "name": "BetNotDelegated",
+      "msg": "Bet must be delegated before a prediction is placed."
+    },
+    {
+      "code": 6030,
+      "name": "BetNotPlaced",
+      "msg": "Place a bet before updating it."
+    },
+    {
+      "code": 6031,
+      "name": "InvalidValidator",
+      "msg": "Validator does not match the pool's validator."
+    },
+    {
+      "code": 6032,
+      "name": "UndelegationNotAllowed",
+      "msg": "Bet can only be undelegated once scored after the pool ends, or by the admin."
     }
   ],
   "constants": [
@@ -1299,9 +1338,10 @@ export const IDL = {
         "kind": "enum",
         "variants": [
           { "name": "Pending", "discriminant": "0" },
-          { "name": "Active", "discriminant": "1" },
-          { "name": "Resolved", "discriminant": "2" },
-          { "name": "Claimed", "discriminant": "3" }
+          { "name": "Delegated", "discriminant": "1" },
+          { "name": "Active", "discriminant": "2" },
+          { "name": "Resolved", "discriminant": "3" },
+          { "name": "Claimed", "discriminant": "4" }
         ],
         "repr": "u8"
       }

@@ -48,8 +48,12 @@ interface Bettor {
   permission: naclac.Address;
   deposit: bigint;
   prediction: bigint;
+  idle?: boolean;
+  stranded?: boolean;
   tee?: Tee;
 }
+
+const passive = (bettor: Bettor) => bettor.idle === true || bettor.stranded === true;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const log = (message: string) => console.log(`      ${message}`);
@@ -118,6 +122,19 @@ function convictionBonus(updateCount: bigint): bigint {
 
 function expectedWeight(stake: bigint, accuracy: bigint, time: bigint, conviction: bigint): bigint {
   return (stake * accuracy * time * conviction) / PRECISION / PRECISION / PRECISION;
+}
+
+async function expectRejected(what: string, action: () => Promise<unknown>, hints: string[]) {
+  let rejection = "";
+  try {
+    await action();
+  } catch (error) {
+    rejection = describeError(error);
+  }
+  if (rejection === "") throw new Error(`${what} succeeded but must be refused`);
+  if (hints.length > 0 && !hints.some((hint) => rejection.includes(hint))) {
+    throw new Error(`${what} was refused for an unexpected reason: ${rejection}`);
+  }
 }
 
 async function withRetries<T>(what: string, attempt: () => Promise<T>, tries = 8): Promise<T> {
@@ -244,7 +261,8 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
   async function newBettor(
     name: string,
     deposit: bigint,
-    prediction: bigint
+    prediction: bigint,
+    forPool: naclac.Address = pool
   ): Promise<Bettor> {
     const signer = await naclac.generateKeyPairSigner();
     await naclac.transferSol(provider, signer.address, BETTOR_LAMPORTS);
@@ -255,8 +273,8 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
       naclac.TOKEN_PROGRAM_ID
     )) as naclac.Address;
     await naclac.mintTo(provider, mint, signer.address, USER_TOKENS, naclac.TOKEN_PROGRAM_ID);
-    const [bet] = await l1.getBetPda({ pool, user: signer.address });
-    const [stake] = await l1.getStakePda({ pool, user: signer.address });
+    const [bet] = await l1.getBetPda({ pool: forPool, user: signer.address });
+    const [stake] = await l1.getStakePda({ pool: forPool, user: signer.address });
     const permission = addr(await sdk.permissionPdaFromAccount(bet as never));
     return { name, signer, tokens, bet, stake, permission, deposit, prediction };
   }
@@ -323,6 +341,12 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
     for (let number = 3; number <= BETTOR_COUNT; number++) {
       bettors.push(await newBettor(`bettor${number}`, 100n, 100n + BigInt(number)));
     }
+    const idle = await newBettor("idle", 100n, 0n);
+    idle.idle = true;
+    bettors.push(idle);
+    const stranded = await newBettor("stranded", 100n, 0n);
+    stranded.stranded = true;
+    bettors.push(stranded);
     log(`${bettors.length} bettors, betting window ${BETTING_SECONDS}s`);
   });
 
@@ -424,7 +448,8 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
   });
 
   it("5. places and updates bets privately in the TEE", async () => {
-    for (const bettor of bettors) {
+    const placing = bettors.filter((bettor) => !passive(bettor));
+    for (const bettor of placing) {
       bettor.tee = await authenticate(bettor.signer);
       const tee = bettor.tee;
 
@@ -461,7 +486,7 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
       .sendTo(aliceTee.url, { confirm: true, timeoutMs: 90_000 });
     log(`alice changed her prediction from ${placed} to ${alice.prediction}`);
 
-    for (const bettor of bettors) {
+    for (const bettor of placing) {
       const tee = bettor.tee as Tee;
       const own = await waitFor(`${bettor.name} to read their own bet`, async () =>
         (await tee.client.fetchBet(bettor.bet)).data
@@ -488,6 +513,40 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
         ? "alice asked the TEE for bob's bet and got nothing back"
         : `alice asked the TEE for bob's bet and was refused: ${JSON.stringify(response.error)}`
     );
+
+    const bobTee = bob.tee as Tee;
+    await expectRejected(
+      "bob creating a permission for alice's bet in his own name",
+      () =>
+        bobTee.client
+          .createBetPermission()
+          .accounts({
+            user: bob.signer.address,
+            pool,
+            bet: alice.bet,
+            permission: alice.permission,
+            magicProgram: sdk.MAGIC_PROGRAM_ID,
+          })
+          .sendTo(bobTee.url, { confirm: true, timeoutMs: 90_000 }),
+      []
+    );
+    log("bob tried to create a permission for alice's bet and was refused");
+
+    await expectRejected(
+      "alice closing her permission before the pool ends",
+      () =>
+        aliceTee.client
+          .closeBetPermission()
+          .accounts({
+            pool,
+            bet: alice.bet,
+            permission: alice.permission,
+            magicProgram: sdk.MAGIC_PROGRAM_ID,
+          })
+          .sendTo(aliceTee.url, { confirm: true, timeoutMs: 90_000 }),
+      ["UndelegationTooEarly", "6016", "0x1780", "pool must end"]
+    );
+    log("alice tried to close her permission before the pool ended and was refused");
   });
 
   it("7. waits for the pool to end and delegates the pool", async () => {
@@ -516,18 +575,36 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
       .accounts({ admin: payer.address, protocol, pool })
       .sendTo(adminTee.url, { confirm: true, timeoutMs: 90_000 });
 
+    const idleBet = (bettors.find((bettor) => bettor.idle) as Bettor).bet;
+    const outsider = alice.tee as Tee;
+    await expectRejected(
+      "a non-admin undelegating an unscored bet",
+      () =>
+        outsider.client
+          .undelegateBet()
+          .accounts({ payer: alice.signer.address, protocol, pool, bet: idleBet })
+          .sendTo(outsider.url, { confirm: true, timeoutMs: 90_000 }),
+      ["UndelegationNotAllowed", "6032", "0x1790", "undelegated once scored"]
+    );
+    log("a non-admin asked to undelegate an unscored bet and was refused");
+
+    const stranded = bettors.find((bettor) => bettor.stranded) as Bettor;
+    await adminTee.client
+      .undelegateBet()
+      .accounts({ payer: payer.address, protocol, pool, bet: stranded.bet })
+      .sendTo(adminTee.url, { confirm: true, timeoutMs: 90_000 });
+    log("the admin undelegated an unscored bet in the TEE");
+
+    const inTee = bettors.filter((bettor) => !bettor.stranded);
     await adminTee.client
       .batchCalculateWeights()
       .accounts({ admin: payer.address, pool })
       .remainingAccounts(
-        bettors.flatMap((bettor) => [
-          bettor.bet,
-          { address: bettor.stake, isWritable: false },
-        ])
+        inTee.flatMap((bettor) => [bettor.bet, { address: bettor.stake, isWritable: false }])
       )
       .sendTo(adminTee.url, { confirm: true, timeoutMs: 90_000 });
 
-    for (const bettor of bettors) {
+    for (const bettor of bettors.filter((candidate) => !passive(candidate))) {
       await adminTee.client
         .closeBetPermission()
         .accounts({
@@ -542,7 +619,7 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
     await adminTee.client
       .batchUndelegateBets()
       .accounts({ payer: payer.address, protocol, pool })
-      .remainingAccounts(bettors.map((bettor) => bettor.bet))
+      .remainingAccounts(inTee.map((bettor) => bettor.bet))
       .sendTo(adminTee.url, { confirm: true, timeoutMs: 90_000 });
 
     await adminTee.client
@@ -558,6 +635,21 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
       );
     }
 
+    const inTeeCount = bettors.filter((bettor) => !bettor.stranded).length;
+    expectEqual(
+      BigInt((await readPool()).data.weightsCalculatedCount),
+      BigInt(inTeeCount),
+      "bets scored in the TEE"
+    );
+
+    const stranded = bettors.find((bettor) => bettor.stranded) as Bettor;
+    await l1
+      .batchCalculateWeights()
+      .accounts({ admin: payer.address, pool })
+      .remainingAccounts([stranded.bet, { address: stranded.stake, isWritable: false }])
+      .rpc();
+    log("the bet the admin undelegated before scoring was scored on L1 with weight 0");
+
     const state = (await readPool()).data;
     expectEqual(BigInt(state.weightsCalculatedCount), BigInt(bettors.length), "scored bets");
     const poolStart = BigInt(state.startTime);
@@ -568,12 +660,14 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
       const bet = (await readBet(bettor)).data;
       const stake = BigInt((await readStake(bettor)).data.amount);
       expectEqual(stake, bettor.deposit, `${bettor.name}'s stake`);
-      const expected = expectedWeight(
-        stake,
-        accuracyScore(BigInt(bet.prediction), OUTCOME, 0n),
-        timeBonus(poolStart, poolCutoff, BigInt(bet.creationTs)),
-        convictionBonus(BigInt(bet.updateCount))
-      );
+      const expected = passive(bettor)
+        ? 0n
+        : expectedWeight(
+            stake,
+            accuracyScore(BigInt(bet.prediction), OUTCOME, 0n),
+            timeBonus(poolStart, poolCutoff, BigInt(bet.creationTs)),
+            convictionBonus(BigInt(bet.updateCount))
+          );
       expectEqual(BigInt(bet.calculatedWeight), expected, `${bettor.name}'s weight`);
       log(
         `${bettor.name} on L1: prediction ${bet.prediction}, stake ${stake}, ` +
@@ -648,4 +742,5 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
     await expectClosed(poolVault, "the pool vault");
     await expectClosed(pool, "the pool");
   });
-});
+
+  i

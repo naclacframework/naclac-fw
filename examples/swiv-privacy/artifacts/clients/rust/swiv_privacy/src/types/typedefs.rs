@@ -13,9 +13,10 @@ use crate::sdk_core_cpi::borsh::{BorshDeserialize, BorshSerialize};
 #[repr(u8)]
 pub enum BetStatus {
     Pending = 0,
-    Active = 1,
-    Resolved = 2,
-    Claimed = 3,
+    Delegated = 1,
+    Active = 2,
+    Resolved = 3,
+    Claimed = 4,
 }
 
 #[cfg(feature = "offchain")]
@@ -26,10 +27,12 @@ pub enum BetStatus {
     #[wincode(tag = 0)]
     Pending,
     #[wincode(tag = 1)]
-    Active,
+    Delegated,
     #[wincode(tag = 2)]
-    Resolved,
+    Active,
     #[wincode(tag = 3)]
+    Resolved,
+    #[wincode(tag = 4)]
     Claimed,
 }
 
@@ -39,9 +42,10 @@ pub enum BetStatus {
 #[repr(u8)]
 pub enum BetStatus {
     Pending = 0,
-    Active = 1,
-    Resolved = 2,
-    Claimed = 3,
+    Delegated = 1,
+    Active = 2,
+    Resolved = 3,
+    Claimed = 4,
 }
 
 #[cfg(feature = "offchain")]
@@ -73,6 +77,12 @@ impl crate::sdk_core_offchain::ZcCodec for BetStatus {
                 payload = size;
             }
         }
+        {
+            let size = 0usize;
+            if size > payload {
+                payload = size;
+            }
+        }
         core::mem::size_of::<u8>() + payload
     };
     fn encode(&self, out: &mut [u8]) {
@@ -86,16 +96,20 @@ impl crate::sdk_core_offchain::ZcCodec for BetStatus {
                 let tag_value: u8 = 0;
                 <u8 as crate::sdk_core_offchain::ZcCodec>::encode(&tag_value, tag_slot);
             }
-            Self::Active => {
+            Self::Delegated => {
                 let tag_value: u8 = 1;
                 <u8 as crate::sdk_core_offchain::ZcCodec>::encode(&tag_value, tag_slot);
             }
-            Self::Resolved => {
+            Self::Active => {
                 let tag_value: u8 = 2;
                 <u8 as crate::sdk_core_offchain::ZcCodec>::encode(&tag_value, tag_slot);
             }
-            Self::Claimed => {
+            Self::Resolved => {
                 let tag_value: u8 = 3;
+                <u8 as crate::sdk_core_offchain::ZcCodec>::encode(&tag_value, tag_slot);
+            }
+            Self::Claimed => {
+                let tag_value: u8 = 4;
                 <u8 as crate::sdk_core_offchain::ZcCodec>::encode(&tag_value, tag_slot);
             }
         }
@@ -109,9 +123,10 @@ impl crate::sdk_core_offchain::ZcCodec for BetStatus {
         let _ = payload;
         match tag {
             0 => Some(Self::Pending),
-            1 => Some(Self::Active),
-            2 => Some(Self::Resolved),
-            3 => Some(Self::Claimed),
+            1 => Some(Self::Delegated),
+            2 => Some(Self::Active),
+            3 => Some(Self::Resolved),
+            4 => Some(Self::Claimed),
             _ => None,
         }
     }
@@ -132,9 +147,10 @@ impl crate::sdk_core_offchain::ZcEnumKind for BetStatus {
 #[repr(u8)]
 pub enum BetStatusCpi {
     Pending = 0,
-    Active = 1,
-    Resolved = 2,
-    Claimed = 3,
+    Delegated = 1,
+    Active = 2,
+    Resolved = 3,
+    Claimed = 4,
 }
 
 #[cfg(feature = "cpi")]
@@ -145,10 +161,12 @@ pub enum BetStatusCpi {
     #[wincode(tag = 0)]
     Pending,
     #[wincode(tag = 1)]
-    Active,
+    Delegated,
     #[wincode(tag = 2)]
-    Resolved,
+    Active,
     #[wincode(tag = 3)]
+    Resolved,
+    #[wincode(tag = 4)]
     Claimed,
 }
 
@@ -158,9 +176,10 @@ pub enum BetStatusCpi {
 #[repr(u8)]
 pub enum BetStatusCpi {
     Pending = 0,
-    Active = 1,
-    Resolved = 2,
-    Claimed = 3,
+    Delegated = 1,
+    Active = 2,
+    Resolved = 3,
+    Claimed = 4,
 }
 
 #[cfg(feature = "cpi")]
@@ -192,6 +211,12 @@ impl crate::sdk_core_cpi::ZcCodec for BetStatusCpi {
                 payload = size;
             }
         }
+        {
+            let size = 0usize;
+            if size > payload {
+                payload = size;
+            }
+        }
         core::mem::size_of::<u8>() + payload
     };
     fn encode(&self, out: &mut [u8]) {
@@ -205,16 +230,20 @@ impl crate::sdk_core_cpi::ZcCodec for BetStatusCpi {
                 let tag_value: u8 = 0;
                 <u8 as crate::sdk_core_cpi::ZcCodec>::encode(&tag_value, tag_slot);
             }
-            Self::Active => {
+            Self::Delegated => {
                 let tag_value: u8 = 1;
                 <u8 as crate::sdk_core_cpi::ZcCodec>::encode(&tag_value, tag_slot);
             }
-            Self::Resolved => {
+            Self::Active => {
                 let tag_value: u8 = 2;
                 <u8 as crate::sdk_core_cpi::ZcCodec>::encode(&tag_value, tag_slot);
             }
-            Self::Claimed => {
+            Self::Resolved => {
                 let tag_value: u8 = 3;
+                <u8 as crate::sdk_core_cpi::ZcCodec>::encode(&tag_value, tag_slot);
+            }
+            Self::Claimed => {
+                let tag_value: u8 = 4;
                 <u8 as crate::sdk_core_cpi::ZcCodec>::encode(&tag_value, tag_slot);
             }
         }
@@ -226,9 +255,10 @@ impl crate::sdk_core_cpi::ZcCodec for BetStatusCpi {
         let _ = payload;
         match tag {
             0 => Some(Self::Pending),
-            1 => Some(Self::Active),
-            2 => Some(Self::Resolved),
-            3 => Some(Self::Claimed),
+            1 => Some(Self::Delegated),
+            2 => Some(Self::Active),
+            3 => Some(Self::Resolved),
+            4 => Some(Self::Claimed),
             _ => None,
         }
     }

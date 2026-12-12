@@ -9,6 +9,7 @@ export const UNDELEGATE_BET_DISCRIMINATOR = new Uint8Array([97, 183, 75, 35, 184
 /** Accounts for the `undelegateBet` instruction. */
 export interface UndelegateBetAccounts {
   payer: naclac.Address | string;
+  protocol?: naclac.Address | string;
   pool?: naclac.Address | string;
   bet?: naclac.Address | string;
   /** SAFETY: written by the magic program during the commit. */

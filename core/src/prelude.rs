@@ -37,8 +37,8 @@ pub use crate::wrappers::{Account, InterfaceAccount};
 pub use crate::wrappers::{
     AsRefByteSlice, AssociatedToken, CpiHandle, CpiHandleMut, Discriminator, Id, Ids, Interface,
     MaxLen1, MaxLen2, MaxLen3, NaclacAccount, Owner, Program, Remaining, RemainingIter,
-    SerializedBounds, Signer, System, ToAddress, ToCpiHandle, ToCpiHandleMut, ToUncheckedAccount,
-    Token, Token2022, TokenInterface, ValidateInterfaceLayout,
+    RemainingRules, SerializedBounds, Signer, System, ToAddress, ToCpiHandle, ToCpiHandleMut,
+    ToUncheckedAccount, Token, Token2022, TokenInterface, ValidateInterfaceLayout,
 };
 
 // The zero-copy layout's plain-data types, from `naclac-pod`; they exist only
@@ -878,11 +878,20 @@ mod borrowed_account_tests {
 }
 
 #[cfg(test)]
-mod portable_unchecked_account_tests {
+pub(crate) mod portable_unchecked_account_tests {
     use {super::UncheckedAccount, alloc::boxed::Box};
 
-    #[cfg(not(feature = "pinocchio"))]
     fn account() -> UncheckedAccount {
+        account_with(true, false, true, 9)
+    }
+
+    #[cfg(not(feature = "pinocchio"))]
+    pub(crate) fn account_with(
+        signer: bool,
+        writable: bool,
+        executable: bool,
+        owner: u8,
+    ) -> UncheckedAccount {
         use {
             super::{Address, UncheckedAccountData},
             alloc::rc::Rc,
@@ -894,24 +903,29 @@ mod portable_unchecked_account_tests {
             key: Box::leak(Box::new(Address::new_from_array([5u8; 32]))),
             lamports: Rc::new(RefCell::new(Box::leak(Box::new(42u64)))),
             data: Rc::new(RefCell::new(data)),
-            owner: Box::leak(Box::new(Address::new_from_array([9u8; 32]))),
+            owner: Box::leak(Box::new(Address::new_from_array([owner; 32]))),
             _unused: 0,
-            is_signer: true,
-            is_writable: false,
-            executable: true,
+            is_signer: signer,
+            is_writable: writable,
+            executable,
         })))
     }
 
     #[cfg(feature = "pinocchio")]
-    fn account() -> UncheckedAccount {
+    pub(crate) fn account_with(
+        signer: bool,
+        writable: bool,
+        executable: bool,
+        owner: u8,
+    ) -> UncheckedAccount {
         use pinocchio::account::{AccountView, RuntimeAccount};
 
         let words: &'static mut [u64; 16] = Box::leak(Box::new([0u64; 16]));
         // SAFETY: `words` is 128 bytes, 8-aligned, and nothing else uses it.
         let bytes = unsafe { core::slice::from_raw_parts_mut(words.as_mut_ptr() as *mut u8, 128) };
-        bytes[..4].copy_from_slice(&[0xFF, 1, 0, 1]);
+        bytes[..4].copy_from_slice(&[0xFF, signer as u8, writable as u8, executable as u8]);
         bytes[8..40].fill(5);
-        bytes[40..72].fill(9);
+        bytes[40..72].fill(owner);
         bytes[72..80].copy_from_slice(&42u64.to_le_bytes());
         bytes[80..88].copy_from_slice(&3u64.to_le_bytes());
         bytes[88..91].copy_from_slice(&[1, 2, 3]);

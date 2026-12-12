@@ -1,10 +1,13 @@
 //! The `Remaining<T>` field of an Accounts struct: finding it among the
-//! fields, reading its `#[account(mut, slots = N)]`, and the code it adds to
+//! fields, reading its `#[account(...)]`, and the code it adds to
 //! `load_and_validate` and to the struct's lookup capacity.
 
 use {
     super::Shared,
-    crate::accounts::field::parser::has_safety_doc_comment,
+    crate::accounts::field::{
+        checks::{decode_owner_literal, relational_field_index},
+        parser::has_safety_doc_comment,
+    },
     proc_macro2::TokenStream,
     quote::quote,
     syn::{punctuated::Punctuated, Expr, FieldsNamed, Ident, Type},
@@ -15,8 +18,23 @@ pub(super) struct RemainingField {
     pub(super) ident: Ident,
     pub(super) item_ty: Type,
     pub(super) mutable: bool,
+    pub(super) signer: bool,
+    pub(super) executable: bool,
+    pub(super) rent_exempt: bool,
+    pub(super) owner: Option<Expr>,
     pub(super) slots: Option<Expr>,
     pub(super) has_safety_doc: bool,
+}
+
+/// What a `Remaining` field's `#[account(...)]` says.
+#[derive(Default)]
+struct Attrs {
+    mutable: bool,
+    signer: bool,
+    executable: bool,
+    rent_exempt: bool,
+    owner: Option<Expr>,
+    slots: Option<Expr>,
 }
 
 /// The `T` of a `Remaining<T>` type, or `None` for any other type.
@@ -55,7 +73,7 @@ pub(super) fn split(fields: &FieldsNamed) -> syn::Result<(FieldsNamed, Option<Re
                  struct can have only one.",
             ));
         }
-        let (mutable, slots) = parse_attrs(&field.attrs)?;
+        let attrs = parse_attrs(&field.attrs)?;
         let Some(ident) = field.ident.clone() else {
             return Err(syn::Error::new_spanned(
                 &field.ty,
@@ -65,8 +83,12 @@ pub(super) fn split(fields: &FieldsNamed) -> syn::Result<(FieldsNamed, Option<Re
         found = Some(RemainingField {
             ident,
             item_ty: item_ty.clone(),
-            mutable,
-            slots,
+            mutable: attrs.mutable,
+            signer: attrs.signer,
+            executable: attrs.executable,
+            rent_exempt: attrs.rent_exempt,
+            owner: attrs.owner,
+            slots: attrs.slots,
             has_safety_doc: has_safety_doc_comment(&field.attrs),
         });
     }
@@ -75,27 +97,67 @@ pub(super) fn split(fields: &FieldsNamed) -> syn::Result<(FieldsNamed, Option<Re
     Ok((declared_fields, found))
 }
 
-/// `(mut, slots)` from the field's `#[account(...)]` attributes.
-fn parse_attrs(attrs: &[syn::Attribute]) -> syn::Result<(bool, Option<Expr>)> {
-    let mut mutable = false;
-    let mut slots = None;
+/// The keys of the field's `#[account(...)]` attributes.
+fn parse_attrs(attrs: &[syn::Attribute]) -> syn::Result<Attrs> {
+    let mut parsed = Attrs::default();
     for attr in attrs.iter().filter(|attr| attr.path().is_ident("account")) {
         attr.parse_nested_meta(|meta| {
-            if meta.path.is_ident("mut") {
-                mutable = true;
-                return Ok(());
+            let path = &meta.path;
+            if path.is_ident("mut") {
+                parsed.mutable = true;
+            } else if path.is_ident("signer") {
+                parsed.signer = true;
+            } else if path.is_ident("executable") {
+                parsed.executable = true;
+            } else if path.is_ident("rent_exempt") {
+                parsed.rent_exempt = true;
+            } else if path.is_ident("owner") {
+                parsed.owner = Some(meta.value()?.parse::<Expr>()?);
+            } else if path.is_ident("slots") {
+                parsed.slots = Some(meta.value()?.parse::<Expr>()?);
+            } else {
+                return Err(meta.error(
+                    "Naclac Error: a `Remaining` field accepts only `mut`, `signer`, \
+                     `executable`, `rent_exempt`, `owner = X` and `slots = N` in \
+                     `#[account(...)]`.",
+                ));
             }
-            if meta.path.is_ident("slots") {
-                slots = Some(meta.value()?.parse::<Expr>()?);
-                return Ok(());
-            }
-            Err(meta.error(
-                "Naclac Error: a `Remaining` field accepts only `mut` and `slots = N` in \
-                 `#[account(...)]`.",
-            ))
+            Ok(())
         })?;
     }
-    Ok((mutable, slots))
+    Ok(parsed)
+}
+
+/// The compile error to emit, if any, and the `Option<Address>` the field's
+/// `owner = ...` stands for. As on a declared field it names another field, a
+/// base58 literal or any expression; a bad literal gives its error and no owner.
+fn owner_tokens(shared: &Shared, owner: &Option<Expr>) -> (TokenStream, TokenStream) {
+    let Some(owner) = owner else {
+        return (quote! {}, quote! { None });
+    };
+    if let Some(index) = relational_field_index(owner, shared.fields) {
+        return (
+            quote! {},
+            quote! { Some(naclac_lang::prelude::ToAddress::address(&accounts[#index])) },
+        );
+    }
+    if let Expr::Lit(syn::ExprLit {
+        lit: syn::Lit::Str(literal),
+        ..
+    }) = owner
+    {
+        return match decode_owner_literal(literal) {
+            Ok(bytes) => (
+                quote! {},
+                quote! { Some(naclac_lang::prelude::Address::new_from_array([#(#bytes),*])) },
+            ),
+            Err(error) => (error, quote! { None }),
+        };
+    }
+    (
+        quote! {},
+        quote! { Some(naclac_lang::prelude::ToAddress::address(&(#owner))) },
+    )
 }
 
 /// The value of `LOOKUP_SLOTS`: how many account entries the instruction
@@ -159,16 +221,29 @@ pub(super) fn build(shared: &Shared, remaining: &TokenStream) -> TokenStream {
         ident,
         item_ty,
         mutable,
+        signer,
+        executable,
+        rent_exempt,
+        owner,
         ..
     } = field;
     let declared = shared.fields.len();
+    let (owner_error, owner) = owner_tokens(shared, owner);
     quote! {
+        #owner_error
         let #ident = unsafe {
             naclac_lang::prelude::Remaining::<#item_ty>::new(
                 program_id,
                 #remaining,
                 #declared,
-                #mutable,
+                naclac_lang::prelude::RemainingRules {
+                    signer: #signer,
+                    mutable: #mutable,
+                    executable: #executable,
+                    rent_exempt: #rent_exempt,
+                },
+                #owner,
+                &__naclac_rent,
             )?
         };
     }

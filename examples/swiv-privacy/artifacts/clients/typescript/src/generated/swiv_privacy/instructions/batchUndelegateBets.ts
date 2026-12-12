@@ -9,6 +9,7 @@ export const BATCH_UNDELEGATE_BETS_DISCRIMINATOR = new Uint8Array([147, 57, 30, 
 /** Accounts for the `batchUndelegateBets` instruction. */
 export interface BatchUndelegateBetsAccounts {
   payer: naclac.Address | string;
+  protocol?: naclac.Address | string;
   pool?: naclac.Address | string;
   /** SAFETY: written by the magic program during the commit. */
   magicContext?: naclac.Address | string;

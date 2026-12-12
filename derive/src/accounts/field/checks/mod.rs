@@ -20,6 +20,7 @@ use {
 };
 
 pub(crate) use {
+    address_owner::{decode_owner_literal, relational_field_index},
     plugin::plugin_args_tokens,
     relational::{created_flag, created_flag_decls, generate_relational_checks},
     seeds::{mentions_any_name, seed_binding_tokens, typed_seeds_call},

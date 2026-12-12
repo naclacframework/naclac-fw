@@ -7,11 +7,21 @@
 use {
     crate::{
         error::NaclacError,
-        prelude::{AccountType, Address, Result},
+        prelude::{AccountType, Address, LazyRent, Result},
         wrappers::{NaclacAccount, Owner, ToAddress},
     },
     core::marker::PhantomData,
 };
+
+/// The checks every remaining account must pass, from the field's
+/// `#[account(...)]`.
+#[derive(Clone, Copy, Default)]
+pub struct RemainingRules {
+    pub signer: bool,
+    pub mutable: bool,
+    pub executable: bool,
+    pub rent_exempt: bool,
+}
 
 /// The remaining accounts of an instruction, each read as `T` on access.
 pub struct Remaining<T> {
@@ -19,6 +29,7 @@ pub struct Remaining<T> {
     views: &'static [AccountType],
     first_slot: usize,
     mutable: bool,
+    owner_checked: bool,
     items: PhantomData<fn() -> T>,
 }
 
@@ -31,9 +42,12 @@ impl<T> Clone for Remaining<T> {
 impl<T> Copy for Remaining<T> {}
 
 impl<T> Remaining<T> {
-    /// Wraps the accounts that follow the `first_slot` declared ones. With
-    /// `mutable`, an account that is not writable is `ConstraintMut` at its
-    /// slot, and items are read through `try_from_mut`.
+    /// Wraps the accounts that follow the `first_slot` declared ones, after
+    /// checking each against `rules` and, if given, `owner`, in the order a
+    /// declared field is checked: signer, writable, executable, owner, rent.
+    /// The first failure is returned with that account's slot. Items are read
+    /// through `try_from_mut` when `rules.mutable`, and an `owner` replaces the
+    /// default program-owner check of a typed item.
     ///
     /// # Safety
     ///
@@ -44,22 +58,37 @@ impl<T> Remaining<T> {
         program_id: &Address,
         views: &[AccountType],
         first_slot: usize,
-        mutable: bool,
+        rules: RemainingRules,
+        owner: Option<Address>,
+        rent: &LazyRent,
     ) -> Result<Self> {
-        if mutable {
-            let mut slot = first_slot;
-            for view in views {
-                if !view.is_writable() {
-                    return Err(NaclacError::ConstraintMut.err(slot));
-                }
-                slot = slot.wrapping_add(1);
+        let mut slot = first_slot;
+        for view in views {
+            if rules.signer && !view.is_signer() {
+                return Err(NaclacError::ConstraintSigner.err(slot));
             }
+            if rules.mutable && !view.is_writable() {
+                return Err(NaclacError::ConstraintMut.err(slot));
+            }
+            if rules.executable && !view.is_executable() {
+                return Err(NaclacError::ConstraintExecutable.err(slot));
+            }
+            if let Some(owner) = &owner {
+                if Owner::program_owner(view) != ToAddress::address(owner) {
+                    return Err(NaclacError::ConstraintOwner.err(slot));
+                }
+            }
+            if rules.rent_exempt && view.lamports()? < rent.minimum_balance(view.data_len()?)? {
+                return Err(NaclacError::ConstraintRentExempt.err(slot));
+            }
+            slot = slot.wrapping_add(1);
         }
         Ok(Self {
             program_id: core::mem::transmute::<&Address, &'static Address>(program_id),
             views: core::mem::transmute::<&[AccountType], &'static [AccountType]>(views),
             first_slot,
-            mutable,
+            mutable: rules.mutable,
+            owner_checked: owner.is_some(),
             items: PhantomData,
         })
     }
@@ -98,6 +127,7 @@ impl<T: NaclacAccount> Remaining<T> {
             info,
             self.slot(index),
             self.mutable,
+            self.owner_checked,
         ))
     }
 
@@ -109,22 +139,27 @@ impl<T: NaclacAccount> Remaining<T> {
             views: self.views,
             slot: self.first_slot,
             mutable: self.mutable,
+            owner_checked: self.owner_checked,
             items: PhantomData,
         }
     }
 }
 
 /// Reads `info` as `T` with the checks a declared field of type `T` gets: the
-/// owner check the derive emits when `T::PROGRAM_OWNED`, then `T`'s own
-/// `try_from`.
+/// owner check the derive emits when `T::PROGRAM_OWNED` (unless the field's own
+/// `owner` already checked it), then `T`'s own `try_from`.
 #[inline(always)]
 fn load<T: NaclacAccount>(
     program_id: &Address,
     info: &AccountType,
     slot: usize,
     mutable: bool,
+    owner_checked: bool,
 ) -> Result<T> {
-    if T::PROGRAM_OWNED && Owner::program_owner(info) != ToAddress::address(program_id) {
+    if !owner_checked
+        && T::PROGRAM_OWNED
+        && Owner::program_owner(info) != ToAddress::address(program_id)
+    {
         return Err(NaclacError::ConstraintOwner.err(slot));
     }
     if mutable {
@@ -141,6 +176,7 @@ pub struct RemainingIter<T> {
     views: &'static [AccountType],
     slot: usize,
     mutable: bool,
+    owner_checked: bool,
     items: PhantomData<fn() -> T>,
 }
 
@@ -150,7 +186,13 @@ impl<T: NaclacAccount> Iterator for RemainingIter<T> {
     #[inline(always)]
     fn next(&mut self) -> Option<Self::Item> {
         let (info, rest) = self.views.split_first()?;
-        let item = load::<T>(self.program_id, info, self.slot, self.mutable);
+        let item = load::<T>(
+            self.program_id,
+            info,
+            self.slot,
+            self.mutable,
+            self.owner_checked,
+        );
         self.views = rest;
         self.slot = self.slot.wrapping_add(1);
         Some(item)
@@ -163,3 +205,104 @@ impl<T: NaclacAccount> Iterator for RemainingIter<T> {
 }
 
 impl<T: NaclacAccount> ExactSizeIterator for RemainingIter<T> {}
+
+#[cfg(test)]
+mod tests {
+    use {
+        super::{Remaining, RemainingRules},
+        crate::{
+            error::NaclacError,
+            prelude::{
+                portable_unchecked_account_tests::account_with, Address, LazyRent, ProgramError,
+                UncheckedAccount,
+            },
+        },
+    };
+
+    fn first_failure(
+        views: &[UncheckedAccount],
+        rules: RemainingRules,
+        owner: Option<Address>,
+    ) -> Option<ProgramError> {
+        let program_id = Address::default();
+        let rent = LazyRent::default();
+        // SAFETY: `views` and `program_id` outlive the call, and the result is dropped.
+        unsafe { Remaining::<UncheckedAccount>::new(&program_id, views, 3, rules, owner, &rent) }
+            .err()
+    }
+
+    fn rules() -> RemainingRules {
+        RemainingRules::default()
+    }
+
+    #[test]
+    fn no_rule_accepts_every_account() {
+        let views = [account_with(false, false, false, 1)];
+        assert!(first_failure(&views, rules(), None).is_none());
+    }
+
+    #[test]
+    fn a_signer_rule_names_the_first_account_that_did_not_sign() {
+        let views = [
+            account_with(true, false, false, 1),
+            account_with(false, false, false, 1),
+        ];
+        let rules = RemainingRules {
+            signer: true,
+            ..rules()
+        };
+        assert!(first_failure(&views, rules, None) == Some(NaclacError::ConstraintSigner.err(4)));
+    }
+
+    #[test]
+    fn a_mut_rule_names_the_first_read_only_account() {
+        let views = [
+            account_with(false, true, false, 1),
+            account_with(false, false, false, 1),
+        ];
+        let rules = RemainingRules {
+            mutable: true,
+            ..rules()
+        };
+        assert!(first_failure(&views, rules, None) == Some(NaclacError::ConstraintMut.err(4)));
+    }
+
+    #[test]
+    fn an_executable_rule_names_the_first_account_that_is_not() {
+        let views = [account_with(false, false, false, 1)];
+        let rules = RemainingRules {
+            executable: true,
+            ..rules()
+        };
+        assert!(
+            first_failure(&views, rules, None) == Some(NaclacError::ConstraintExecutable.err(3))
+        );
+    }
+
+    #[test]
+    fn the_signer_check_comes_before_mut_and_executable() {
+        let views = [account_with(false, false, false, 1)];
+        let rules = RemainingRules {
+            signer: true,
+            mutable: true,
+            executable: true,
+            ..rules()
+        };
+        assert!(first_failure(&views, rules, None) == Some(NaclacError::ConstraintSigner.err(3)));
+    }
+
+    #[test]
+    fn an_owner_names_the_first_account_owned_by_someone_else() {
+        let owner = Address::new_from_array([7u8; 32]);
+        let owned = [account_with(false, false, false, 7)];
+        assert!(first_failure(&owned, rules(), Some(owner)).is_none());
+
+        let views = [
+            account_with(false, false, false, 7),
+            account_with(false, false, false, 8),
+        ];
+        assert!(
+            first_failure(&views, rules(), Some(owner)) == Some(NaclacError::ConstraintOwner.err(4))
+        );
+    }
+}

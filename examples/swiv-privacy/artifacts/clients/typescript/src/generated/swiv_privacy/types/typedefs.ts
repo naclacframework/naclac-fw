@@ -6,6 +6,7 @@ import * as naclac from "@naclac-fw/client";
 /** Auto-generated from the program IDL. */
 export type BetStatus =
    { readonly kind: "Pending" }
+  | { readonly kind: "Delegated" }
   | { readonly kind: "Active" }
   | { readonly kind: "Resolved" }
   | { readonly kind: "Claimed" };

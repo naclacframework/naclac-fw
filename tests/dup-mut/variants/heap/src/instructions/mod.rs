@@ -1,4 +1,6 @@
 pub mod check_read_only_dup;
+pub mod check_remaining_owner_rent;
+pub mod check_remaining_rules;
 pub mod init_vault_a;
 pub mod init_vault_b;
 pub mod init_vault_c;
@@ -9,6 +11,8 @@ pub mod touch_triple_partial_alias;
 pub mod touch_boxed_vault;
 
 pub use check_read_only_dup::*;
+pub use check_remaining_owner_rent::*;
+pub use check_remaining_rules::*;
 pub use init_vault_a::*;
 pub use init_vault_b::*;
 pub use init_vault_c::*;

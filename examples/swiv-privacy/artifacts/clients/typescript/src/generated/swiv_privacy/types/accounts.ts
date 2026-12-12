@@ -30,6 +30,7 @@ export interface Pool {
   title: string;
   poolId: bigint | number;
   stakeTokenMint: naclac.Address | string;
+  validator: naclac.Address | string;
   startTime: bigint | number;
   endTime: bigint | number;
   cutoffTime: bigint | number;

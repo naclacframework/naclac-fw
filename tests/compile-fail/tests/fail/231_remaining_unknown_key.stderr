@@ -1,4 +1,4 @@
-error: Naclac Error: a `Remaining` field accepts only `mut` and `slots = N` in `#[account(...)]`.
+error: Naclac Error: a `Remaining` field accepts only `mut`, `signer`, `executable`, `rent_exempt`, `owner = X` and `slots = N` in `#[account(...)]`.
  --> tests/fail/231_remaining_unknown_key.rs:9:15
   |
 9 |     #[account(seeds = [b"batch"])]

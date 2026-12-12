@@ -13,6 +13,7 @@ export interface CreatePoolArgs {
   endTime: bigint | number;
   maxAccuracyBuffer: bigint | number;
   convictionBonusBps: bigint | number;
+  validator: naclac.Address | string;
 }
 
 /** Accounts for the `createPool` instruction. */

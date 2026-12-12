@@ -18,6 +18,7 @@ pub struct Pool {
     pub title: crate::sdk_core_offchain::FixedString<128>,
     pub pool_id: u64,
     pub stake_token_mint: crate::sdk_core_offchain::Address,
+    pub validator: crate::sdk_core_offchain::Address,
     pub start_time: i64,
     pub end_time: i64,
     pub cutoff_time: i64,
@@ -44,6 +45,7 @@ pub struct Pool {
     pub title: crate::sdk_core_offchain::FixedString<128>,
     pub pool_id: u64,
     pub stake_token_mint: crate::sdk_core_offchain::Address,
+    pub validator: crate::sdk_core_offchain::Address,
     pub start_time: i64,
     pub end_time: i64,
     pub cutoff_time: i64,
@@ -69,6 +71,7 @@ const _: () = {
         ::sdk_core_offchain::Address > () + ::core::mem::size_of:: < crate
         ::sdk_core_offchain::FixedString < 128 > > () + ::core::mem::size_of:: < u64 > ()
         + ::core::mem::size_of:: < crate ::sdk_core_offchain::Address > () +
+        ::core::mem::size_of:: < crate ::sdk_core_offchain::Address > () +
         ::core::mem::size_of:: < i64 > () + ::core::mem::size_of:: < i64 > () +
         ::core::mem::size_of:: < i64 > () + ::core::mem::size_of:: < u64 > () +
         ::core::mem::size_of:: < u64 > () + ::core::mem::size_of:: < u64 > () +
@@ -92,6 +95,7 @@ const _: fn() = || {
     assert_impl::<crate::sdk_core_offchain::Address>();
     assert_impl::<crate::sdk_core_offchain::FixedString<128>>();
     assert_impl::<u64>();
+    assert_impl::<crate::sdk_core_offchain::Address>();
     assert_impl::<crate::sdk_core_offchain::Address>();
     assert_impl::<i64>();
     assert_impl::<i64>();
@@ -125,6 +129,7 @@ impl crate::sdk_core_offchain::PodValidate for Pool {
             128,
         > as crate::sdk_core_offchain::PodValidate>::TRIVIAL
         && <u64 as crate::sdk_core_offchain::PodValidate>::TRIVIAL
+        && <crate::sdk_core_offchain::Address as crate::sdk_core_offchain::PodValidate>::TRIVIAL
         && <crate::sdk_core_offchain::Address as crate::sdk_core_offchain::PodValidate>::TRIVIAL
         && <i64 as crate::sdk_core_offchain::PodValidate>::TRIVIAL
         && <i64 as crate::sdk_core_offchain::PodValidate>::TRIVIAL
@@ -170,6 +175,11 @@ impl crate::sdk_core_offchain::PodValidate for Pool {
         <crate::sdk_core_offchain::Address as crate::sdk_core_offchain::PodValidate>::validate_bytes(
             &bytes[::core::mem::offset_of!(
                 Pool, stake_token_mint
+            )..][..::core::mem::size_of::<crate::sdk_core_offchain::Address>()],
+        )?;
+        <crate::sdk_core_offchain::Address as crate::sdk_core_offchain::PodValidate>::validate_bytes(
+            &bytes[::core::mem::offset_of!(
+                Pool, validator
             )..][..::core::mem::size_of::<crate::sdk_core_offchain::Address>()],
         )?;
         <i64 as crate::sdk_core_offchain::PodValidate>::validate_bytes(
@@ -272,6 +282,7 @@ pub struct PoolCpi {
     pub title: crate::sdk_core_cpi::FixedString<128>,
     pub pool_id: u64,
     pub stake_token_mint: crate::sdk_core_cpi::Address,
+    pub validator: crate::sdk_core_cpi::Address,
     pub start_time: i64,
     pub end_time: i64,
     pub cutoff_time: i64,
@@ -298,6 +309,7 @@ pub struct PoolCpi {
     pub title: crate::sdk_core_cpi::FixedString<128>,
     pub pool_id: u64,
     pub stake_token_mint: crate::sdk_core_cpi::Address,
+    pub validator: crate::sdk_core_cpi::Address,
     pub start_time: i64,
     pub end_time: i64,
     pub cutoff_time: i64,
@@ -323,6 +335,7 @@ const _: () = {
         ::sdk_core_cpi::Address > () + ::core::mem::size_of:: < crate
         ::sdk_core_cpi::FixedString < 128 > > () + ::core::mem::size_of:: < u64 > () +
         ::core::mem::size_of:: < crate ::sdk_core_cpi::Address > () +
+        ::core::mem::size_of:: < crate ::sdk_core_cpi::Address > () +
         ::core::mem::size_of:: < i64 > () + ::core::mem::size_of:: < i64 > () +
         ::core::mem::size_of:: < i64 > () + ::core::mem::size_of:: < u64 > () +
         ::core::mem::size_of:: < u64 > () + ::core::mem::size_of:: < u64 > () +
@@ -346,6 +359,7 @@ const _: fn() = || {
     assert_impl::<crate::sdk_core_cpi::Address>();
     assert_impl::<crate::sdk_core_cpi::FixedString<128>>();
     assert_impl::<u64>();
+    assert_impl::<crate::sdk_core_cpi::Address>();
     assert_impl::<crate::sdk_core_cpi::Address>();
     assert_impl::<i64>();
     assert_impl::<i64>();
@@ -379,6 +393,7 @@ impl crate::sdk_core_cpi::PodValidate for PoolCpi {
             128,
         > as crate::sdk_core_cpi::PodValidate>::TRIVIAL
         && <u64 as crate::sdk_core_cpi::PodValidate>::TRIVIAL
+        && <crate::sdk_core_cpi::Address as crate::sdk_core_cpi::PodValidate>::TRIVIAL
         && <crate::sdk_core_cpi::Address as crate::sdk_core_cpi::PodValidate>::TRIVIAL
         && <i64 as crate::sdk_core_cpi::PodValidate>::TRIVIAL
         && <i64 as crate::sdk_core_cpi::PodValidate>::TRIVIAL
@@ -424,6 +439,11 @@ impl crate::sdk_core_cpi::PodValidate for PoolCpi {
         <crate::sdk_core_cpi::Address as crate::sdk_core_cpi::PodValidate>::validate_bytes(
             &bytes[::core::mem::offset_of!(
                 PoolCpi, stake_token_mint
+            )..][..::core::mem::size_of::<crate::sdk_core_cpi::Address>()],
+        )?;
+        <crate::sdk_core_cpi::Address as crate::sdk_core_cpi::PodValidate>::validate_bytes(
+            &bytes[::core::mem::offset_of!(
+                PoolCpi, validator
             )..][..::core::mem::size_of::<crate::sdk_core_cpi::Address>()],
         )?;
         <i64 as crate::sdk_core_cpi::PodValidate>::validate_bytes(

@@ -32,6 +32,10 @@ export const ProgramErrors = {
   6026: { code: 6026, name: "InvalidTitle", message: "Invalid pool title." },
   6027: { code: 6027, name: "InvalidBet", message: "Invalid bet account or status." },
   6028: { code: 6028, name: "InvalidPoolStatus", message: "Invalid pool status." },
+  6029: { code: 6029, name: "BetNotDelegated", message: "Bet must be delegated before a prediction is placed." },
+  6030: { code: 6030, name: "BetNotPlaced", message: "Place a bet before updating it." },
+  6031: { code: 6031, name: "InvalidValidator", message: "Validator does not match the pool's validator." },
+  6032: { code: 6032, name: "UndelegationNotAllowed", message: "Bet can only be undelegated once scored after the pool ends, or by the admin." },
 } as const;
 
 export type ProgramErrorCode = keyof typeof ProgramErrors;

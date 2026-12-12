@@ -1,9 +1,9 @@
 use naclac_client::*;
 use dup_mut_client::{
     instructions::{
-        build_check_read_only_dup, build_init_vault_a, build_init_vault_b, build_init_vault_c,
+        build_check_read_only_dup, build_check_remaining_owner_rent, build_check_remaining_rules, build_init_vault_a, build_init_vault_b, build_init_vault_c,
         build_touch_pair_no_alias, build_touch_pair_with_alias, build_touch_remaining_vaults,
-        build_touch_triple_partial_alias, CheckReadOnlyDupAccounts, InitVaultAAccounts,
+        build_touch_triple_partial_alias, CheckReadOnlyDupAccounts, CheckRemainingOwnerRentAccounts, CheckRemainingRulesAccounts, InitVaultAAccounts,
         InitVaultBAccounts, InitVaultCAccounts, TouchPairNoAliasAccounts, TouchPairWithAliasAccounts,
         TouchRemainingVaultsAccounts, TouchTriplePartialAliasAccounts,
     },
@@ -507,4 +507,109 @@ fn a_read_only_typed_remaining_account_is_rejected_when_the_field_is_mut() {
     .send_and_confirm();
 
     assert_custom_code(result, 10101);
+}
+
+/// `signer` and `owner` on a `Remaining` field: the fee payer signs and is
+/// owned by the system program, so it passes both.
+#[test]
+fn a_signing_system_owned_remaining_account_passes_the_rules() {
+    let (provider, vault_a_pda, _) = setup();
+    let payer = provider.payer.address();
+
+    build_check_remaining_rules(
+        &provider,
+        PROGRAM_ID,
+        CheckRemainingRulesAccounts { first: vault_a_pda },
+    )
+    .remaining_accounts(vec![AccountMeta {
+        address: payer,
+        is_signer: true,
+        is_writable: true,
+    }])
+    .send_and_confirm()
+    .expect("a signing system-owned account must pass the rules");
+}
+
+/// A remaining account that did not sign fails the `signer` rule:
+/// 10000 + 1*100 + ConstraintSigner(2).
+#[test]
+fn a_remaining_account_that_did_not_sign_is_rejected_by_the_signer_rule() {
+    let (provider, vault_a_pda, vault_b_pda) = setup();
+
+    let result = build_check_remaining_rules(
+        &provider,
+        PROGRAM_ID,
+        CheckRemainingRulesAccounts { first: vault_a_pda },
+    )
+    .remaining_accounts(vec![AccountMeta {
+        address: vault_b_pda,
+        is_signer: false,
+        is_writable: false,
+    }])
+    .send_and_confirm();
+
+    assert_custom_code(result, 10102);
+}
+
+/// A system-owned account holding the rent-exempt minimum passes `owner` and
+/// `rent_exempt`: the fee payer.
+#[test]
+fn a_system_owned_rent_exempt_remaining_account_passes() {
+    let (provider, vault_a_pda, _) = setup();
+    let payer = provider.payer.address();
+
+    build_check_remaining_owner_rent(
+        &provider,
+        PROGRAM_ID,
+        CheckRemainingOwnerRentAccounts { first: vault_a_pda },
+    )
+    .remaining_accounts(vec![AccountMeta {
+        address: payer,
+        is_signer: false,
+        is_writable: false,
+    }])
+    .send_and_confirm()
+    .expect("a system-owned, rent-exempt account must pass");
+}
+
+/// A vault is rent-exempt but owned by this program, not the system program:
+/// 10000 + 1*100 + ConstraintOwner(4).
+#[test]
+fn a_remaining_account_with_the_wrong_owner_is_rejected_by_the_owner_rule() {
+    let (provider, vault_a_pda, vault_b_pda) = setup();
+
+    let result = build_check_remaining_owner_rent(
+        &provider,
+        PROGRAM_ID,
+        CheckRemainingOwnerRentAccounts { first: vault_a_pda },
+    )
+    .remaining_accounts(vec![AccountMeta {
+        address: vault_b_pda,
+        is_signer: false,
+        is_writable: false,
+    }])
+    .send_and_confirm();
+
+    assert_custom_code(result, 10104);
+}
+
+/// An address nothing ever funded is owned by the system program, so it passes
+/// `owner`, but holds no lamports: 10000 + 1*100 + ConstraintRentExempt(5).
+#[test]
+fn an_unfunded_remaining_account_is_rejected_by_the_rent_exempt_rule() {
+    let (provider, vault_a_pda, _) = setup();
+
+    let result = build_check_remaining_owner_rent(
+        &provider,
+        PROGRAM_ID,
+        CheckRemainingOwnerRentAccounts { first: vault_a_pda },
+    )
+    .remaining_accounts(vec![AccountMeta {
+        address: Keypair::new().address(),
+        is_signer: false,
+        is_writable: false,
+    }])
+    .send_and_confirm();
+
+    assert_custom_code(result, 10105);
 }
