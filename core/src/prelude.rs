@@ -278,6 +278,21 @@ pub fn account_handles(accounts: &'static [UncheckedAccountData]) -> &'static [U
 
 #[cfg(not(feature = "pinocchio"))]
 impl UncheckedAccount {
+    #[inline(always)]
+    pub fn is_signer(&self) -> bool {
+        self.0.is_signer
+    }
+
+    #[inline(always)]
+    pub fn is_writable(&self) -> bool {
+        self.0.is_writable
+    }
+
+    #[inline(always)]
+    pub fn is_executable(&self) -> bool {
+        self.0.executable
+    }
+
     /// Whether the account's data is empty. Fails with `AccountBorrowFailed`
     /// while the data is mutably borrowed. Must stay an inherent method: the
     /// SDK method of the same name, reached through `Deref`, panics instead.
