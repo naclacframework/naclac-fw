@@ -218,10 +218,7 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     }
     let force = |code: &str| {
         let mut code = code.to_string();
-        for (flag, forced) in [
-            ("is_writable", force_writable),
-            ("is_signer", force_signer),
-        ] {
+        for (flag, forced) in [("is_writable", force_writable), ("is_signer", force_signer)] {
             if forced {
                 let loop_head = "in remaining_accounts {\n";
                 let shadowed = format!("{loop_head}                let {flag} = true;\n");

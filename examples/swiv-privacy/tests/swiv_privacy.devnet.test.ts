@@ -225,15 +225,13 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
   }
 
   async function authenticate(signer: naclac.KeyPairSigner): Promise<Tee> {
-    const { token } = await sdk.getAuthToken(
-      TEE_URL,
-      signer.address as never,
-      async (message: Uint8Array) => {
+    const { token } = await withRetries(`signing ${signer.address} in to the TEE`, () =>
+      sdk.getAuthToken(TEE_URL, signer.address as never, async (message: Uint8Array) => {
         const [signatures] = await signer.signMessages([{ content: message, signatures: {} }]);
         const signature = signatures[signer.address];
         if (!signature) throw new Error("The signer returned no signature for the TEE challenge.");
         return signature as Uint8Array;
-      }
+      })
     );
     const url = `${TEE_URL}?token=${token}`;
     return {
@@ -284,7 +282,9 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
     provider = naclac.createProvider(DEVNET_RPC_URL, payer);
     l1 = new SwivPrivacyClient(provider);
 
-    const identity = await jsonRpc(TEE_URL, "getIdentity", []);
+    const identity = await withRetries("reading the TEE identity", () =>
+      jsonRpc(TEE_URL, "getIdentity", [])
+    );
     expectEqual(identity.result?.identity, TEE_VALIDATOR, "TEE validator identity");
 
     adminTee = await authenticate(payer);
@@ -501,10 +501,9 @@ describe("swiv_privacy on devnet: private bets through the MagicBlock TEE", () =
 
   it("6. keeps one bettor's bet unreadable to another", async () => {
     const aliceTee = alice.tee as Tee;
-    const response = await jsonRpc(aliceTee.url, "getAccountInfo", [
-      bob.bet,
-      { encoding: "base64" },
-    ]);
+    const response = await withRetries("asking the TEE for bob's bet", () =>
+      jsonRpc(aliceTee.url, "getAccountInfo", [bob.bet, { encoding: "base64" }])
+    );
     if (response.error === undefined && response.result?.value !== null) {
       throw new Error(`Privacy breach: alice read bob's bet through the TEE: ${JSON.stringify(response.result)}`);
     }
