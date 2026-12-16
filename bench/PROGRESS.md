@@ -216,6 +216,26 @@ If `anchor-next` links, the counter must move to the same branch (and be
 re-measured) so the Anchor v2 column uses one source; if it fails the same way,
 revert the escrow to `release-bump/2.0.0-rc.4`.
 
+## Fourth CI run (run 49916264278): `anchor-next` did not help
+
+- Anchor v2 escrow on `anchor-next` fails the same way as `release-bump`.
+- Anchor v1 escrow with `anchor-spl` trimmed to `token`/`mint`/`solana-v3`
+  passes clippy but still fails to link with the same crate: the `solana-v3`
+  feature itself enables `dep:spl-token-2022-interface-v3`, so the crate comes
+  back whatever `token_2022` does.
+- Newest releases: `spl-token-confidential-transfer-proof-extraction` 0.7.0 and
+  `spl-token-2022-interface` 4.0.0 (both 2026-10-28). Anchor v2 pins interface
+  `"2"` (-> proof-extraction ^0.5), Anchor v1's default cohort uses `^3` (-> ^0.6),
+  so neither reaches them from our manifests. Anchor v1 has a `solana-v4`
+  feature set that uses interface 4.0.0.
+- TEMPORARY non-gating job `diagnose-anchor-escrow` in `bench.yml` (remove it
+  when answered): v2 escrow at arch v2 and v1, v1 escrow at arch v2, and v1
+  escrow at arch v3 with the `solana-v4` feature set (a `sed` edit on a CI
+  checkout only).
+- User's plan if the dependency cannot be bumped: build ALL frameworks at the
+  highest arch where Anchor links (likely v2), and return to v3 once Anchor
+  fixes it. Do not mix architectures between columns.
+
 ## Anchor build settings (decided with the user)
 
 Rule from the user: benchmark what a normal user gets, with Anchor's defaults.
