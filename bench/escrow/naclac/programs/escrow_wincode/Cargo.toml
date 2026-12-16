@@ -1,0 +1,25 @@
+[package]
+name = "escrow_wincode"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+no-entrypoint = []
+cpi = ["no-entrypoint"]
+custom-heap = []
+custom-panic = []
+debug-mode = []
+idl-build = ["naclac-lang/idl-build"]
+default = ["solana", "wincode"]
+solana = ["naclac-lang/solana"]
+wincode = ["naclac-lang/wincode"]
+
+[dependencies]
+naclac-lang = { git = "https://github.com/naclacframework/naclac-fw", branch = "pending", default-features = false, features = ["token"] }
+
+[lints]
+workspace = true

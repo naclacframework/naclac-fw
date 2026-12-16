@@ -80,8 +80,10 @@ Anything a framework cannot match goes here, with the reason.
   (`PodU64`, `#[event(bytemuck)]`); Quasar zero-copy. The bytes the harness
   checks are identical in all of them (little-endian `u64`/`i64`, 32-byte
   address).
-- Anchor v2 is built with `default-features = false` (its `guardrails`
-  feature off), the same profile Anchor's own benchmarks use.
+- Anchor uses its default features (for v2, `guardrails` on). The one change
+  from an `anchor init` project is the `no-log-ix-name` feature, on by default
+  in the bench programs, so Anchor does not log the instruction name. Naclac
+  and Quasar log nothing outside events, and the spec only compares events.
 - How each framework verifies the counter PDA is its own: Anchor derives with
   `seeds`/`bump`, Naclac with `seeds` and `bump`, Quasar with
   `address = Counter::seeds(..)`. The spec only requires that an account that

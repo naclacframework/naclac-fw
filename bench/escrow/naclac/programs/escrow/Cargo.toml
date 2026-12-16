@@ -1,0 +1,24 @@
+[package]
+name = "escrow"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+no-entrypoint = []
+cpi = ["no-entrypoint"]
+custom-heap = []
+custom-panic = []
+debug-mode = []
+idl-build = ["naclac-lang/idl-build"]
+default = ["bytemuck"]
+bytemuck = ["naclac-lang/bytemuck"]
+
+[dependencies]
+naclac-lang = { git = "https://github.com/naclacframework/naclac-fw", branch = "pending", features = ["token"] }
+
+[lints]
+workspace = true

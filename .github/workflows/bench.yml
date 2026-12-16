@@ -1,7 +1,7 @@
-# Builds every implementation of the counter benchmark under bench/counter for
-# SBF, runs the harness over the built programs, and uploads results.json with
-# the git revisions each framework resolved to. Runs on pushes to pending that
-# touch the bench, or by hand.
+# Builds every implementation of each benchmark program under bench/ for SBF,
+# runs that program's harness over the built programs, and uploads results.json
+# with the git revisions each framework resolved to. Runs on pushes to pending
+# that touch a bench program, or by hand.
 
 name: Bench
 
@@ -12,6 +12,7 @@ on:
       - pending
     paths:
       - bench/counter/**
+      - bench/escrow/**
       - .github/workflows/bench.yml
 
 concurrency:
@@ -23,20 +24,36 @@ env:
 
 jobs:
   build:
-    name: build (${{ matrix.framework }})
+    name: build (${{ matrix.program }}, ${{ matrix.framework }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - framework: naclac
+          - program: counter
+            framework: naclac
             members: programs/counter programs/counter_zc programs/counter_borsh programs/counter_wincode programs/counter_wincode_pinocchio
-          - framework: anchor-v1
+          - program: counter
+            framework: anchor-v1
             members: .
-          - framework: anchor-v2
+          - program: counter
+            framework: anchor-v2
             members: .
-          - framework: quasar
+          - program: counter
+            framework: quasar
+            members: .
+          - program: escrow
+            framework: naclac
+            members: programs/escrow programs/escrow_zc programs/escrow_borsh programs/escrow_wincode programs/escrow_wincode_pinocchio
+          - program: escrow
+            framework: anchor-v1
+            members: .
+          - program: escrow
+            framework: anchor-v2
+            members: .
+          - program: escrow
+            framework: quasar
             members: .
     defaults:
       run:
@@ -45,6 +62,16 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Clippy the programs
+        env:
+          DIR: bench/${{ matrix.program }}/${{ matrix.framework }}
+        run: |
+          for member in ${{ matrix.members }}; do
+            cargo clippy --manifest-path "$DIR/$member/Cargo.toml" -- -D warnings
+          done
 
       - name: Cache Solana toolchain
         uses: actions/cache@v6
@@ -65,29 +92,34 @@ jobs:
         env:
           TOOLS_VERSION: v1.58
           ARCH: v3
+          DIR: bench/${{ matrix.program }}/${{ matrix.framework }}
         run: |
           for member in ${{ matrix.members }}; do
             cargo build-sbf \
-              --manifest-path "bench/counter/${{ matrix.framework }}/$member/Cargo.toml" \
+              --manifest-path "$DIR/$member/Cargo.toml" \
               --tools-version "$TOOLS_VERSION" \
               --arch "$ARCH" \
-              --sbf-out-dir "bench/counter/${{ matrix.framework }}/target/deploy"
+              --sbf-out-dir "$DIR/target/deploy"
           done
 
       - uses: actions/upload-artifact@v7
         with:
-          name: counter-${{ matrix.framework }}
+          name: ${{ matrix.program }}-${{ matrix.framework }}
           path: |
-            bench/counter/${{ matrix.framework }}/target/deploy/*.so
-            bench/counter/${{ matrix.framework }}/Cargo.lock
+            bench/${{ matrix.program }}/${{ matrix.framework }}/target/deploy/*.so
+            bench/${{ matrix.program }}/${{ matrix.framework }}/Cargo.lock
           retention-days: 7
           if-no-files-found: error
 
   harness:
-    name: harness
+    name: harness (${{ matrix.program }})
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [counter, escrow]
     defaults:
       run:
         shell: bash
@@ -95,64 +127,71 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: bench/counter/harness
+          workspaces: bench/${{ matrix.program }}/harness
 
       - uses: actions/download-artifact@v8
         with:
-          name: counter-naclac
-          path: bench/counter/naclac
+          name: ${{ matrix.program }}-naclac
+          path: bench/${{ matrix.program }}/naclac
 
       - uses: actions/download-artifact@v8
         with:
-          name: counter-anchor-v1
-          path: bench/counter/anchor-v1
+          name: ${{ matrix.program }}-anchor-v1
+          path: bench/${{ matrix.program }}/anchor-v1
 
       - uses: actions/download-artifact@v8
         with:
-          name: counter-anchor-v2
-          path: bench/counter/anchor-v2
+          name: ${{ matrix.program }}-anchor-v2
+          path: bench/${{ matrix.program }}/anchor-v2
 
       - uses: actions/download-artifact@v8
         with:
-          name: counter-quasar
-          path: bench/counter/quasar
+          name: ${{ matrix.program }}-quasar
+          path: bench/${{ matrix.program }}/quasar
+
+      - name: Clippy the harness
+        run: |
+          cargo clippy --manifest-path bench/${{ matrix.program }}/harness/Cargo.toml \
+            --all-targets -- -D warnings
 
       - name: Run the harness
         run: |
           mkdir -p bench-results
-          cargo run --release --manifest-path bench/counter/harness/Cargo.toml -- \
-            bench/counter bench-results/counter.json
+          cargo run --release --manifest-path bench/${{ matrix.program }}/harness/Cargo.toml -- \
+            bench/${{ matrix.program }} bench-results/${{ matrix.program }}.json
 
       - name: Record the resolved sources
         run: |
           {
             echo "git sources:"
-            grep -h 'source = "git+' bench/counter/*/Cargo.lock | sort -u
+            grep -h 'source = "git+' bench/${{ matrix.program }}/*/Cargo.lock | sort -u
             echo
             echo "anchor-lang releases:"
-            grep -h -A1 '^name = "anchor-lang"$' bench/counter/anchor-v1/Cargo.lock
-          } | tee bench-results/counter-sources.txt
+            grep -h -A1 '^name = "anchor-lang"$' bench/${{ matrix.program }}/anchor-v1/Cargo.lock
+          } | tee bench-results/${{ matrix.program }}-sources.txt
 
       - name: Summary
         run: |
           {
-            echo "### Counter bench"
+            echo "### ${{ matrix.program }} bench"
             echo
             echo '```json'
-            cat bench-results/counter.json
+            cat bench-results/${{ matrix.program }}.json
             echo '```'
             echo
             echo '```'
-            cat bench-results/counter-sources.txt
+            cat bench-results/${{ matrix.program }}-sources.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: counter-results
+          name: ${{ matrix.program }}-results
           path: bench-results/
           retention-days: 30
           if-no-files-found: error

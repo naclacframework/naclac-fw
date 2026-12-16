@@ -100,7 +100,102 @@ Spec: `bench/counter/SPEC.md`.
 - `.so` expected at `<fw>/target/deploy/*.so` for each workspace; the harness
   fails with a clear message if one is missing.
 
-## Next step
+## Counter: CI result
+
+Bench run 49869709541 (commit `2bd455e`) passed: all 8 implementations built
+and passed every harness check. Results are recorded in
+`bench/counter/RESULTS.md` and `bench/counter/results.json`, and the Counter
+tables and `BenchChart` data in `website/docs/benchmarks.mdx` are filled from
+them. Reproduce-section and Tool versions table in the docs page are updated
+(platform-tools compiler version and Solana CLI version are not in the CI log,
+so they are not stated).
+
+`examples/counter` is cut to the pinocchio + bytemuck `counter` program: the
+four other program folders, their generated clients, IDLs and deploy outputs,
+their kit/legacy tests, the stale `cu.md` and their `Naclac.toml` entries are
+removed. Not compiled or tested yet; CI (`ci.yml` / `suites.yml`) will show if
+anything still depended on them.
+
+Counter is complete.
+
+## CI gates (decided with the user)
+
+Order in `.github/workflows/bench.yml`: per program, `cargo clippy --manifest-path
+<member>/Cargo.toml -- -D warnings`, then the SBF build; then in the harness job
+`cargo clippy --manifest-path <program>/harness/Cargo.toml --all-targets --
+-D warnings`, then the harness run. A warning in any of them fails the job.
+Warnings are fixed, never allowed. Clippy only lints the local crates (git and
+registry dependencies are capped by cargo). Unverified until the first run:
+that every program crate passes a host `cargo clippy` (they are `no_std`
+cdylibs).
+
+## Anchor build settings (decided with the user)
+
+Rule from the user: benchmark what a normal user gets, with Anchor's defaults.
+Anchor's own template (`cli/src/template.rs`) writes a plain `anchor-lang`
+dependency, so default features apply (v2: `guardrails` on). The first Counter
+run also set `default-features = false` on Anchor v2, copied from Anchor's own
+bench; that is removed. The one deliberate change from the template is
+`no-log-ix-name` on by default in the Anchor bench programs, so the
+instruction name is not logged (a user can switch it off in one line, and
+Naclac and Quasar log nothing outside events). The Anchor v2 `pinocchio`
+dependency was also dropped; the template has none.
+
+STALE until the Bench workflow is rerun on the new commit: the Anchor v2
+column in `bench/counter/RESULTS.md`, `bench/counter/results.json` and
+`website/docs/benchmarks.mdx` (tables and `BenchChart` data), because the
+guardrails are now on. Anchor v1 should be unchanged (it only ever had
+`no-log-ix-name`). After the rerun: update all three, and drop "`guardrails`
+off" from the Anchor v2 row of the "What each column is" table in
+`RESULTS.md`. Naclac and Quasar numbers should not change.
+
+## Escrow: status
+
+`bench/escrow/SPEC.md` is written and approved by the user. All 8 programs
+(`bench/escrow/{naclac,anchor-v1,anchor-v2,quasar}`) and the harness
+(`bench/escrow/harness`) are written but NOT yet compiled or run. `bench.yml`
+now builds and measures both Counter and Escrow (`program` matrix dimension).
+Expect compile errors on the first CI run: the Anchor v2 token API
+(`TokenCpiExt`, `token::mint` constraints with `token` imported by name,
+`address = escrow_state.mint_a @ Err` on the mint fields), Quasar
+`has_one(..) @ Err` ordering with `close(dest = ..)`, and Naclac `seeds` with a
+literal prefix plus `id: u64`. Anchor v2's `#[instruction(id)]` argument used
+only in seeds may produce an `unused_variables` warning from the generated
+code; it must be reported, not allowed.
+
+Confirmed facts (read from source):
+
+- Naclac rejects an account that repeats an earlier declared account unless the
+  field is `dup` (`core/src/cursor.rs` `DuplicateSlots::check`,
+  `ConstraintDuplicateAccount` / `ConstraintDuplicateMutableAccount`; both
+  runtimes use `UNIQUE_MASK`). So `make` with `mint_a == mint_b` and `take`
+  with `taker == maker` fail while parsing; the Naclac escrow needs no
+  explicit check.
+- Quasar's fast path compares the 4-byte account header to one that requires
+  the non-duplicate marker `0xFF`; `parse_account_dup` only accepts a duplicate
+  for an explicit `dup` field. Its example still has an explicit
+  `mint_a != mint_b` check, which looks redundant. Not yet proven: the harness
+  must show Quasar rejects both duplicate cases without the explicit check.
+- Anchor v1 checks duplicates only among mutable fields of types that write
+  back on exit (`lang/syn/.../try_accounts.rs`), so it needs explicit checks.
+- Anchor v2 (`lang-v2/src/cursor.rs` `next`, `accounts/slab.rs`): a repeated
+  account resolves to the earlier view with no error; only a second borrow of
+  an exclusively borrowed `Account<T>` fails (`AccountBorrowFailed`). Two
+  read-only `Account<Mint>` or a `Signer` plus an `UncheckedAccount` are
+  accepted, so v2 needs explicit checks too.
+- Quasar `escrow-state` is the matching Quasar example (the `escrow` example
+  is a different, ATA-creating design). Its `make` account order differs from
+  Naclac's; `take` and `cancel` match. Its error enum has an extra unused
+  `Unauthorized` and `ZeroAmount` is 6002, so the bench copy drops
+  `Unauthorized`.
+- Anchor v1 needs `anchor-spl =1.2.2`; Anchor v2 has `anchor-spl` in
+  `spl-v2/` (same package name, so rename the dependency keys).
+
+Next: user reviews SPEC, then write the 8 programs, extend the harness (raw SPL
+mint and token account bytes, balances, closes), generalise `bench.yml` to a
+program dimension, then `examples/escrow` cut and docs.
+
+## Next step (older notes below; item 3 and 4 are the open ones)
 
 1. Build flags match `naclac build` (`cli/src/commands/build.rs`): one
    `cargo build-sbf --manifest-path <program>/Cargo.toml --tools-version v1.58
