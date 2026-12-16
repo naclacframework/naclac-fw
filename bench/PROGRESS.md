@@ -190,6 +190,32 @@ Actions taken (agreed with the user):
   question is answered. Options after that: drop `anchor-spl` in the v2 escrow
   for direct `pinocchio-token` CPIs, or report "does not build for SBPF v3".
 
+## Third CI run (run 49913954756)
+
+- Diagnostic result: the Anchor v2 escrow BUILDS with `--arch v0` and FAILS to
+  link with `--arch v3` (same `spl_token_confidential_transfer_proof_extraction`
+  incompatible-object error). The failure is specific to SBPF v3. The
+  diagnostic job is removed from `bench.yml`.
+- Anchor v1 escrow failed at clippy: `anchor-spl` needs exactly one of
+  `solana-v3` / `solana-v4`, and `default-features = false` had dropped
+  `solana-v3`. Added back (`features = ["token", "mint", "solana-v3"]`).
+- Open decision for the Anchor v2 escrow on v3 (see the conversation): direct
+  `pinocchio-token` CPIs instead of `anchor-spl`, or report that it does not
+  build for SBPF v3. Building it for v0 is NOT acceptable for the results
+  (different architecture from every other column).
+
+## Anchor v2 escrow: trying `anchor-next`
+
+On the user's request, `bench/escrow/anchor-v2` now depends on branch
+`anchor-next` of `otter-sec/anchor` (commit `f27abd7`, 2026-12-10, same
+`2.0.0-rc.4` label, same package names) to see whether the SBPF v3 link failure
+is fixed there. Its `spl-v2/Cargo.toml` has the same unconditional
+`spl-token-2022-interface = "2"` dependency, so a fix is not expected from the
+dependency list. `bench/counter/anchor-v2` stays on `release-bump/2.0.0-rc.4`.
+If `anchor-next` links, the counter must move to the same branch (and be
+re-measured) so the Anchor v2 column uses one source; if it fails the same way,
+revert the escrow to `release-bump/2.0.0-rc.4`.
+
 ## Anchor build settings (decided with the user)
 
 Rule from the user: benchmark what a normal user gets, with Anchor's defaults.

@@ -111,46 +111,6 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  diagnose-anchor-v2-arch:
-    name: diagnose anchor-v2 escrow (arch ${{ matrix.arch }})
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [v0, v3]
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Solana toolchain
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.local/share/solana
-            ~/.cache/solana
-          key: solana-${{ runner.os }}-platform-tools-v1.58
-
-      - name: Install Solana CLI
-        run: |
-          if [ ! -x "$HOME/.local/share/solana/install/active_release/bin/cargo-build-sbf" ]; then
-            sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
-          fi
-          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
-
-      - name: Build the Anchor v2 escrow
-        run: |
-          cargo build-sbf \
-            --manifest-path bench/escrow/anchor-v2/Cargo.toml \
-            --tools-version v1.58 \
-            --arch ${{ matrix.arch }} \
-            --sbf-out-dir bench/escrow/anchor-v2/target/deploy-${{ matrix.arch }}
-
   harness:
     name: harness (${{ matrix.program }})
     needs: build

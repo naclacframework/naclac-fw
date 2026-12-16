@@ -19,8 +19,8 @@ cpi = ["no-entrypoint"]
 idl-build = []
 
 [dependencies]
-anchor-lang = { git = "https://github.com/otter-sec/anchor", branch = "release-bump/2.0.0-rc.4" }
-anchor-spl = { git = "https://github.com/otter-sec/anchor", branch = "release-bump/2.0.0-rc.4" }
+anchor-lang = { git = "https://github.com/otter-sec/anchor", branch = "anchor-next" }
+anchor-spl = { git = "https://github.com/otter-sec/anchor", branch = "anchor-next" }
 
 [lints.rust.unexpected_cfgs]
 level = "warn"
