@@ -295,6 +295,112 @@ Remaining:
    Escrow bench back to `--arch v3`, remeasure, update RESULTS, docs and the
    "Why arch v2" notes.
 
+## Treasury: findings before the spec
+
+- The docs page is already current: only the Treasury cells (12 instructions
+  plus the size row, on both tabs) are still `Pending`.
+- Upstream Quasar (`b0de7db` and the current master head) has only `escrow`,
+  `multisig` and `vault`; there is NO upstream `treasury`. The Quasar Treasury
+  and the Anchor v2 Treasury (`bench/programs/treasury/anchor-v2` with its
+  `DEVIATIONS.md`) exist only in the user's local checkouts; both are the
+  user's own ports of the Naclac Treasury. There is no Anchor v1 Treasury.
+  The local Quasar checkout is dirty, so the local Quasar port may not match
+  the upstream API CI builds.
+- Naclac `examples/Treasury` is ONE program (pinocchio runtime, bytemuck
+  layout, 12 instructions, discriminators 1-12, accounts with discriminators
+  1-3, 18 errors from 6000). The docs table needs Naclac Treasury on all five
+  runtime/layout pairs, so four more Naclac variants are needed.
+- `FixedVec`, `ZcEnum` and `Bool` live in the `naclac-pod` crate and have no
+  borsh or wincode impls (grep finds none), so the existing source can only
+  build with the bytemuck layout. The borsh and wincode variants need heap
+  types (`Vec`, plain enum, `bool`) and their own state definitions.
+- The Treasury exercises: fixed-capacity vector (members, approvals), enum
+  state, optional account (`note` in `propose`), remaining accounts (`approve`),
+  realloc (`resize_note`), close (`close_proposal`), self-CPI event
+  (`execute`), return data (`execute` returns the vault lamports), signed
+  lamport transfer from a PDA, unsigned transfer (`deposit`), relation
+  constraints between accounts.
+- State bytes differ by layout (FixedVec is a `u16` length plus 5 x 32 bytes;
+  a heap `Vec` is not), so the Treasury spec should be defined by behaviour
+  (outcomes, errors, events, return data, lamports, closed accounts, account
+  sizes) and not by state bytes. The harness would then not decode state.
+
+## Treasury: decisions and status
+
+User decisions: the spec is defined by behaviour (the harness never decodes an
+account); framework-level error codes are asserted per framework (read from
+source where possible; unknown ones are printed by the harness and tightened
+from CI output); arch v3; each layout and framework uses its natural types
+(bytemuck: `FixedVec`/`ZcEnum`/`Bool`; borsh, wincode, Anchor v1: `Vec`, plain
+enum, `bool`).
+
+`bench/treasury/SPEC.md` is written and NOT yet reviewed by the user. No
+programs or harness yet. Design notes: 8-byte sha256 discriminators for
+instructions, accounts and events (the Naclac example uses 1-byte custom ones;
+the bench uses the default like Counter and Escrow); every account created at
+maximum capacity so only `resize_note` changes a size; the note is 57 bytes;
+the `execute` event is a self-CPI and the harness checks only the end of the
+inner instruction data (the tag differs per framework); the harness grinds keys
+so every searched PDA has bump 255.
+
+Security review of the Naclac Treasury (user asked for it; "hackers must not
+penetrate"). Added to the spec, for every implementation: (1) `execute` requires
+the executor to be a current member (`NotAMember`); (2) `execute` counts only
+approvals by current members (removing a member did not revoke their approvals);
+(3) `execute` rejects `recipient == vault` (Naclac gets it from its duplicate
+account check; the others need an explicit check; otherwise the payout moves
+nothing but still reduces `total_deposited`); (4) `resize_note` requires
+`new_space >= 57`, new error `InvalidSpace` = 6018. Considered, not added:
+`approve` while paused, threshold above member count, stale approvals filling
+the 5 approval slots (jams one proposal, cannot move funds).
+`examples/Treasury` has the same gaps. By the "fix everywhere" rule it must get
+the same four changes (surfaced to the user; do it when the example is cut).
+
+STATUS UPDATE 2: the Treasury harness is written (`bench/treasury/harness`) and
+`treasury` is in the harness-job matrix of `bench.yml`, so the next push builds,
+lints and tests all of it. Nothing of Treasury has been compiled yet. The harness
+asserts exact codes for every `TreasuryError` and for `MissingRequiredSignature`
+(approve); for framework-level failures (seeds, relations, missing signature,
+duplicate account, invalid status byte, account already exists) it asserts only
+that the transaction fails and prints `observed <key> | <case> | <error>` so the
+real codes can be read from the CI log and then pinned per framework. It grinds
+the admin so treasury, vault and proposal-0 bumps are 255, and a member whose
+note-0 bump is 255. It measures all 12 instructions (approve with 2 approvers).
+
+STATUS UPDATE: all 8 Treasury programs are now written (Naclac x5, Anchor v1,
+Anchor v2, Quasar) and all 4 frameworks are in the `bench.yml` build matrix
+(arch v3); the harness is next and the harness-job matrix does not list
+treasury yet. Notes: Anchor v2 uses `anchor_lang::system_program::transfer`
+(the ergonomic path), not the direct `pinocchio_system` call of the local port;
+`from`/`to` duplicate check in Anchor v2 `merge_notes` is left to its borrow
+tracking and in Quasar/Naclac to the structural duplicate check (the harness
+must confirm each); `recipient != vault` is explicit in Anchor v1 and v2 only.
+Quasar keeps the local port's `abort` shim and host-only `wincode = "0.4"`
+dependency, and pins `zeropod = "=0.3.3"` as in the escrow.
+
+(older status) the 5 Naclac Treasury variants are written under
+`bench/treasury/naclac/programs/{treasury, treasury_zc, treasury_borsh,
+treasury_wincode, treasury_wincode_pinocchio}` (zero-copy source in `treasury` and
+`treasury_zc`, heap source in the other three; heap uses `#[max_len(5)] Vec<Address>`,
+a plain `#[defined_type]` enum and `bool`). They are NOT compiled yet. Added only
+the `treasury`/`naclac` entry to the `bench.yml` build matrix (not to the harness
+matrix) for an early compile + clippy check; `ARCH` stays v3 for treasury.
+Program ids reuse known-valid ids from the Counter bench (separate svm per
+program, so no clash): treasury `2bfcZf...` (the example's), zc `3377S5...`,
+borsh `BKPVSL...`, wincode `DDmzYu...`, wincode_pinocchio `2RwdRp...`.
+Not yet written: Anchor v1, Anchor v2, Quasar, the harness, matrix entries for
+the other frameworks, docs, the `examples/Treasury` cut and its four security
+fixes. Things to check on the first CI run: `#[defined_type]` enum derives for
+heap (`Copy, PartialEq, Eq`), `FixedVec::iter().filter(..)` closure types, and
+the `#[max_len(5)]` literal.
+
+The user approved the spec. Next: the 5 Naclac variants (bytemuck keeps
+`FixedVec`; borsh and wincode need `Vec`, plain enum and `bool` — first check how
+Naclac heap layouts size an account with a `Vec` and what `max_len`-style
+attribute they need), Anchor v1 (new), Anchor v2 and Quasar (start from the
+user's local ports, adapted to upstream APIs), the harness, `bench.yml`
+matrix entries (treasury, arch v3), docs, `examples/Treasury` cut.
+
 ## Why the Anchor v2 escrow `take` costs about twice its `make`
 
 Finding (read from source; not profiled, so the split is estimated):
