@@ -7,12 +7,12 @@
 !.env.example
 *.md
 /website
-/examples/magicblock-labs/delegation-program
-/examples/magicblock-labs/ephemeral-rollups-sdk
-/examples/magicblock-labs/magicblock-validator
-/examples/pump-fun-program/pump-public-docs
-/examples/clear-msig
-/examples/Protocol-v2
+/bench/unfinished/magicblock-labs/delegation-program
+/bench/unfinished/magicblock-labs/ephemeral-rollups-sdk
+/bench/unfinished/magicblock-labs/magicblock-validator
+/bench/unfinished/pump-fun-program/pump-public-docs
+/bench/unfinished/clear-msig
+/bench/unfinished/Protocol-v2
 /explorer
 /metadata/mpl-core
 *.log
@@ -25,6 +25,7 @@ node_modules/
 /tests/*/artifacts/
 
 !/client/README.md
+!/bench/**/*.md
 /tests/realloc/programs/
 /tests/realloc/Naclac.toml
 /tests/discriminator/programs/

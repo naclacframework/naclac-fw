@@ -1,0 +1,158 @@
+# Builds every implementation of the counter benchmark under bench/counter for
+# SBF, runs the harness over the built programs, and uploads results.json with
+# the git revisions each framework resolved to. Runs on pushes to pending that
+# touch the bench, or by hand.
+
+name: Bench
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - pending
+    paths:
+      - bench/counter/**
+      - .github/workflows/bench.yml
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (${{ matrix.framework }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - framework: naclac
+            members: programs/counter programs/counter_zc programs/counter_borsh programs/counter_wincode programs/counter_wincode_pinocchio
+          - framework: anchor-v1
+            members: .
+          - framework: anchor-v2
+            members: .
+          - framework: quasar
+            members: .
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Solana toolchain
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: solana-${{ runner.os }}-platform-tools-v1.58
+
+      - name: Install Solana CLI
+        run: |
+          if [ ! -x "$HOME/.local/share/solana/install/active_release/bin/cargo-build-sbf" ]; then
+            sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
+          fi
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+
+      - name: Build the programs
+        env:
+          TOOLS_VERSION: v1.58
+          ARCH: v3
+        run: |
+          for member in ${{ matrix.members }}; do
+            cargo build-sbf \
+              --manifest-path "bench/counter/${{ matrix.framework }}/$member/Cargo.toml" \
+              --tools-version "$TOOLS_VERSION" \
+              --arch "$ARCH" \
+              --sbf-out-dir "bench/counter/${{ matrix.framework }}/target/deploy"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: counter-${{ matrix.framework }}
+          path: |
+            bench/counter/${{ matrix.framework }}/target/deploy/*.so
+            bench/counter/${{ matrix.framework }}/Cargo.lock
+          retention-days: 7
+          if-no-files-found: error
+
+  harness:
+    name: harness
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bench/counter/harness
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: counter-naclac
+          path: bench/counter/naclac
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: counter-anchor-v1
+          path: bench/counter/anchor-v1
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: counter-anchor-v2
+          path: bench/counter/anchor-v2
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: counter-quasar
+          path: bench/counter/quasar
+
+      - name: Run the harness
+        run: |
+          mkdir -p bench-results
+          cargo run --release --manifest-path bench/counter/harness/Cargo.toml -- \
+            bench/counter bench-results/counter.json
+
+      - name: Record the resolved sources
+        run: |
+          {
+            echo "git sources:"
+            grep -h 'source = "git+' bench/counter/*/Cargo.lock | sort -u
+            echo
+            echo "anchor-lang releases:"
+            grep -h -A1 '^name = "anchor-lang"$' bench/counter/anchor-v1/Cargo.lock
+          } | tee bench-results/counter-sources.txt
+
+      - name: Summary
+        run: |
+          {
+            echo "### Counter bench"
+            echo
+            echo '```json'
+            cat bench-results/counter.json
+            echo '```'
+            echo
+            echo '```'
+            cat bench-results/counter-sources.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: counter-results
+          path: bench-results/
+          retention-days: 30
+          if-no-files-found: error
