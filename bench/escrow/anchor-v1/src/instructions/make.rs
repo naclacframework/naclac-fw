@@ -58,7 +58,7 @@ pub fn make(ctx: Context<Make>, _id: u64, amount_a: u64, amount_b: u64) -> Resul
 
     token::transfer_checked(
         CpiContext::new(
-            ctx.accounts.token_program.to_account_info(),
+            ctx.accounts.token_program.key(),
             TransferChecked {
                 from: ctx.accounts.maker_token_account_a.to_account_info(),
                 mint: ctx.accounts.mint_a.to_account_info(),

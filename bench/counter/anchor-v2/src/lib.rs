@@ -7,7 +7,7 @@ pub mod events;
 pub mod instructions;
 pub mod state;
 
-pub use instructions::*;
+use instructions::*;
 
 declare_id!("66666666666666666666666666666666666666666666");
 

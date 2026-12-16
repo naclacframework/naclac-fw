@@ -129,6 +129,44 @@ registry dependencies are capped by cargo). Unverified until the first run:
 that every program crate passes a host `cargo clippy` (they are `no_std`
 cdylibs).
 
+## First CI run with the clippy gate (run 49906133016)
+
+Passed clippy and the SBF build: all Naclac programs (counter and escrow, 10
+members), counter on Anchor v2 and Quasar. Failed at clippy:
+
+- Anchor v1, counter and escrow: `ambiguous_glob_reexports` from
+  `pub use instructions::*;` next to the `#[program]` exports. Fixed by a
+  private `use instructions::*;`, as Naclac and Quasar already had. Applied to
+  Anchor v2 as well so the four frameworks stay identical.
+- Anchor v1 escrow: `CpiContext::new` / `new_with_signer` take the program
+  `Pubkey` in anchor-lang 1.2.2, not an `AccountInfo`. Now
+  `ctx.accounts.token_program.key()`.
+- Anchor v2 escrow: `unused variable: id` on `#[instruction(id: u64)]`, from
+  Anchor's own generated `exit_accounts` (Anchor's Treasury bench allows the
+  lint in its crate for the same reason). Fixed without an `allow` by naming
+  the argument `_id` in the attribute and in the seeds that read it, which is
+  the compiler's own suggestion. Reported to the user.
+- Quasar escrow: `PodU64: SchemaWrite<..>` not satisfied. Cause: upstream
+  Quasar at `b0de7db` has `quasar-lang` on `wincode 0.4`, and a fresh resolve
+  picks `zeropod 0.3.6` (wincode ^0.5.5), so the two `wincode` versions
+  disagree. This is an upstream problem: it does not build from a fresh
+  resolve. Quasar's own `Cargo.lock` pins `zeropod 0.3.3` (wincode 0.4.9).
+  Fixed in `bench/escrow/quasar/Cargo.toml` only, with `zeropod = "=0.3.3"`
+  (`zeropod 0.3.3` has the `PodU64` methods the bench uses). The counter
+  Quasar bench builds without it and is left unpinned. No lockfiles are
+  committed. The user permitted a lint `allow` for this one dependency in the
+  Quasar escrow only, if cargo's `unused_dependencies` warning fires for it;
+  none has been added. Add `[lints.cargo] unused_dependencies = "allow"` to
+  that one Cargo.toml only if CI shows the warning.
+
+IMPORTANT: the user's local `quasar-master` checkout has uncommitted edits
+(`git status` shows `lang/Cargo.toml`, `spl/Cargo.toml` and others modified, and
+examples that do not exist upstream such as `escrow-state`, `counter`,
+`treasury`). Upstream `b0de7db` has only `escrow`, `multisig` and `vault`.
+Anything read from the local checkout may differ from what CI builds. Upstream
+`quasar-spl` does have `TokenCpi::transfer_checked` and a `token(mint, authority)`
+behaviour with a `check` path, so the Quasar escrow API matches.
+
 ## Anchor build settings (decided with the user)
 
 Rule from the user: benchmark what a normal user gets, with Anchor's defaults.

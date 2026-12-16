@@ -48,7 +48,7 @@ pub fn cancel(ctx: Context<Cancel>, id: u64) -> Result<()> {
 
     token::transfer_checked(
         CpiContext::new_with_signer(
-            ctx.accounts.token_program.to_account_info(),
+            ctx.accounts.token_program.key(),
             TransferChecked {
                 from: ctx.accounts.vault_token_account.to_account_info(),
                 mint: ctx.accounts.mint_a.to_account_info(),
@@ -62,7 +62,7 @@ pub fn cancel(ctx: Context<Cancel>, id: u64) -> Result<()> {
     )?;
 
     token::close_account(CpiContext::new_with_signer(
-        ctx.accounts.token_program.to_account_info(),
+        ctx.accounts.token_program.key(),
         CloseAccount {
             account: ctx.accounts.vault_token_account.to_account_info(),
             destination: ctx.accounts.maker.to_account_info(),

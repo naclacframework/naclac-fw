@@ -26,6 +26,7 @@ idl-build = ["quasar-lang/idl-build"]
 [dependencies]
 quasar-lang = { git = "https://github.com/blueshift-gg/quasar", branch = "master" }
 quasar-spl = { git = "https://github.com/blueshift-gg/quasar", branch = "master" }
+zeropod = "=0.3.3"
 
 [profile.release]
 opt-level = 3

@@ -8,7 +8,7 @@ use {
 };
 
 #[derive(Accounts)]
-#[instruction(id: u64)]
+#[instruction(_id: u64)]
 pub struct Cancel {
     #[account(mut)]
     pub maker: Signer,
@@ -18,7 +18,7 @@ pub struct Cancel {
 
     #[account(
         mut,
-        seeds = [b"escrow", maker.address().as_ref(), &id.to_le_bytes()],
+        seeds = [b"escrow", maker.address().as_ref(), &_id.to_le_bytes()],
         bump = escrow_state.bump,
         close = maker,
     )]

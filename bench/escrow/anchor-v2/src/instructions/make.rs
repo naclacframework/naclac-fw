@@ -8,7 +8,7 @@ use {
 };
 
 #[derive(Accounts)]
-#[instruction(id: u64)]
+#[instruction(_id: u64)]
 pub struct Make {
     #[account(mut)]
     pub maker: Signer,
@@ -19,7 +19,7 @@ pub struct Make {
     #[account(
         init,
         payer = maker,
-        seeds = [b"escrow", maker.address().as_ref(), &id.to_le_bytes()],
+        seeds = [b"escrow", maker.address().as_ref(), &_id.to_le_bytes()],
         bump
     )]
     pub escrow_state: Account<EscrowState>,
