@@ -23,7 +23,7 @@ use {
     std::{env, fs, path::Path},
 };
 
-type TxResult = Result<TransactionMetadata, FailedTransactionMetadata>;
+type TxResult = Result<TransactionMetadata, Box<FailedTransactionMetadata>>;
 
 const DISC_MAKE: [u8; 8] = [138, 227, 232, 77, 223, 166, 96, 197];
 const DISC_TAKE: [u8; 8] = [149, 226, 52, 104, 6, 142, 230, 39];
@@ -202,7 +202,7 @@ fn send(svm: &mut LiteSVM, instruction: Instruction, signer: &Keypair) -> TxResu
     );
     let transaction = VersionedTransaction::try_new(VersionedMessage::Legacy(message), &[signer])
         .unwrap_or_else(|_| panic!("could not sign the transaction"));
-    svm.send_transaction(transaction)
+    svm.send_transaction(transaction).map_err(Box::new)
 }
 
 fn make_instruction(

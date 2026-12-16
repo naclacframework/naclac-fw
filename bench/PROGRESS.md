@@ -262,6 +262,15 @@ Counter numbers: valid for Naclac, Quasar and Anchor v1. The Anchor v2 column
 is still stale (measured with `guardrails` off); it is refreshed by the next
 full run.
 
+## Sixth CI run (run 49919167102)
+
+All 8 builds passed (Counter on arch v3, Escrow on arch v2, both Anchor escrows
+included). Both harness jobs failed at the harness clippy gate on one lint,
+`clippy::result_large_err`: `send` returned `Result<_, FailedTransactionMetadata>`.
+Fixed without an `allow` by returning `Box<FailedTransactionMetadata>`
+(`TxResult`, `.map_err(Box::new)`) in both harnesses. The harnesses have not run
+yet; the first run will show whether every behaviour check holds.
+
 ## Anchor build settings (decided with the user)
 
 Rule from the user: benchmark what a normal user gets, with Anchor's defaults.
