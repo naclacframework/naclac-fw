@@ -303,7 +303,7 @@ export class LegacyMethodsBuilder {
         this._remainingAccounts = resolveRemainingList(key, def, val);
         continue;
       }
-      if (Array.isArray(val)) {
+      if (val !== null && typeof val !== "string" && !(val instanceof PublicKey)) {
         throw new Error(`[Naclac] Account "${key}" is one account, not a list. Pass an address.`);
       }
       if (val === null) {

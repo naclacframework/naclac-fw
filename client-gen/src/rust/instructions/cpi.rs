@@ -217,11 +217,21 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
         ));
     }
     let force = |code: &str| {
-        code.replace(
-            "*is_writable",
-            &format!("(*is_writable || {force_writable})"),
-        )
-        .replace("*is_signer", &format!("(*is_signer || {force_signer})"))
+        let mut code = code.to_string();
+        for (flag, forced) in [
+            ("is_writable", force_writable),
+            ("is_signer", force_signer),
+        ] {
+            if forced {
+                let loop_head = "in remaining_accounts {\n";
+                let shadowed = format!("{loop_head}                let {flag} = true;\n");
+                code = code
+                    .replacen(flag, "_", 1)
+                    .replace(&format!("*{flag}"), flag)
+                    .replacen(loop_head, &shadowed, 1);
+            }
+        }
+        code
     };
 
     // internal body
@@ -787,8 +797,9 @@ mod tests {
             code.contains("if remaining_accounts.len() > 61 {"),
             "{code}"
         );
-        assert!(code.contains("(*is_writable || true)"), "{code}");
-        assert!(code.contains("(*is_signer || false)"), "{code}");
+        assert!(code.contains("let is_writable = true;"), "{code}");
+        assert!(code.contains("if *is_signer {"), "{code}");
+        assert!(!code.contains("|| false"), "{code}");
         assert!(!code.contains("pub bets:"), "{code}");
     }
 
