@@ -271,6 +271,62 @@ Fixed without an `allow` by returning `Box<FailedTransactionMetadata>`
 (`TxResult`, `.map_err(Box::new)`) in both harnesses. The harnesses have not run
 yet; the first run will show whether every behaviour check holds.
 
+## Seventh CI run (run 49920083117, commit a9348cf): everything passes
+
+All builds, both clippy gates and both harnesses pass: Counter (arch v3) and
+Escrow (arch v2), 8 implementations each, every behaviour check holds.
+
+Done from this run: `bench/counter/RESULTS.md` and `results.json` refreshed (only
+the Anchor v2 column changed: it now has the guardrails on, 1,879 / 901 / 903
+CU, 12,672 bytes); `bench/escrow/RESULTS.md` and `results.json` written; the
+docs page has the Counter Anchor v2 column, both Escrow tables, the `BenchChart`
+data, the Naclac commit and the top note updated.
+
+Done: `examples/escrow` is cut to the pinocchio + bytemuck `escrow` only (the
+four variant programs, their generated clients, IDLs, on-chain IDLs, deploy
+outputs, kit/legacy tests, `cu.md` and the `Naclac.toml` entries are removed;
+`SIZE_INVESTIGATION.md` and `programs/escrow/tests/quasar_compare.txt` are the
+user's records and were left). Not compiled or tested; CI will show whether
+anything depended on the removed files.
+
+Remaining:
+1. Treasury (spec first, as for Counter and Escrow).
+2. When Anchor fixes the SBPF v3 link failure with its SPL crates: switch the
+   Escrow bench back to `--arch v3`, remeasure, update RESULTS, docs and the
+   "Why arch v2" notes.
+
+## Why the Anchor v2 escrow `take` costs about twice its `make`
+
+Finding (read from source; not profiled, so the split is estimated):
+
+- It is not `take` itself. Against Naclac (pinocchio, bytemuck) the Anchor v2
+  extra is `make` +5,076, `cancel` +8,617, `take` +13,131, which tracks the
+  number of token CPIs (1, 2, 3): about 4,300-4,500 CU extra per CPI.
+  Adding one unsigned transfer (`take` minus `cancel`) costs 1,453 CU in
+  Naclac, 1,418 in Quasar and 5,967 in Anchor v2.
+- Cause, in `anchor-spl` and `lang-v2` of `otter-sec/anchor` at
+  `release-bump/2.0.0-rc.4`, per token CPI:
+  - `TokenCpiExt::transfer_checked` builds the instruction with
+    `spl_token_2022::instruction::transfer_checked`, which allocates a
+    `Vec<AccountMeta>` and a `Vec<u8>` (`TokenInstruction::pack`) and checks
+    the program id.
+  - `CpiContext::invoke_ix` collects the handles into capacity vectors and
+    builds the optional-sentinel flags.
+  - `resolve_instruction_account_bindings` (`lang-v2/src/program.rs`) allocates
+    a `(accounts + 1) x (handles + 1)` table with `vec![false; rows * cols]`
+    and fills it with a nested loop that compares 32-byte addresses per cell. It
+    runs twice per CPI: in `validate_instruction_accounts` and in
+    `required_cpi_account_count`.
+  - Naclac and Quasar build a fixed-size call on the stack with no allocation.
+- Anchor's own v2 bench programs bypass this path: their Treasury, Multisig and
+  Vault ports call `pinocchio_system::instructions::Transfer { .. }.invoke()`
+  directly.
+- Anchor v1's per-CPI extra over Naclac (solana runtime) is smaller, about
+  2,000-2,700 CU, so the v2 ergonomic token CPI is slower than v1's.
+- Not proven: the exact CU of each part. To prove it, build a diagnostic copy
+  of the v2 escrow that calls `pinocchio_token` directly and compare. That copy
+  would not go into the results (the bench measures idiomatic Anchor).
+
 ## Anchor build settings (decided with the user)
 
 Rule from the user: benchmark what a normal user gets, with Anchor's defaults.

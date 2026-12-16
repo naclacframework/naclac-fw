@@ -10,7 +10,7 @@ The raw numbers, as machine-readable JSON, are in [results.json](results.json).
 
 ## How the numbers were produced
 
-- CI run: `Bench` workflow, run 49869709541, commit `2bd455e` of `pending`.
+- CI run: `Bench` workflow, run 49920083117, commit `a9348cf` of `pending`.
 - Every program is built one at a time with
   `cargo build-sbf --tools-version v1.58 --arch v3`, the flags `naclac build`
   passes.
@@ -26,7 +26,7 @@ The raw numbers, as machine-readable JSON, are in [results.json](results.json).
 
 | Framework | Source                                               | Revision                                   |
 | :-------- | :--------------------------------------------------- | :----------------------------------------- |
-| Naclac    | `naclacframework/naclac-fw`, branch `pending`        | `2bd455eadb309d14a5b6075d04f8a32a85aa50d5` |
+| Naclac    | `naclacframework/naclac-fw`, branch `pending`        | `a9348cfc0b57c17f531fc391e4db10357c7db105` |
 | Anchor v1 | crates.io `anchor-lang`                              | `=1.2.2`                                   |
 | Anchor v2 | `otter-sec/anchor`, branch `release-bump/2.0.0-rc.4` | `abde9c2e06048594c9d88bc6a28a8f23fa283967` |
 | Quasar    | `blueshift-gg/quasar`, branch `master`               | `b0de7db4cd271654a2dcf78807dd865e98e0b339` |
@@ -46,10 +46,10 @@ Anchor v1 uses borsh only.
 
 | Instruction            | Naclac bytemuck | Naclac wincode | Anchor v2 | Quasar |
 | :--------------------- | --------------: | -------------: | --------: | -----: |
-| `initialize`           |           1,779 |          1,798 |     1,863 |  1,868 |
-| `increment`            |             644 |            769 |       886 |    691 |
-| `decrement`            |             646 |            773 |       888 |    694 |
-| **`.so` size (bytes)** |           9,952 |         11,624 |    12,456 | 10,960 |
+| `initialize`           |           1,779 |          1,798 |     1,879 |  1,868 |
+| `increment`            |             644 |            769 |       901 |    691 |
+| `decrement`            |             646 |            773 |       903 |    694 |
+| **`.so` size (bytes)** |           9,952 |         11,624 |    12,672 | 10,960 |
 
 ## What each column is
 
@@ -61,7 +61,7 @@ Anchor v1 uses borsh only.
 | Anchor v1                   | `anchor-v1`                                 | borsh accounts and events                                |
 | Naclac bytemuck (Pinocchio) | `naclac/programs/counter`                   | pinocchio runtime, bytemuck                              |
 | Naclac wincode (Pinocchio)  | `naclac/programs/counter_wincode_pinocchio` | pinocchio runtime, wincode                               |
-| Anchor v2                   | `anchor-v2`                                 | zero-copy accounts, `#[event(bytemuck)]`, `guardrails` off |
+| Anchor v2                   | `anchor-v2`                                 | zero-copy accounts, `#[event(bytemuck)]`, default features        |
 | Quasar                      | `quasar`                                    | zero-copy accounts and events                            |
 
 Known differences between the frameworks, and why the comparison still holds,

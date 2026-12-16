@@ -84,11 +84,11 @@
       "runtime": "pinocchio",
       "layout": "bytemuck",
       "program_id": "66666666666666666666666666666666666666666666",
-      "so_size_bytes": 12456,
+      "so_size_bytes": 12672,
       "compute_units": {
-        "initialize": 1863,
-        "increment": 886,
-        "decrement": 888
+        "initialize": 1879,
+        "increment": 901,
+        "decrement": 903
       }
     },
     {
