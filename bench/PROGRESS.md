@@ -236,6 +236,32 @@ revert the escrow to `release-bump/2.0.0-rc.4`.
   highest arch where Anchor links (likely v2), and return to v3 once Anchor
   fixes it. Do not mix architectures between columns.
 
+## Fifth CI run (run 49917551131): arch v2 for every framework
+
+Diagnostic results: the Anchor v2 escrow links on arch v1 and arch v2 and fails
+only on v3; the Anchor v1 escrow links on arch v2. The `solana-v4` test on v3
+was mis-set (`anchor-spl` re-enabled the default `solana-v3` features, so the
+two feature sets clashed) and is dropped.
+
+The Anchor v2 escrow is back on `release-bump/2.0.0-rc.4` (same as the counter),
+since `anchor-next` fixed nothing. Its arch-v2 link was proven on `anchor-next`;
+the earlier arch-v0 diagnostic proved `release-bump` links on a lower arch, so
+v2 on `release-bump` is expected but not yet confirmed.
+
+Decision (user, final): Counter stays on `--arch v3` and is unaffected. Only
+the Escrow bench (and any later program that uses Anchor's SPL crates) is
+built with `--arch v2`, with `--tools-version v1.58`, for every framework in
+that program. `bench.yml` picks the arch from the program (`escrow` -> v2,
+otherwise v3). The diagnostic job is removed. Never mix architectures between
+columns of one program. When Anchor fixes the v3 link failure, switch Escrow
+back to `v3` and remeasure. The arch and the reason are stated in
+`bench/escrow/SPEC.md` ("Why arch v2") and on the docs page. Naclac's own CLI
+defaults to v3; the Escrow bench overrides it on purpose.
+
+Counter numbers: valid for Naclac, Quasar and Anchor v1. The Anchor v2 column
+is still stale (measured with `guardrails` off); it is refreshed by the next
+full run.
+
 ## Anchor build settings (decided with the user)
 
 Rule from the user: benchmark what a normal user gets, with Anchor's defaults.

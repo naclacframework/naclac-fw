@@ -91,7 +91,7 @@ jobs:
       - name: Build the programs
         env:
           TOOLS_VERSION: v1.58
-          ARCH: v3
+          ARCH: ${{ matrix.program == 'escrow' && 'v2' || 'v3' }}
           DIR: bench/${{ matrix.program }}/${{ matrix.framework }}
         run: |
           for member in ${{ matrix.members }}; do
@@ -110,69 +110,6 @@ jobs:
             bench/${{ matrix.program }}/${{ matrix.framework }}/Cargo.lock
           retention-days: 7
           if-no-files-found: error
-
-  diagnose-anchor-escrow:
-    name: diagnose ${{ matrix.name }}
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: anchor-v2 escrow, arch v2
-            dir: bench/escrow/anchor-v2
-            arch: v2
-            v4: "false"
-          - name: anchor-v2 escrow, arch v1
-            dir: bench/escrow/anchor-v2
-            arch: v1
-            v4: "false"
-          - name: anchor-v1 escrow, arch v2
-            dir: bench/escrow/anchor-v1
-            arch: v2
-            v4: "false"
-          - name: anchor-v1 escrow, arch v3, solana-v4 features
-            dir: bench/escrow/anchor-v1
-            arch: v3
-            v4: "true"
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Solana toolchain
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.local/share/solana
-            ~/.cache/solana
-          key: solana-${{ runner.os }}-platform-tools-v1.58
-
-      - name: Install Solana CLI
-        run: |
-          if [ ! -x "$HOME/.local/share/solana/install/active_release/bin/cargo-build-sbf" ]; then
-            sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
-          fi
-          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
-
-      - name: Switch to the solana-v4 feature set
-        if: matrix.v4 == 'true'
-        run: |
-          sed -i 's|^anchor-lang = "=1.2.2"|anchor-lang = { version = "=1.2.2", default-features = false, features = ["solana-v4"] }|' ${{ matrix.dir }}/Cargo.toml
-          sed -i 's|"solana-v3" \]|"solana-v4" ]|' ${{ matrix.dir }}/Cargo.toml
-          grep -n "anchor-" ${{ matrix.dir }}/Cargo.toml
-
-      - name: Build
-        run: |
-          cargo build-sbf \
-            --manifest-path ${{ matrix.dir }}/Cargo.toml \
-            --tools-version v1.58 \
-            --arch ${{ matrix.arch }} \
-            --sbf-out-dir /tmp/diagnose-out
 
   harness:
     name: harness (${{ matrix.program }})

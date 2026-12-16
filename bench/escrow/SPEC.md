@@ -156,6 +156,20 @@ the fields in order, integers little-endian, addresses as 32 bytes.
 Every workspace: `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`,
 `panic = "abort"`, `strip = true`, `overflow-checks = true`.
 
+Every program is built one at a time with
+`cargo build-sbf --tools-version v1.58 --arch v2`.
+
+## Why arch v2
+
+The Counter bench is built with `--arch v3`. The Escrow bench uses `--arch v2`
+for every framework, because Anchor's SPL crates (`anchor-spl`) do not link for
+SBPF v3: the build fails with an incompatible object from
+`spl_token_confidential_transfer_proof_extraction`, a dependency of
+`spl-token-2022-interface`. It builds on v2 and v1, and it happens on both
+`release-bump/2.0.0-rc.4` and `anchor-next`, for Anchor v1 and v2. When Anchor
+fixes it, the Escrow bench moves to `--arch v3` and is measured again. All
+frameworks always use the same architecture inside one program's results.
+
 ## Deviations
 
 Anything a framework cannot match goes here, with the reason.

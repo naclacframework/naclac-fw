@@ -71,6 +71,9 @@ One `sol_log_data` call per event, payload = 8-byte discriminator followed by
 Every workspace: `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`,
 `panic = "abort"`, `strip = true`, `overflow-checks = true`.
 
+Every program is built one at a time with
+`cargo build-sbf --tools-version v1.58 --arch v3`.
+
 ## Deviations
 
 Anything a framework cannot match goes here, with the reason.
