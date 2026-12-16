@@ -167,6 +167,29 @@ Anything read from the local checkout may differ from what CI builds. Upstream
 `quasar-spl` does have `TokenCpi::transfer_checked` and a `token(mint, authority)`
 behaviour with a `check` path, so the Quasar escrow API matches.
 
+## Second CI run (run 49911505344)
+
+Clippy passes for all 8 escrow and counter programs, including the Quasar
+escrow with the `zeropod` pin (no `allow` was needed). Only the Anchor v1 and
+v2 escrows fail, at the SBF link step with `--arch v3`: the object of
+`spl_token_confidential_transfer_proof_extraction` (from
+`spl-token-2022-interface`, pulled in by `anchor-spl`) is incompatible with the
+program object; it is the only dependency rlib left outside the fat-LTO merge.
+Not seen in any program without `anchor-spl`.
+
+Actions taken (agreed with the user):
+- Anchor v1 escrow: `anchor-spl` with `default-features = false, features =
+  ["token", "mint"]`. The default features include `token_2022`, which pulls
+  the failing crate. Classic SPL Token only, as in the Naclac and Quasar
+  escrows. A forced deviation from "default features".
+- Anchor v2 escrow: `anchor-spl` (`spl-v2`) depends on `spl-token-2022-interface`
+  unconditionally, so there is no feature switch. A TEMPORARY, non-gating job
+  `diagnose-anchor-v2-arch` in `bench.yml` builds it with `--arch v0` and
+  `--arch v3` to learn whether the failure is specific to v3. The v0 build is
+  a diagnostic only and must never enter the results. Remove the job once the
+  question is answered. Options after that: drop `anchor-spl` in the v2 escrow
+  for direct `pinocchio-token` CPIs, or report "does not build for SBPF v3".
+
 ## Anchor build settings (decided with the user)
 
 Rule from the user: benchmark what a normal user gets, with Anchor's defaults.
