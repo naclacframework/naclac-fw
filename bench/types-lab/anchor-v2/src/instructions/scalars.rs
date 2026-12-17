@@ -83,6 +83,16 @@ pub fn check_address(ctx: &mut Context<ReadScalars>, value: Address) -> Result<(
     Ok(())
 }
 
+pub fn set_bytes(ctx: &mut Context<WriteScalars>, value: [u8; 8]) -> Result<()> {
+    ctx.accounts.scalars.bytes = value;
+    Ok(())
+}
+
+pub fn check_bytes(ctx: &mut Context<ReadScalars>, value: [u8; 8]) -> Result<()> {
+    require!(ctx.accounts.scalars.bytes == value, LabError::WrongValue);
+    Ok(())
+}
+
 pub fn set_array(ctx: &mut Context<WriteScalars>, value: [u16; 4]) -> Result<()> {
     ctx.accounts.scalars.array = value.map(PodU16::from);
     Ok(())

@@ -76,6 +76,15 @@ pub mod enums_zc {
         instructions::text_lists(ctx, args, names, blobs)
     }
 
+    pub fn fixed_arrays(
+        ctx: Context<Mutate>,
+        wide: [u16; 4],
+        keys: [Address; 2],
+        colors: [Color; 2],
+    ) -> Result {
+        instructions::fixed_arrays(ctx, wide, keys, colors)
+    }
+
     pub fn enum_lists(
         ctx: Context<Mutate>,
         #[allow_heap] heap: Vec<Color>,

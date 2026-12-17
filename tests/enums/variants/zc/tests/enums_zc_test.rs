@@ -434,6 +434,62 @@ fn the_dynamic_args_instruction_data_matches_the_golden_fixture_shared_with_the_
     assert_eq!(hex, expected.trim());
 }
 
+fn fixed_arrays_instruction(
+    provider: &NaclacProvider,
+    state: Address,
+) -> naclac_client::InstructionBuilder<'_> {
+    build_fixed_arrays(
+        provider,
+        PROGRAM_ID,
+        [1, 2, 3, 301],
+        [provider.payer.address(), Address::new_from_array([4; 32])],
+        [Color::Blue, Color::Red],
+        FixedArraysAccounts {
+            signer: provider.payer.address(),
+            state,
+        },
+    )
+}
+
+#[test]
+fn fixed_arrays_of_any_element_type_reach_the_program_intact() {
+    let (provider, state) = setup();
+    fixed_arrays_instruction(&provider, state)
+        .send_and_confirm()
+        .expect("fixed_arrays should succeed");
+    assert_eq!(
+        read_state(&provider, &state).counter,
+        100 + 10 + (1 + 2 + 3 + 301) % 10
+    );
+}
+
+#[test]
+fn an_invalid_enum_tag_in_a_fixed_array_argument_is_rejected_not_a_panic() {
+    let (provider, state) = setup();
+    let mut data = fixed_arrays_instruction(&provider, state)
+        .build_instruction()
+        .data;
+    let first_color = 8 + 2 * 4 + 32 * 2;
+    data[first_color] = 99;
+    let result = naclac_client::InstructionBuilder::new(&provider, PROGRAM_ID, data)
+        .account(
+            naclac_client::AccountMeta::new_readonly(provider.payer.address(), true),
+            "signer",
+        )
+        .account(naclac_client::AccountMeta::new(state, false), "state")
+        .send_and_confirm();
+    assert!(
+        matches!(
+            result,
+            Err(NaclacClientError::TransactionFailed {
+                instruction_err: InstructionError::Custom(10012),
+                ..
+            })
+        ),
+        "a bad tag in a fixed array must be InvalidInstructionData, got {result:?}"
+    );
+}
+
 fn enum_lists_instruction(
     provider: &NaclacProvider,
     state: Address,

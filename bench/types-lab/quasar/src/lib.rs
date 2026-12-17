@@ -73,6 +73,16 @@ mod quasar_types_lab {
         instructions::scalars::check_address(&mut ctx.accounts, value)
     }
 
+    #[instruction(discriminator = [146, 92, 35, 115, 63, 78, 180, 212])]
+    pub fn set_bytes(ctx: Ctx<WriteScalars>, value: [u8; 8]) -> Result<(), ProgramError> {
+        instructions::scalars::set_bytes(&mut ctx.accounts, value)
+    }
+
+    #[instruction(discriminator = [7, 133, 215, 95, 243, 147, 84, 221])]
+    pub fn check_bytes(ctx: Ctx<ReadScalars>, value: [u8; 8]) -> Result<(), ProgramError> {
+        instructions::scalars::check_bytes(&mut ctx.accounts, value)
+    }
+
     #[instruction(discriminator = [194, 202, 81, 143, 191, 232, 225, 41])]
     pub fn init_colors(ctx: Ctx<InitColors>) -> Result<(), ProgramError> {
         instructions::colors::init_colors(&mut ctx.accounts)

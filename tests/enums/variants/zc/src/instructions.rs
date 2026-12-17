@@ -152,6 +152,20 @@ pub fn text_lists(
     Ok(())
 }
 
+pub fn fixed_arrays(
+    ctx: Context<Mutate>,
+    wide: [u16; 4],
+    keys: [Address; 2],
+    colors: [Color; 2],
+) -> Result {
+    let signer = ctx.accounts.signer.address();
+    let blue = colors.iter().filter(|color| matches!(color, Color::Blue)).count();
+    let signer_keys = keys.iter().filter(|key| **key == signer).count();
+    let wide_sum: u32 = wide.iter().map(|value| u32::from(*value)).sum();
+    ctx.accounts.state.counter = (blue * 100 + signer_keys * 10) as u8 + (wide_sum % 10) as u8;
+    Ok(())
+}
+
 pub fn enum_lists(
     ctx: Context<Mutate>,
     heap: Vec<Color>,

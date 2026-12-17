@@ -467,6 +467,14 @@ fn scalars(lab: &mut Lab) {
         ERR_WRONG_VALUE,
     );
 
+    lab.run("set_bytes", write_ix(world, "set_bytes", seed, &[b"abcdefgh"]));
+    lab.run("check_bytes", read_ix(world, "check_bytes", seed, &[b"abcdefgh"]));
+    lab.fails_with(
+        "check_bytes with other bytes",
+        read_ix(world, "check_bytes", seed, &[b"abcdefgi"]),
+        ERR_WRONG_VALUE,
+    );
+
     if world.support.array {
         let array: Vec<u8> = [1u16, 2, 3, 4].iter().flat_map(|v| v.to_le_bytes()).collect();
         let different: Vec<u8> = [1u16, 2, 3, 5].iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -707,7 +715,8 @@ fn slots(lab: &mut Lab) {
 fn baseline_of(name: &str) -> Option<&'static str> {
     match name {
         "set_u64" | "check_u64" | "set_u128" | "check_u128" | "set_bool" | "check_bool"
-        | "set_address" | "check_address" | "set_array" | "check_array" => Some("touch_scalars"),
+        | "set_address" | "check_address" | "set_bytes" | "check_bytes" | "set_array"
+        | "check_array" => Some("touch_scalars"),
         "set_color" | "check_color" => Some("touch_colors"),
         "set_action" | "check_action" => Some("touch_actions"),
         "set_some" | "clear_maybe" | "check_some" | "check_none" => Some("touch_maybes"),

@@ -2,7 +2,11 @@
 
 #![no_std]
 
-use {instructions::*, naclac_lang::prelude::*, state::Color};
+use {
+    instructions::*,
+    naclac_lang::prelude::*,
+    state::{ArrayArgs, Color},
+};
 
 declare_id!("HhW1Jeg9AhMJUVX1CJJprByCrJ7JzfdCCKmUYyh3giMJ");
 
@@ -53,12 +57,20 @@ pub mod types_lab_wincode {
         scalars::check_address(ctx, value)
     }
 
-    pub fn set_array(ctx: Context<WriteScalars>, value: [u16; 4]) -> Result {
-        scalars::set_array(ctx, value)
+    pub fn set_bytes(ctx: Context<WriteScalars>, value: [u8; 8]) -> Result {
+        scalars::set_bytes(ctx, value)
     }
 
-    pub fn check_array(ctx: Context<ReadScalars>, value: [u16; 4]) -> Result {
-        scalars::check_array(ctx, value)
+    pub fn check_bytes(ctx: Context<ReadScalars>, value: [u8; 8]) -> Result {
+        scalars::check_bytes(ctx, value)
+    }
+
+    pub fn set_array(ctx: Context<WriteScalars>, args: ArrayArgs) -> Result {
+        scalars::set_array(ctx, args)
+    }
+
+    pub fn check_array(ctx: Context<ReadScalars>, args: ArrayArgs) -> Result {
+        scalars::check_array(ctx, args)
     }
 
     pub fn init_colors(ctx: Context<InitColors>) -> Result {

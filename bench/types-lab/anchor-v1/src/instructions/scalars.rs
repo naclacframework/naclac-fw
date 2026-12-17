@@ -84,6 +84,16 @@ pub fn check_address(ctx: Context<ReadScalars>, value: Pubkey) -> Result<()> {
     Ok(())
 }
 
+pub fn set_bytes(ctx: Context<WriteScalars>, value: [u8; 8]) -> Result<()> {
+    ctx.accounts.scalars.bytes = value;
+    Ok(())
+}
+
+pub fn check_bytes(ctx: Context<ReadScalars>, value: [u8; 8]) -> Result<()> {
+    require!(ctx.accounts.scalars.bytes == value, LabError::WrongValue);
+    Ok(())
+}
+
 pub fn set_array(ctx: Context<WriteScalars>, value: [u16; 4]) -> Result<()> {
     ctx.accounts.scalars.array = value;
     Ok(())

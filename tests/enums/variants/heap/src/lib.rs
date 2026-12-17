@@ -56,4 +56,13 @@ pub mod enums_borsh {
     pub fn emit_state_changed(ctx: Context<Mutate>) -> Result {
         instructions::emit_state_changed(ctx)
     }
+
+    pub fn fixed_arrays(
+        ctx: Context<Mutate>,
+        wide: [u16; 4],
+        keys: [Address; 2],
+        colors: [Color; 2],
+    ) -> Result {
+        instructions::fixed_arrays(ctx, wide, keys, colors)
+    }
 }

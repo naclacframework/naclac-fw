@@ -1459,6 +1459,11 @@ mod pda_kani_proofs {
 
 /// Trait for Naclac-compatible POD types (including Option<T> support)
 pub trait NaclacPod: Sized {
+    /// `true` only when every pattern of `size_of::<Self>()` bytes is a valid
+    /// value and `naclac_size() == size_of::<Self>()`. An array of such a type
+    /// is then read with one unaligned copy instead of element by element.
+    const RAW_BYTES: bool = false;
+
     fn naclac_from_bytes(data: &[u8]) -> Self;
     fn naclac_size() -> usize;
 
@@ -1477,6 +1482,8 @@ macro_rules! impl_naclac_pod {
     ($($t:ty),*) => {
         $(
             impl $crate::prelude::NaclacPod for $t {
+                const RAW_BYTES: bool = true;
+
                 #[inline(always)]
                 fn naclac_from_bytes(data: &[u8]) -> Self {
                     // SAFETY: We expect the data to be the correct size and valid for the type.
@@ -1572,21 +1579,40 @@ impl<const N: usize> NaclacPod for FixedString<N> {
     }
 }
 
-// Generic over `N` rather than hand-listed sizes (the macro above only
-// covers exact types) — any `[u8; N]` fixed-size instruction arg or event
-// field works, not just the specific lengths someone happened to enumerate.
-impl<const N: usize> NaclacPod for [u8; N] {
+/// A fixed array of any `NaclacPod` element, encoded as its elements in order
+/// with no length prefix, the same bytes Borsh and Wincode use. Each element is
+/// validated as a lone argument of its type would be.
+impl<T: NaclacPod, const N: usize> NaclacPod for [T; N] {
+    const RAW_BYTES: bool = T::RAW_BYTES;
+
     #[inline(always)]
     fn naclac_from_bytes(data: &[u8]) -> Self {
-        // SAFETY: same contract as `impl_naclac_pod!`'s generated impls —
-        // `data` is expected to be at least `naclac_size()` bytes, valid for
-        // reading `Self`. `read_unaligned` avoids alignment requirements in
-        // zero-copy instruction-data buffers.
-        unsafe { core::ptr::read_unaligned(data.as_ptr() as *const Self) }
+        if T::RAW_BYTES {
+            // SAFETY: `T::RAW_BYTES` guarantees every byte pattern is a valid
+            // `T` and `T::naclac_size() == size_of::<T>()`, so `[T; N]` is
+            // exactly `naclac_size()` bytes, which the caller provides.
+            // `read_unaligned` avoids alignment requirements in zero-copy
+            // instruction-data buffers.
+            return unsafe { core::ptr::read_unaligned(data.as_ptr() as *const Self) };
+        }
+        let size = T::naclac_size();
+        core::array::from_fn(|index| T::naclac_from_bytes(&data[index * size..(index + 1) * size]))
     }
+
+    #[inline(always)]
+    fn naclac_try_from_bytes(data: &[u8]) -> Option<Self> {
+        if !T::RAW_BYTES {
+            let size = T::naclac_size();
+            for index in 0..N {
+                T::naclac_try_from_bytes(&data[index * size..(index + 1) * size])?;
+            }
+        }
+        Some(Self::naclac_from_bytes(data))
+    }
+
     #[inline(always)]
     fn naclac_size() -> usize {
-        N
+        N * T::naclac_size()
     }
 }
 

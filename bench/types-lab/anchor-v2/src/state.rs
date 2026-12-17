@@ -1,7 +1,7 @@
 use anchor_lang::prelude::*;
 
 #[pod_wrapper]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Color {
     Red,
@@ -15,6 +15,7 @@ pub struct Scalars {
     pub huge: PodU128,
     pub flag: PodBool,
     pub key: Address,
+    pub bytes: [u8; 8],
     pub array: [PodU16; 4],
 }
 

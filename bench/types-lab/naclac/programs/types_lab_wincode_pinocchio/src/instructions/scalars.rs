@@ -1,5 +1,8 @@
 use {
-    crate::{errors::LabError, state::Scalars},
+    crate::{
+        errors::LabError,
+        state::{ArrayArgs, Scalars},
+    },
     naclac_lang::prelude::*,
 };
 
@@ -83,12 +86,22 @@ pub fn check_address(ctx: Context<ReadScalars>, value: Address) -> Result {
     Ok(())
 }
 
-pub fn set_array(ctx: Context<WriteScalars>, value: [u16; 4]) -> Result {
-    ctx.accounts.scalars.array = value;
+pub fn set_bytes(ctx: Context<WriteScalars>, value: [u8; 8]) -> Result {
+    ctx.accounts.scalars.bytes = value;
     Ok(())
 }
 
-pub fn check_array(ctx: Context<ReadScalars>, value: [u16; 4]) -> Result {
-    require!(ctx.accounts.scalars.array == value, LabError::WrongValue);
+pub fn check_bytes(ctx: Context<ReadScalars>, value: [u8; 8]) -> Result {
+    require!(ctx.accounts.scalars.bytes == value, LabError::WrongValue);
+    Ok(())
+}
+
+pub fn set_array(ctx: Context<WriteScalars>, args: ArrayArgs) -> Result {
+    ctx.accounts.scalars.array = args.value;
+    Ok(())
+}
+
+pub fn check_array(ctx: Context<ReadScalars>, args: ArrayArgs) -> Result {
+    require!(ctx.accounts.scalars.array == args.value, LabError::WrongValue);
     Ok(())
 }

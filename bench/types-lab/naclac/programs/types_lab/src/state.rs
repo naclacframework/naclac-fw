@@ -18,6 +18,11 @@ pub enum Action {
     Transfer { amount: u64, to: Address },
 }
 
+#[instruction_args]
+pub struct ArrayArgs {
+    pub value: [u16; 4],
+}
+
 #[account]
 #[seeds(b"scalars", authority: Address)]
 pub struct Scalars {
@@ -25,6 +30,7 @@ pub struct Scalars {
     pub huge: u128,
     pub flag: Bool,
     pub key: Address,
+    pub bytes: [u8; 8],
     pub array: [u16; 4],
 }
 

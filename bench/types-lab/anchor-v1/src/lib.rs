@@ -55,6 +55,14 @@ pub mod types_lab {
         instructions::scalars::check_address(ctx, value)
     }
 
+    pub fn set_bytes(ctx: Context<WriteScalars>, value: [u8; 8]) -> Result<()> {
+        instructions::scalars::set_bytes(ctx, value)
+    }
+
+    pub fn check_bytes(ctx: Context<ReadScalars>, value: [u8; 8]) -> Result<()> {
+        instructions::scalars::check_bytes(ctx, value)
+    }
+
     pub fn set_array(ctx: Context<WriteScalars>, value: [u16; 4]) -> Result<()> {
         instructions::scalars::set_array(ctx, value)
     }

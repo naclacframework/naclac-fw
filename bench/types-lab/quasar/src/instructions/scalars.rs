@@ -77,3 +77,13 @@ pub fn check_address(accounts: &mut ReadScalars, value: Address) -> Result<(), P
     require!(accounts.scalars.key == value, LabError::WrongValue);
     Ok(())
 }
+
+pub fn set_bytes(accounts: &mut WriteScalars, value: [u8; 8]) -> Result<(), ProgramError> {
+    accounts.scalars.bytes = value;
+    Ok(())
+}
+
+pub fn check_bytes(accounts: &mut ReadScalars, value: [u8; 8]) -> Result<(), ProgramError> {
+    require!(accounts.scalars.bytes == value, LabError::WrongValue);
+    Ok(())
+}

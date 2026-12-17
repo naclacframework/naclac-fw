@@ -15,6 +15,7 @@ pub struct Scalars {
     pub huge: u128,
     pub flag: bool,
     pub key: Address,
+    pub bytes: [u8; 8],
 }
 
 #[account(discriminator = [53, 115, 94, 49, 97, 76, 12, 21])]
@@ -32,7 +33,7 @@ pub struct Maybes {
 #[account(discriminator = [3, 209, 136, 174, 119, 96, 162, 243], fixed_capacity)]
 #[seeds(b"scores", authority: Address)]
 pub struct Scores {
-    pub scores: Vec<u64, 4>,
+    pub scores: Vec<PodU64, 4>,
 }
 
 #[account(discriminator = [234, 155, 161, 197, 71, 176, 225, 105], fixed_capacity)]

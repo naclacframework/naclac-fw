@@ -23,6 +23,7 @@ pub struct Scalars {
     pub huge: u128,
     pub flag: bool,
     pub key: Pubkey,
+    pub bytes: [u8; 8],
     pub array: [u16; 4],
 }
 
