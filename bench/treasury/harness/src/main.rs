@@ -18,6 +18,7 @@ use {
     solana_instruction_error::InstructionError,
     solana_keypair::Keypair,
     solana_message::{Message, VersionedMessage},
+    solana_rent::Rent,
     solana_signer::Signer,
     solana_transaction::versioned::VersionedTransaction,
     solana_transaction_error::TransactionError,
@@ -72,8 +73,6 @@ const SMALL_AMOUNT: u64 = 100_000;
 const HUGE_AMOUNT: u64 = 5_000_000_000;
 const NOTE_SIZE: u64 = 57;
 const RESIZED_NOTE_SIZE: u64 = 157;
-const RENT_PER_BYTE: u64 = 6_960;
-const RENT_OVERHEAD: u64 = 128;
 
 const ID_MAIN: u64 = 0;
 const ID_WITH_NOTE: u64 = 1;
@@ -256,8 +255,8 @@ fn event_authority(program_id: &Address) -> Address {
     pda(program_id, &[b"__event_authority"]).0
 }
 
-fn rent_minimum(size: u64) -> u64 {
-    (size + RENT_OVERHEAD) * RENT_PER_BYTE
+fn rent_minimum(svm: &LiteSVM, size: u64) -> u64 {
+    svm.get_sysvar::<Rent>().minimum_balance(size as usize)
 }
 
 fn signer_w(address: Address) -> AccountMeta {
@@ -1352,11 +1351,11 @@ fn stage_notes(svm: &mut LiteSVM, world: &World, units: &mut ComputeUnits) {
         world.key
     );
     let note_after = balance(svm, &first);
+    let expected_rent = rent_minimum(svm, RESIZED_NOTE_SIZE);
     assert!(
-        note_after == rent_minimum(RESIZED_NOTE_SIZE),
-        "{}: the resized note holds {note_after} lamports, expected {}",
-        world.key,
-        rent_minimum(RESIZED_NOTE_SIZE)
+        note_after == expected_rent,
+        "{}: the resized note holds {note_after} lamports, expected {expected_rent}",
+        world.key
     );
     assert!(
         balance(svm, &m1.pubkey()) == payer_before - (note_after - note_before) - meta.fee,
@@ -1489,10 +1488,20 @@ fn main() {
         panic!("usage: treasury-harness <bench/treasury directory> <results.json>");
     };
 
-    let implementations = IMPLEMENTATIONS
-        .iter()
-        .map(|implementation| measure(Path::new(directory), implementation))
-        .collect();
+    let mut implementations = Vec::new();
+    let mut failed = Vec::new();
+    for implementation in &IMPLEMENTATIONS {
+        match std::panic::catch_unwind(|| measure(Path::new(directory), implementation)) {
+            Ok(measured) => implementations.push(measured),
+            Err(_) => failed.push(implementation.key),
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "{} of {} implementations failed: {failed:?}",
+        failed.len(),
+        IMPLEMENTATIONS.len()
+    );
 
     let json = serde_json::to_string_pretty(&Report { implementations })
         .unwrap_or_else(|_| panic!("could not serialize the results"));

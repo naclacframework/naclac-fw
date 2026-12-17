@@ -369,6 +369,20 @@ the code uses it; it is a cargo manifest lint, not a rustc lint, so `-D warnings
 does not turn it into an error. Cause not established (suspected false positive
 through Anchor v1's proc macros); not suppressed.
 
+SECOND TREASURY CI RUN (run 49937501908): all 12 builds green; Counter and
+Escrow harnesses green; the Treasury harness panicked on the first
+implementation (`naclac-pinocchio-bytemuck`) at the `resize_note` rent check
+after every earlier check had passed. Cause was the harness, not Naclac: litesvm
+applies SIMD-0437 (`lamports_per_byte` 6333 / 5080 / 2575 / 1322 steps) and the
+CI feature set has 2575 active, so a resized 157-byte note correctly holds
+285 x 2575 = 733,875 lamports, not the 1,983,600 my hard-coded 6,960 gave. The
+harness now reads the Rent sysvar from the VM (`solana-rent ~4.4.0`, the version
+litesvm uses). The other 7 implementations had not run yet. The Treasury
+harness now also runs every implementation even if one panics (`catch_unwind`),
+prints each panic as it happens, and fails at the end listing all failed
+implementations, so one CI run shows every mismatch. (Counter and Escrow
+harnesses still stop at the first panic; they pass.)
+
 STATUS UPDATE 2: the Treasury harness is written (`bench/treasury/harness`) and
 `treasury` is in the harness-job matrix of `bench.yml`, so the next push builds,
 lints and tests all of it. Nothing of Treasury has been compiled yet. The harness
