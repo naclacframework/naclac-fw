@@ -209,6 +209,7 @@ struct Report {
 
 struct World {
     key: &'static str,
+    framework: &'static str,
     program_id: Address,
     admin: Keypair,
     admin2: Keypair,
@@ -364,11 +365,94 @@ fn expect_instruction_error(world: &World, what: &str, result: TxResult, error: 
     }
 }
 
-fn expect_framework_error(world: &World, what: &str, result: TxResult) {
-    match result {
-        Ok(_) => panic!("{}: {what} succeeded, expected a framework error", world.key),
-        Err(failed) => println!("observed {} | {what} | {:?}", world.key, failed.err),
+/// The error each framework's own checks produce for a rejected case, in the
+/// order Naclac, Anchor v1, Anchor v2, Quasar. Naclac's codes are the same in
+/// all five of its variants. A case without an entry here panics, so a new
+/// rejection case cannot go unpinned.
+fn pinned_framework_error(framework: &str, what: &str) -> InstructionError {
+    use InstructionError::{
+        AccountAlreadyInitialized, AccountBorrowFailed, Custom, InvalidArgument,
+        InvalidInstructionData, InvalidSeeds, MissingRequiredSignature,
+    };
+    let [naclac, anchor_v1, anchor_v2, quasar] = match what {
+        "create_treasury with a wrong vault bump" => {
+            [Custom(10206), Custom(2006), InvalidSeeds, InvalidSeeds]
+        }
+        "create_treasury twice" => [
+            Custom(10114),
+            Custom(0),
+            Custom(0),
+            AccountAlreadyInitialized,
+        ],
+        "propose with an id that already exists" => [
+            Custom(10214),
+            Custom(0),
+            Custom(0),
+            AccountAlreadyInitialized,
+        ],
+        "init_note twice" => [
+            Custom(10114),
+            Custom(0),
+            Custom(0),
+            AccountAlreadyInitialized,
+        ],
+        "add_member by an admin who does not own the treasury"
+        | "remove_member by an admin who does not own the treasury"
+        | "set_status by an admin who does not own the treasury"
+        | "approve with another treasury"
+        | "close_proposal by another member"
+        | "resize_note by another member"
+        | "merge_notes by another member" => {
+            [Custom(10121), Custom(2001), Custom(2012), Custom(3005)]
+        }
+        "add_member without the admin signature" | "set_status without the admin signature" => [
+            Custom(10002),
+            Custom(3010),
+            MissingRequiredSignature,
+            MissingRequiredSignature,
+        ],
+        "set_status with an invalid status" => [
+            Custom(10012),
+            Custom(102),
+            InvalidInstructionData,
+            InvalidInstructionData,
+        ],
+        "deposit into the wrong vault" => {
+            [Custom(10206), Custom(2006), InvalidSeeds, Custom(3002)]
+        }
+        "execute with a recipient that is not the proposal's" => {
+            [Custom(10221), Custom(2001), Custom(2012), Custom(3005)]
+        }
+        "execute with the vault as the recipient" => [
+            Custom(10325),
+            Custom(2040),
+            InvalidArgument,
+            AccountBorrowFailed,
+        ],
+        "merge_notes of a note into itself" => [
+            Custom(10125),
+            Custom(2040),
+            AccountBorrowFailed,
+            AccountBorrowFailed,
+        ],
+        _ => panic!("no framework error is pinned for \"{what}\""),
+    };
+    match framework {
+        "naclac" => naclac,
+        "anchor-v1" => anchor_v1,
+        "anchor-v2" => anchor_v2,
+        "quasar" => quasar,
+        _ => panic!("no framework errors are pinned for \"{framework}\""),
     }
+}
+
+fn expect_framework_error(world: &World, what: &str, result: TxResult) {
+    expect_instruction_error(
+        world,
+        what,
+        result,
+        pinned_framework_error(world.framework, what),
+    );
 }
 
 fn single_event(world: &World, meta: &TransactionMetadata, expected: &[u8]) {
@@ -1472,6 +1556,7 @@ fn measure(directory: &Path, implementation: &Implementation) -> Measured {
     let (vault, vault_bump) = vault_pda(&program_id, &treasury);
     let world = World {
         key,
+        framework: implementation.framework,
         program_id,
         admin,
         admin2: Keypair::new(),

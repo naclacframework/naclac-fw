@@ -26,6 +26,8 @@ node_modules/
 
 !/client/README.md
 !/bench/**/*.md
+/bench/PROGRESS.md
+/bench/*/SPEC.md
 /tests/realloc/programs/
 /tests/realloc/Naclac.toml
 /tests/discriminator/programs/
