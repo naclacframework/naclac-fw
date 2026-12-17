@@ -1,7 +1,6 @@
 use naclac_lang::prelude::*;
 
 pub const MAX_MEMBERS: usize = 5;
-pub const NOTE_SIZE: u64 = 57;
 
 #[defined_type]
 #[repr(u8)]

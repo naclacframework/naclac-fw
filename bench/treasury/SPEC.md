@@ -155,9 +155,12 @@ error.
 
 ### `resize_note`
 `note.authority` must equal `authority`, else a framework error. `new_space`
-must be at least 57, the size of a note, else `InvalidSpace`. Changes the note's
-data length to `new_space` and keeps its lamports at the rent-exempt minimum for
-that size, with `authority` paying any increase.
+must be at least 57, the size of a note: a smaller size is rejected by the
+framework's own `AccountDataTooSmall` check in Naclac, Anchor v2 and Quasar,
+which therefore carry no explicit check. Anchor v1 has no such check, so its
+handler rejects it with `InvalidSpace`. Changes the note's data length to
+`new_space` and keeps its lamports at the rent-exempt minimum for that size, as
+the VM's Rent sysvar computes it, with `authority` paying any increase.
 
 ### `merge_notes`
 `from.authority` and `to.authority` must equal `authority`, else framework
@@ -179,7 +182,7 @@ Custom error codes, same in every implementation, in this order from 6000:
 | `Paused` | 6005 | `NotNoteAuthority` | 6016 |
 | `SameStatus` | 6006 | `InsufficientCount` | 6017 |
 | `ZeroAmount` | 6007 | | |
-| `Overflow` | 6008 | `InvalidSpace` | 6018 |
+| `Overflow` | 6008 | `InvalidSpace` (Anchor v1 only) | 6018 |
 | `InvalidProposalId` | 6009 | | |
 | `DeadlinePassed` | 6010 | | |
 
@@ -212,8 +215,9 @@ Every program is built one at a time with
 A security review of the Naclac example added four rules that the example does
 not have yet: `execute` requires a member as executor, `execute` counts only
 current members' approvals, `execute` rejects a recipient equal to the vault, and
-`resize_note` requires at least 57 bytes (`InvalidSpace`, code 6018). They apply
-to every implementation in this bench.
+`resize_note` requires at least 57 bytes. They apply to every implementation in
+this bench; the first three are explicit checks, and the fourth is the
+framework's own check everywhere except Anchor v1.
 
 ## Deviations
 

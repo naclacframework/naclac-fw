@@ -1,10 +1,4 @@
-use {
-    crate::{
-        errors::TreasuryError,
-        state::{Note, NOTE_SIZE},
-    },
-    anchor_lang::prelude::*,
-};
+use {crate::state::Note, anchor_lang::prelude::*};
 
 #[derive(Accounts)]
 #[instruction(_new_space: u64)]
@@ -23,7 +17,6 @@ pub struct ResizeNote {
     pub system_program: Program<System>,
 }
 
-pub fn resize_note(_ctx: &mut Context<ResizeNote>, new_space: u64) -> Result<()> {
-    require!(new_space >= NOTE_SIZE, TreasuryError::InvalidSpace);
+pub fn resize_note(_ctx: &mut Context<ResizeNote>, _new_space: u64) -> Result<()> {
     Ok(())
 }

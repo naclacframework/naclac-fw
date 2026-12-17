@@ -20,5 +20,4 @@ pub enum TreasuryError {
     InsufficientFunds,
     NotNoteAuthority,
     InsufficientCount,
-    InvalidSpace,
 }

@@ -383,6 +383,50 @@ prints each panic as it happens, and fails at the end listing all failed
 implementations, so one CI run shows every mismatch. (Counter and Escrow
 harnesses still stop at the first panic; they pass.)
 
+THIRD TREASURY CI RUN (run 49939140254): 6 of 8 implementations passed the whole
+lifecycle (all 5 Naclac variants and Anchor v1). Anchor v2 and Quasar failed only
+on `resize_note` below 57 bytes: the framework itself rejects it with
+`AccountDataTooSmall` while loading the account, before the handler's
+`InvalidSpace` check. Fix: the explicit check (and the now-unused `NOTE_SIZE`)
+is removed from Anchor v2 and Quasar; the harness expects `AccountDataTooSmall`
+for those two (`framework_rejects_small_resize`) and `InvalidSpace` (6018) for
+the rest; the spec's `resize_note` rule says so.
+
+NACLAC REALLOC FLOOR (verified by reading the source, after an earlier wrong
+claim that Naclac had no such check): `derive/src/accounts/field/realloc.rs`
+rejects `realloc = <expr>` below `T::SPACE` on an `Account<T>` with
+`NaclacError::AccountDataTooSmall` (code `10000 + account_index * 100 + 10`, so
+10110 for `note`, index 1), same in every runtime and layout, and
+`tests/realloc` covers all five variants. `realloc` runs in `teardown`, after the
+handler, so the bench's explicit `NOTE_SIZE` check in the Naclac handlers always
+fired first and the framework check was never exercised. Fix: the check, the
+`InvalidSpace` variant and `NOTE_SIZE` are removed from all five Naclac Treasury
+programs; the harness has `SmallResize` (Handler = Anchor v1 `InvalidSpace`
+6018, NaclacFramework = 10110, Runtime = `AccountDataTooSmall` for Anchor v2
+and Quasar), replacing the `framework_rejects_small_resize` flag. `Note::SPACE`
+is 57 in every Naclac layout (zero-copy struct is `repr(C, packed)`, 49 + 8);
+the harness already asserts 57-byte notes. Not yet confirmed by CI.
+
+Framework-level errors observed so far (`InstructionError(0, ..)`; Naclac is
+identical across its five variants):
+
+| case | Naclac | Anchor v1 | Anchor v2 | Quasar |
+| --- | --- | --- | --- | --- |
+| wrong vault bump (create_treasury) | 10206 | 2006 | InvalidSeeds | InvalidSeeds |
+| account already exists (create / propose / init_note) | 10114 / 10214 / 10114 | 0 | 0 | AccountAlreadyInitialized |
+| relation mismatch (admin / treasury / proposer) | 10121 | 2001 | 2012 | 3005 |
+| execute recipient is not the proposal's | 10221 | 2001 | 2012 | 3005 |
+| missing admin signature | 10002 | 3010 | MissingRequiredSignature | MissingRequiredSignature |
+| invalid status argument | 10012 | 102 | InvalidInstructionData | InvalidInstructionData |
+| wrong vault (deposit) | 10206 | 2006 | InvalidSeeds | 3002 |
+| execute with the vault as recipient | 10325 | 2040 | InvalidArgument (explicit) | AccountBorrowFailed (structural) |
+| merge_notes of a note into itself | 10125 | 2040 | not yet observed | not yet observed |
+| resize / merge by another member | 10121 | 2001 | not yet observed | not yet observed |
+
+Quasar's structural duplicate rejection is confirmed by the vault-as-recipient
+case (no explicit check there). The exact codes will be pinned in the harness
+per framework once a run completes every case for all 8.
+
 STATUS UPDATE 2: the Treasury harness is written (`bench/treasury/harness`) and
 `treasury` is in the harness-job matrix of `bench.yml`, so the next push builds,
 lints and tests all of it. Nothing of Treasury has been compiled yet. The harness

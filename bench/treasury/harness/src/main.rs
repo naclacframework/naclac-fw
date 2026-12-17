@@ -81,6 +81,15 @@ const ID_HUGE: u64 = 3;
 const ID_STALE: u64 = 4;
 const ID_EXPIRING: u64 = 5;
 
+const ERR_NACLAC_ACCOUNT_DATA_TOO_SMALL_AT_NOTE: u32 = 10_000 + 100 + 10;
+
+#[derive(Clone, Copy)]
+enum SmallResize {
+    Handler,
+    NaclacFramework,
+    Runtime,
+}
+
 struct Implementation {
     key: &'static str,
     framework: &'static str,
@@ -88,6 +97,7 @@ struct Implementation {
     layout: &'static str,
     so: &'static str,
     program_id: &'static str,
+    small_resize: SmallResize,
 }
 
 const IMPLEMENTATIONS: [Implementation; 8] = [
@@ -98,6 +108,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         layout: "bytemuck",
         so: "naclac/target/deploy/treasury.so",
         program_id: "2bfcZfVHyYj2ifpRj3UXtutcV15FXYrgZUaY7x52pDwv",
+        small_resize: SmallResize::NaclacFramework,
     },
     Implementation {
         key: "naclac-pinocchio-wincode",
@@ -106,6 +117,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         layout: "wincode",
         so: "naclac/target/deploy/treasury_wincode_pinocchio.so",
         program_id: "2RwdRpkAspLvMXSs2me1BnbHWLerUuvR9i11TuUfT8XF",
+        small_resize: SmallResize::NaclacFramework,
     },
     Implementation {
         key: "naclac-solana-bytemuck",
@@ -114,6 +126,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         layout: "bytemuck",
         so: "naclac/target/deploy/treasury_zc.so",
         program_id: "3377S5KVHgDPDr57MdjSHeRdEmfp7ho8mQLKaXvViGrM",
+        small_resize: SmallResize::NaclacFramework,
     },
     Implementation {
         key: "naclac-solana-wincode",
@@ -122,6 +135,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         layout: "wincode",
         so: "naclac/target/deploy/treasury_wincode.so",
         program_id: "DDmzYuMpywidtCzyfR8PVjEvR4jeNKGpBjGHE419kKPZ",
+        small_resize: SmallResize::NaclacFramework,
     },
     Implementation {
         key: "naclac-solana-borsh",
@@ -130,6 +144,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         layout: "borsh",
         so: "naclac/target/deploy/treasury_borsh.so",
         program_id: "BKPVSL9FUrPfdEzdiXQxyzgS46ktA1YYGVo52o3g2k1",
+        small_resize: SmallResize::NaclacFramework,
     },
     Implementation {
         key: "anchor-v1-solana-borsh",
@@ -138,6 +153,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         layout: "borsh",
         so: "anchor-v1/target/deploy/treasury.so",
         program_id: "B7ihZyoXZ1fwAY3TugkiFJ6SXkzJwMuQrxrekBaSmn32",
+        small_resize: SmallResize::Handler,
     },
     Implementation {
         key: "anchor-v2-pinocchio-bytemuck",
@@ -146,6 +162,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         layout: "bytemuck",
         so: "anchor-v2/target/deploy/treasury.so",
         program_id: "88888888888888888888888888888888888888888888",
+        small_resize: SmallResize::Runtime,
     },
     Implementation {
         key: "quasar-pinocchio-bytemuck",
@@ -154,6 +171,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         layout: "bytemuck",
         so: "quasar/target/deploy/treasury.so",
         program_id: "1ydC12qjHawYJbjkRyz4jBwd2MAVYngKCnhT8DBsH8K",
+        small_resize: SmallResize::Runtime,
     },
 ];
 
@@ -200,6 +218,7 @@ struct World {
     treasury: Address,
     vault: Address,
     vault_bump: u8,
+    small_resize: SmallResize,
 }
 
 struct ProposeAccounts {
@@ -1324,12 +1343,27 @@ fn stage_notes(svm: &mut LiteSVM, world: &World, units: &mut ComputeUnits) {
     let first = note_pda(&world.program_id, &m1.pubkey(), ID_MAIN).0;
     let second = note_pda(&world.program_id, &m1.pubkey(), ID_WITH_NOTE).0;
 
-    expect_custom(
-        world,
-        "resize_note below the size of a note",
-        send(svm, ix_resize_note(world, &m1.pubkey(), &first, NOTE_SIZE - 1), m1, &[]),
-        ERR_INVALID_SPACE,
-    );
+    let too_small = send(svm, ix_resize_note(world, &m1.pubkey(), &first, NOTE_SIZE - 1), m1, &[]);
+    match world.small_resize {
+        SmallResize::Handler => expect_custom(
+            world,
+            "resize_note below the size of a note",
+            too_small,
+            ERR_INVALID_SPACE,
+        ),
+        SmallResize::NaclacFramework => expect_custom(
+            world,
+            "resize_note below the size of a note",
+            too_small,
+            ERR_NACLAC_ACCOUNT_DATA_TOO_SMALL_AT_NOTE,
+        ),
+        SmallResize::Runtime => expect_instruction_error(
+            world,
+            "resize_note below the size of a note",
+            too_small,
+            InstructionError::AccountDataTooSmall,
+        ),
+    }
     expect_framework_error(
         world,
         "resize_note by another member",
@@ -1447,6 +1481,7 @@ fn measure(directory: &Path, implementation: &Implementation) -> Measured {
         treasury,
         vault,
         vault_bump,
+        small_resize: implementation.small_resize,
     };
     for keypair in [&world.admin, &world.admin2, &world.outsider]
         .into_iter()
