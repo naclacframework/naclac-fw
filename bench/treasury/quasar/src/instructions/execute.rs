@@ -74,11 +74,15 @@ pub fn execute(accounts: &mut Execute, bumps: &ExecuteBumps) -> Result<u64, Prog
         .transfer(&accounts.vault, &accounts.recipient, amount)
         .invoke_signed(&vault_signer)?;
 
-    emit_cpi!(ProposalExecuted {
-        id,
-        amount,
-        recipient,
-    })?;
+    accounts.program.emit_event(
+        &ProposalExecuted {
+            id,
+            amount,
+            recipient,
+        },
+        &accounts.event_authority,
+        crate::EventAuthority::BUMP,
+    )?;
 
     Ok(accounts.vault.to_account_view().lamports())
 }

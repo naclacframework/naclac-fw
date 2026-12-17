@@ -356,6 +356,19 @@ the 5 approval slots (jams one proposal, cannot move funds).
 `examples/Treasury` has the same gaps. By the "fix everywhere" rule it must get
 the same four changes (surfaced to the user; do it when the example is cut).
 
+FIRST TREASURY CI RUN (run 49933292463): all 5 Naclac variants and Anchor v2
+passed clippy and the SBF build on the first try. Two failures, both fixed:
+- Anchor v1 `approve`: `require!` only takes Anchor errors, not a raw
+  `ProgramError`; now an explicit `if !account.is_signer { return Err(..) }`.
+- Quasar `execute`: `emit_cpi!` expands to `self.program.emit_event(&event,
+  &self.event_authority, crate::EventAuthority::BUMP)` and so needs `self`; the
+  free handler now makes that same call through `accounts`.
+Open, not hidden: cargo's `unused_dependencies` lint prints `unused dependency
+anchor-lang` for the two Anchor v1 programs (counter and treasury) even though
+the code uses it; it is a cargo manifest lint, not a rustc lint, so `-D warnings`
+does not turn it into an error. Cause not established (suspected false positive
+through Anchor v1's proc macros); not suppressed.
+
 STATUS UPDATE 2: the Treasury harness is written (`bench/treasury/harness`) and
 `treasury` is in the harness-job matrix of `bench.yml`, so the next push builds,
 lints and tests all of it. Nothing of Treasury has been compiled yet. The harness

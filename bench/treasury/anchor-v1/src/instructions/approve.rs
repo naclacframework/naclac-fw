@@ -20,7 +20,9 @@ pub fn approve(ctx: Context<Approve>) -> Result<()> {
     require!(!proposal.executed, TreasuryError::AlreadyExecuted);
 
     for account in ctx.remaining_accounts {
-        require!(account.is_signer, ProgramError::MissingRequiredSignature);
+        if !account.is_signer {
+            return Err(ProgramError::MissingRequiredSignature.into());
+        }
         let member = account.key();
         require!(treasury.members.contains(&member), TreasuryError::NotAMember);
         require!(
