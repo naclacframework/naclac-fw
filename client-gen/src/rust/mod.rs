@@ -468,6 +468,28 @@ fn write_field_bytes(
                     }
                 }
             }
+            if let Some(inner) = ty
+                .as_object()
+                .and_then(|o| o.get("array"))
+                .and_then(|array| array.get(0))
+            {
+                if !is_type_pod(inner, defined_types) {
+                    let mut element = String::new();
+                    write_field_bytes(
+                        "(*__element)",
+                        inner,
+                        defined_types,
+                        for_cpi,
+                        is_zero_copy,
+                        sdk_core,
+                        &mut element,
+                    );
+                    writes.push_str(&format!(
+                        "        for __element in {expr}.iter() {{\n{element}        }}\n"
+                    ));
+                    return;
+                }
+            }
             writes.push_str(&format!(
                 "        ix_data.extend_from_slice({}::bytemuck::bytes_of(&{}));\n",
                 sdk_core, expr
@@ -954,6 +976,65 @@ mod tests {
         let ix = &idl.instructions[0];
         assert!(encoded_args(ix).len() == 1);
         assert!(trailing_bytes_arg(ix).is_none());
+    }
+
+    fn idl_with_color_enum(args: serde_json::Value) -> Idl {
+        let idl = json!({
+            "address": "11111111111111111111111111111111",
+            "metadata": {
+                "name": "p", "version": "0.1.0", "description": "d",
+                "serialization": "bytemuck"
+            },
+            "instructions": [{
+                "name": "act", "discriminator": [1], "accounts": [], "args": args
+            }],
+            "accounts": [], "events": [], "errors": [], "constants": [],
+            "definedTypes": [{
+                "name": "Color",
+                "type": {
+                    "kind": "enum",
+                    "repr": "u8",
+                    "variants": [{ "name": "Red" }, { "name": "Green" }]
+                }
+            }],
+        })
+        .to_string();
+        Idl::from_json(&idl).unwrap()
+    }
+
+    fn written(idl: &Idl) -> String {
+        let mut writes = String::new();
+        write_field_bytes(
+            "colors",
+            &idl.instructions[0].args[0].ty,
+            &idl.defined_types,
+            false,
+            true,
+            "naclac_client",
+            &mut writes,
+        );
+        writes
+    }
+
+    #[test]
+    fn an_array_of_enums_is_written_element_by_element() {
+        let idl = idl_with_color_enum(json!([
+            { "name": "colors", "type": { "array": [{ "defined": "Color" }, 2] } }
+        ]));
+        let writes = written(&idl);
+        assert!(writes.contains("for __element in colors.iter()"), "{writes}");
+        assert!(writes.contains("ZcCodec::encode(&(*__element)"), "{writes}");
+        assert!(!writes.contains("bytes_of(&colors)"), "{writes}");
+    }
+
+    #[test]
+    fn an_array_of_plain_integers_is_still_one_byte_cast() {
+        let idl = idl_with_color_enum(json!([
+            { "name": "colors", "type": { "array": ["u16", 4] } }
+        ]));
+        let writes = written(&idl);
+        assert!(writes.contains("bytes_of(&colors)"), "{writes}");
+        assert!(!writes.contains("for __element"), "{writes}");
     }
 
     #[test]
