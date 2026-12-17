@@ -43,13 +43,20 @@ pub struct Execute {
 pub fn execute(ctx: Context<Execute>) -> Result<u64> {
     let treasury_address = ctx.accounts.treasury.address();
     let vault_bump = [ctx.accounts.treasury.vault_bump];
+    let executor = ctx.accounts.executor.address();
 
     let treasury = &mut ctx.accounts.treasury;
     let proposal = &mut ctx.accounts.proposal;
     require!(treasury.status.get()? == Status::Active, TreasuryError::Paused);
+    require!(treasury.members.contains(&executor), TreasuryError::NotAMember);
     require!(!bool::from(proposal.executed), TreasuryError::AlreadyExecuted);
+    let member_approvals = proposal
+        .approvals
+        .iter()
+        .filter(|approval| treasury.members.contains(approval))
+        .count();
     require!(
-        proposal.approvals.len() >= usize::from(treasury.threshold),
+        member_approvals >= usize::from(treasury.threshold),
         TreasuryError::NotEnoughApprovals
     );
     require!(

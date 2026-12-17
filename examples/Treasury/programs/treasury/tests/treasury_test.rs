@@ -228,14 +228,14 @@ impl Fixture {
         send(&self.provider, builder)
     }
 
-    fn execute(&self, id: u64, recipient: Address) -> Sent {
+    fn execute(&self, executor: &Keypair, id: u64, recipient: Address) -> Sent {
         send(
             &self.provider,
             build_execute(
                 &self.provider,
                 PROGRAM_ID,
                 ExecuteAccounts {
-                    executor: self.admin(),
+                    executor: executor.address(),
                     treasury: self.treasury,
                     proposal: self.proposal_address(id),
                     vault: self.vault,
@@ -243,6 +243,22 @@ impl Fixture {
                     system_program: Address::default(),
                     event_authority: get_event_authority_pda(&PROGRAM_ID).0,
                     program: PROGRAM_ID,
+                },
+            )
+            .signer(executor),
+        )
+    }
+
+    fn remove_member(&self, member: &Address) -> Sent {
+        send(
+            &self.provider,
+            build_remove_member(
+                &self.provider,
+                PROGRAM_ID,
+                *member,
+                RemoveMemberAccounts {
+                    admin: self.admin(),
+                    treasury: self.treasury,
                 },
             ),
         )
@@ -614,7 +630,7 @@ fn execute_pays_the_recipient_returns_the_vault_balance_and_emits_the_event() {
     fixture.funded_proposal(&[&first, &second], 0, recipient);
 
     let meta = fixture
-        .execute(0, recipient)
+        .execute(&first, 0, recipient)
         .expect("execute should succeed");
 
     assert_eq!(fixture.lamports(&recipient), PAYOUT);
@@ -643,7 +659,7 @@ fn execute_pays_the_recipient_returns_the_vault_balance_and_emits_the_event() {
     assert_eq!(total_deposited, DEPOSIT - PAYOUT);
 
     assert_treasury_error(
-        fixture.execute(0, recipient),
+        fixture.execute(&first, 0, recipient),
         TreasuryError::AlreadyExecuted,
     );
     assert_treasury_error(
@@ -667,7 +683,7 @@ fn execute_rejects_what_the_proposal_has_not_earned() {
         .approve(0, &[&first])
         .expect("approve should succeed");
     assert_treasury_error(
-        fixture.execute(0, recipient),
+        fixture.execute(&first, 0, recipient),
         TreasuryError::NotEnoughApprovals,
     );
 
@@ -675,7 +691,7 @@ fn execute_rejects_what_the_proposal_has_not_earned() {
         .approve(0, &[&second])
         .expect("approve should succeed");
     assert_code(
-        fixture.execute(0, Keypair::new().address()),
+        fixture.execute(&first, 0, Keypair::new().address()),
         framework_code(2, UNAUTHORIZED),
     );
 
@@ -684,9 +700,57 @@ fn execute_rejects_what_the_proposal_has_not_earned() {
         .set_clock_unix_timestamp(LATER + 1)
         .expect("Failed to set the clock");
     assert_treasury_error(
-        fixture.execute(0, recipient),
+        fixture.execute(&first, 0, recipient),
         TreasuryError::DeadlinePassed,
     );
+}
+
+#[test]
+fn only_a_member_executes() {
+    let fixture = fixture(1);
+    let member = fixture.member();
+    let stranger = fixture.funded_keypair();
+    let recipient = Keypair::new().address();
+    fixture.funded_proposal(&[&member], 0, recipient);
+
+    assert_treasury_error(
+        fixture.execute(&stranger, 0, recipient),
+        TreasuryError::NotAMember,
+    );
+    fixture
+        .execute(&member, 0, recipient)
+        .expect("execute should succeed");
+}
+
+#[test]
+fn a_removed_members_approval_does_not_count() {
+    let fixture = fixture(2);
+    let first = fixture.member();
+    let second = fixture.member();
+    let third = fixture.member();
+    let recipient = Keypair::new().address();
+    fixture.deposit(DEPOSIT).expect("deposit should succeed");
+    fixture
+        .propose(&first, 0, recipient, PAYOUT, LATER, None)
+        .expect("propose should succeed");
+    fixture
+        .approve(0, &[&first, &second])
+        .expect("approve should succeed");
+
+    fixture
+        .remove_member(&second.address())
+        .expect("remove_member should succeed");
+    assert_treasury_error(
+        fixture.execute(&third, 0, recipient),
+        TreasuryError::NotEnoughApprovals,
+    );
+
+    fixture
+        .approve(0, &[&third])
+        .expect("approve should succeed");
+    fixture
+        .execute(&third, 0, recipient)
+        .expect("execute should succeed");
 }
 
 #[test]
@@ -705,7 +769,7 @@ fn execute_rejects_a_proposal_the_vault_cannot_cover() {
         .expect("approve should succeed");
 
     assert_treasury_error(
-        fixture.execute(0, recipient),
+        fixture.execute(&member, 0, recipient),
         TreasuryError::InsufficientFunds,
     );
 }
@@ -729,7 +793,10 @@ fn a_paused_treasury_does_not_execute() {
     .send_and_confirm()
     .expect("pausing should succeed");
 
-    assert_treasury_error(fixture.execute(0, recipient), TreasuryError::Paused);
+    assert_treasury_error(
+        fixture.execute(&member, 0, recipient),
+        TreasuryError::Paused,
+    );
 }
 
 #[test]
@@ -757,7 +824,7 @@ fn close_proposal_refunds_the_proposer_once_the_proposal_is_executed() {
 
     assert_treasury_error(close(&member), TreasuryError::NotExecuted);
     fixture
-        .execute(0, recipient)
+        .execute(&member, 0, recipient)
         .expect("execute should succeed");
     assert_code(close(&stranger), framework_code(1, UNAUTHORIZED));
 

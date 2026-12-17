@@ -14,6 +14,7 @@ on:
       - bench/counter/**
       - bench/escrow/**
       - bench/treasury/**
+      - bench/types-lab/**
       - .github/workflows/bench.yml
 
 concurrency:
@@ -66,6 +67,18 @@ jobs:
             framework: anchor-v2
             members: .
           - program: treasury
+            framework: quasar
+            members: .
+          - program: types-lab
+            framework: naclac
+            members: programs/types_lab programs/types_lab_zc programs/types_lab_borsh programs/types_lab_wincode programs/types_lab_wincode_pinocchio
+          - program: types-lab
+            framework: anchor-v1
+            members: .
+          - program: types-lab
+            framework: anchor-v2
+            members: .
+          - program: types-lab
             framework: quasar
             members: .
     defaults:
@@ -132,7 +145,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        program: [counter, escrow, treasury]
+        program: [counter, escrow, treasury, types-lab]
     defaults:
       run:
         shell: bash
