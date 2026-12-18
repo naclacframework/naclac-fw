@@ -1,7 +1,7 @@
 # Builds every implementation of each benchmark program under bench/ for SBF,
 # runs that program's harness over the built programs, and uploads results.json
 # with the git revisions each framework resolved to. Runs on pushes to pending
-# that touch a bench program, or by hand.
+# that touch a bench program or the core, derive or lang crates, or by hand.
 
 name: Bench
 
@@ -15,6 +15,9 @@ on:
       - bench/escrow/**
       - bench/treasury/**
       - bench/types-lab/**
+      - core/**
+      - derive/**
+      - lang/**
       - .github/workflows/bench.yml
 
 concurrency:

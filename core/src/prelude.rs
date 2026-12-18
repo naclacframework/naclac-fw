@@ -1060,6 +1060,7 @@ fn build_pda_hash_inputs<'a, 's>(
 ///
 /// Panics if `seeds.len() >= MAX_PDA_SEEDS`: with the bump that makes more
 /// than the `MAX_PDA_SEEDS` the runtime's `create_program_address` accepts.
+#[inline(always)]
 pub fn derive_program_address(seeds: &[&[u8]], bump: u8, program_id: &Address) -> Address {
     assert!(
         seeds.len() < MAX_PDA_SEEDS,

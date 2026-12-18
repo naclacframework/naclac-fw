@@ -27,9 +27,13 @@ a writable account is serialized again when the instruction exits. On the Naclac
 Solana bytemuck program it costs 25 CU **less** (656
 against 681), so a read-only zero-copy account load is 25 CU dearer there than a
 writable one, and writes on that program come out below the read-only baseline
-(for example `set_u64`, -18). The measurement is reproducible. Its cause has
-not been found: the loader for a writable account calls the same function as the
-read-only one, and the writable flag only adds a check. Measured against
+(for example `set_u64`, -18). The measurement is reproducible. litesvm's
+instruction trace shows the program runs 514 instructions for the read-only call
+and 489 for the writable one. Both hash the seeds once and compare the same
+address; the compiler outlined the address comparison into a helper function for
+the read-only instantiation (call, argument spills, a combined 4-word compare)
+and inlined it with early-exit compares for the writable one. It is a code
+generation difference, not different work. Measured against
 `touch_scalars_mut`, `set_u64` costs +7 on that program, in line with the other
 zero-copy implementations (+5 to +13).
 
