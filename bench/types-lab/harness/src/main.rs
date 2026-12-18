@@ -173,6 +173,7 @@ struct Report {
 
 struct World {
     key: &'static str,
+    framework: &'static str,
     program_id: Address,
     authority: Keypair,
     stranger: Keypair,
@@ -382,10 +383,50 @@ impl Lab<'_> {
     }
 
     fn observe(&self, what: &str, result: TxResult) {
+        let key = self.world.key;
+        let expected = TransactionError::InstructionError(
+            0,
+            pinned_rejection(self.world.framework, what),
+        );
         match result {
-            Ok(_) => panic!("{}: {what} succeeded, expected a rejection", self.world.key),
-            Err(failed) => println!("observed {} | {what} | {:?}", self.world.key, failed.err),
+            Ok(_) => panic!("{key}: {what} succeeded, expected a rejection"),
+            Err(failed) => assert!(
+                failed.err == expected,
+                "{key}: {what} failed with {:?}, expected {expected:?}",
+                failed.err
+            ),
         }
+    }
+}
+
+/// The error each framework's own checks produce for a rejected case. A case
+/// or framework without an entry panics, so a new rejection cannot go unpinned.
+fn pinned_rejection(framework: &str, what: &str) -> InstructionError {
+    use InstructionError::{
+        AccountAlreadyInitialized, Custom, InvalidInstructionData, InvalidSeeds,
+        MissingRequiredSignature,
+    };
+    match (what, framework) {
+        ("init_scalars twice", "naclac") => Custom(10114),
+        ("init_scalars twice", "anchor-v1" | "anchor-v2") => Custom(0),
+        ("init_scalars twice", "quasar") => AccountAlreadyInitialized,
+        ("set_u64 by an authority that does not own the account", "naclac") => Custom(10106),
+        ("set_u64 by an authority that does not own the account", "anchor-v1") => Custom(2006),
+        ("set_u64 by an authority that does not own the account", "anchor-v2") => InvalidSeeds,
+        ("set_u64 by an authority that does not own the account", "quasar") => Custom(3002),
+        ("set_u64 without the authority signature", "naclac") => Custom(10002),
+        ("set_u64 without the authority signature", "anchor-v1") => Custom(3010),
+        ("set_u64 without the authority signature", "anchor-v2" | "quasar") => {
+            MissingRequiredSignature
+        }
+        ("set_color with a byte that names no color", "naclac") => Custom(10012),
+        ("set_color with a byte that names no color", "anchor-v1") => Custom(102),
+        ("set_color with a byte that names no color", "anchor-v2" | "quasar") => {
+            InvalidInstructionData
+        }
+        ("set_action with a kind that names no action", "naclac") => Custom(10012),
+        ("set_action with a kind that names no action", "anchor-v1") => InvalidInstructionData,
+        _ => panic!("no rejection is pinned for \"{what}\" in {framework}"),
     }
 }
 
@@ -433,6 +474,10 @@ fn scalars(lab: &mut Lab) {
         ),
     );
     lab.run("touch_scalars", read_ix(world, "touch_scalars", seed, &[]));
+    lab.run(
+        "touch_scalars_mut",
+        write_ix(world, "touch_scalars_mut", seed, &[]),
+    );
 
     lab.run("set_u64", write_ix(world, "set_u64", seed, &[&7u64.to_le_bytes()]));
     lab.run("check_u64", read_ix(world, "check_u64", seed, &[&7u64.to_le_bytes()]));
@@ -714,7 +759,7 @@ fn slots(lab: &mut Lab) {
 
 fn baseline_of(name: &str) -> Option<&'static str> {
     match name {
-        "set_u64" | "check_u64" | "set_u128" | "check_u128" | "set_bool" | "check_bool"
+        "touch_scalars_mut" | "set_u64" | "check_u64" | "set_u128" | "check_u128" | "set_bool" | "check_bool"
         | "set_address" | "check_address" | "set_bytes" | "check_bytes" | "set_array"
         | "check_array" => Some("touch_scalars"),
         "set_color" | "check_color" => Some("touch_colors"),
@@ -770,6 +815,7 @@ fn measure(directory: &Path, implementation: &Implementation) -> Measured {
     }
     let world = World {
         key,
+        framework: implementation.framework,
         program_id,
         authority: grind_authority(key, &program_id, &seeds),
         stranger: Keypair::new(),

@@ -33,6 +33,11 @@ mod quasar_types_lab {
         instructions::scalars::touch_scalars(&mut ctx.accounts)
     }
 
+    #[instruction(discriminator = [41, 251, 75, 101, 76, 102, 113, 33])]
+    pub fn touch_scalars_mut(ctx: Ctx<WriteScalars>) -> Result<(), ProgramError> {
+        instructions::scalars::touch_scalars_mut(&mut ctx.accounts)
+    }
+
     #[instruction(discriminator = [26, 226, 4, 179, 44, 153, 149, 244])]
     pub fn set_u64(ctx: Ctx<WriteScalars>, value: u64) -> Result<(), ProgramError> {
         instructions::scalars::set_u64(&mut ctx.accounts, value)

@@ -23,6 +23,10 @@ pub mod types_lab {
         instructions::scalars::touch_scalars(ctx)
     }
 
+    pub fn touch_scalars_mut(ctx: Context<WriteScalars>) -> Result<()> {
+        instructions::scalars::touch_scalars_mut(ctx)
+    }
+
     pub fn set_u64(ctx: Context<WriteScalars>, value: u64) -> Result<()> {
         instructions::scalars::set_u64(ctx, value)
     }

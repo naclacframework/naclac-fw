@@ -43,6 +43,10 @@ pub fn touch_scalars(_ctx: &mut Context<ReadScalars>) -> Result<()> {
     Ok(())
 }
 
+pub fn touch_scalars_mut(_ctx: &mut Context<WriteScalars>) -> Result<()> {
+    Ok(())
+}
+
 pub fn set_u64(ctx: &mut Context<WriteScalars>, value: u64) -> Result<()> {
     ctx.accounts.scalars.big = PodU64::from(value);
     Ok(())

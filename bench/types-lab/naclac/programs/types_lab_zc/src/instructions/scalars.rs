@@ -1,8 +1,5 @@
 use {
-    crate::{
-        errors::LabError,
-        state::{ArrayArgs, Scalars},
-    },
+    crate::{errors::LabError, state::Scalars},
     naclac_lang::prelude::*,
 };
 
@@ -43,6 +40,10 @@ pub fn init_scalars(_ctx: Context<InitScalars>) -> Result {
 }
 
 pub fn touch_scalars(_ctx: Context<ReadScalars>) -> Result {
+    Ok(())
+}
+
+pub fn touch_scalars_mut(_ctx: Context<WriteScalars>) -> Result {
     Ok(())
 }
 
@@ -97,14 +98,13 @@ pub fn check_bytes(ctx: Context<ReadScalars>, value: [u8; 8]) -> Result {
     Ok(())
 }
 
-pub fn set_array(ctx: Context<WriteScalars>, args: ArrayArgs) -> Result {
-    ctx.accounts.scalars.array = args.value;
+pub fn set_array(ctx: Context<WriteScalars>, value: [u16; 4]) -> Result {
+    ctx.accounts.scalars.array = value;
     Ok(())
 }
 
-pub fn check_array(ctx: Context<ReadScalars>, args: ArrayArgs) -> Result {
+pub fn check_array(ctx: Context<ReadScalars>, value: [u16; 4]) -> Result {
     let stored = ctx.accounts.scalars.array;
-    let expected = args.value;
-    require!(stored == expected, LabError::WrongValue);
+    require!(stored == value, LabError::WrongValue);
     Ok(())
 }

@@ -38,6 +38,10 @@ pub fn touch_scalars(_accounts: &mut ReadScalars) -> Result<(), ProgramError> {
     Ok(())
 }
 
+pub fn touch_scalars_mut(_accounts: &mut WriteScalars) -> Result<(), ProgramError> {
+    Ok(())
+}
+
 pub fn set_u64(accounts: &mut WriteScalars, value: u64) -> Result<(), ProgramError> {
     accounts.scalars.big = value.into();
     Ok(())

@@ -44,6 +44,10 @@ pub fn touch_scalars(_ctx: Context<ReadScalars>) -> Result<()> {
     Ok(())
 }
 
+pub fn touch_scalars_mut(_ctx: Context<WriteScalars>) -> Result<()> {
+    Ok(())
+}
+
 pub fn set_u64(ctx: Context<WriteScalars>, value: u64) -> Result<()> {
     ctx.accounts.scalars.big = value;
     Ok(())

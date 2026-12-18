@@ -2,11 +2,7 @@
 
 #![no_std]
 
-use {
-    instructions::*,
-    naclac_lang::prelude::*,
-    state::{ArrayArgs, Color},
-};
+use {instructions::*, naclac_lang::prelude::*, state::Color};
 
 declare_id!("HhW1Jeg9AhMJUVX1CJJprByCrJ7JzfdCCKmUYyh3giMJ");
 
@@ -23,6 +19,10 @@ pub mod types_lab_wincode {
 
     pub fn touch_scalars(ctx: Context<ReadScalars>) -> Result {
         scalars::touch_scalars(ctx)
+    }
+
+    pub fn touch_scalars_mut(ctx: Context<WriteScalars>) -> Result {
+        scalars::touch_scalars_mut(ctx)
     }
 
     pub fn set_u64(ctx: Context<WriteScalars>, value: u64) -> Result {
@@ -65,12 +65,12 @@ pub mod types_lab_wincode {
         scalars::check_bytes(ctx, value)
     }
 
-    pub fn set_array(ctx: Context<WriteScalars>, args: ArrayArgs) -> Result {
-        scalars::set_array(ctx, args)
+    pub fn set_array(ctx: Context<WriteScalars>, value: [u16; 4]) -> Result {
+        scalars::set_array(ctx, value)
     }
 
-    pub fn check_array(ctx: Context<ReadScalars>, args: ArrayArgs) -> Result {
-        scalars::check_array(ctx, args)
+    pub fn check_array(ctx: Context<ReadScalars>, value: [u16; 4]) -> Result {
+        scalars::check_array(ctx, value)
     }
 
     pub fn init_colors(ctx: Context<InitColors>) -> Result {
