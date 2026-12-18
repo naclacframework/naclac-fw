@@ -1,6 +1,8 @@
 # Builds Naclac Types lab programs for SBF with their symbols kept, and uploads
-# each disassembly and symbol table, so handlers can be compared by hand. Runs
-# when this file changes on `pending`, or by hand with a program name.
+# each disassembly and symbol table, plus litesvm's instruction-by-instruction
+# trace of the read-only and the writable no-op instruction, so handlers can be
+# compared by hand. Runs when this file or the trace program changes on
+# `pending`, or by hand with a program name.
 
 name: Inspect program
 
@@ -16,6 +18,7 @@ on:
       - pending
     paths:
       - .github/workflows/inspect-so.yml
+      - bench/types-lab/trace/**
 
 env:
   CARGO_TERM_COLOR: always
@@ -73,11 +76,25 @@ jobs:
           ls -l out
           wc -l "out/${{ matrix.program }}.asm"
 
+      - name: Trace the two no-op instructions
+        run: |
+          case "${{ matrix.program }}" in
+            types_lab_zc) PROGRAM_ID=4kVYTssh2kz26ZqjUuyGKkRGwWbUPkHXu2Gcvgo1quGz ;;
+            types_lab) PROGRAM_ID=Ha1teBtSdkXgwNu7rkjjDFjG4nFwScPBzfVn3JceQzbo ;;
+            *) echo "no program id is recorded for ${{ matrix.program }}"; exit 1 ;;
+          esac
+          cargo run --release --manifest-path bench/types-lab/trace/Cargo.toml -- \
+            "out/${{ matrix.program }}.so" "$PROGRAM_ID" trace-out
+          for dir in trace-out/*/; do
+            echo "$dir: $(cat "$dir"*.trace | wc -l) lines of trace"
+          done
+
       - uses: actions/upload-artifact@v7
         with:
           name: disassembly-${{ matrix.program }}
           path: |
             out/${{ matrix.program }}.asm
             out/${{ matrix.program }}.syms
+            trace-out
           retention-days: 7
           if-no-files-found: error
