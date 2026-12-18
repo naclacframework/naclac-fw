@@ -1315,7 +1315,7 @@ fn search_canonical(seeds: &[&[u8]], program_id: &Address) -> Option<([u8; 32], 
 /// exist yet, or whose owner has not been validated.
 ///
 /// Panics if `seeds.len() >= MAX_PDA_SEEDS`, matching `derive_program_address`.
-#[inline]
+#[inline(always)]
 pub fn find_bump_for_address(
     seeds: &[&[u8]],
     program_id: &Address,
