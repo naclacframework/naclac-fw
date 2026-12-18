@@ -8,6 +8,7 @@
  * between them; the TypeScript encoder must write the same bytes.
  */
 
+import { type Address, getAddressEncoder } from "@solana/kit";
 import { strict as assert } from "assert";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -70,6 +71,36 @@ describe("vectors of enums as zero-copy instruction arguments", () => {
       true
     );
     assert.equal(Buffer.from(encoded).toString("hex"), readGolden("enum_lists_ix.hex"));
+  });
+});
+
+describe("fixed arrays of integers, addresses and enums as zero-copy instruction arguments", () => {
+  const instruction = idl.instructions.find((i: any) => i.name === "fixed_arrays");
+  const keyA = "11111111111111111111111111111111" as Address;
+  const keyB = "SysvarC1ock11111111111111111111111111111111" as Address;
+
+  it("writes each array as its elements in order, with no length prefix", () => {
+    const encoded = encodeInstructionData(
+      instruction,
+      {
+        wide: [1, 2, 3, 301],
+        keys: [keyA, keyB],
+        colors: [{ kind: "Blue" }, { kind: "Red" }],
+      },
+      idl.definedTypes,
+      true
+    );
+    const addressEncoder = getAddressEncoder();
+    const expected = Buffer.concat([
+      Buffer.from([1, 0, 2, 0, 3, 0, 0x2d, 0x01]),
+      Buffer.from(addressEncoder.encode(keyA)),
+      Buffer.from(addressEncoder.encode(keyB)),
+      Buffer.from([7, 0]),
+    ]);
+    assert.equal(
+      Buffer.from(encoded).subarray(instruction.discriminator.length).toString("hex"),
+      expected.toString("hex")
+    );
   });
 });
 

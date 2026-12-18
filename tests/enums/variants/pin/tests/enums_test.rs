@@ -449,10 +449,22 @@ fn fixed_arrays_of_any_element_type_reach_the_program_intact() {
     fixed_arrays_instruction(&provider, state)
         .send_and_confirm()
         .expect("fixed_arrays should succeed");
-    assert_eq!(
-        read_state(&provider, &state).counter,
-        100 + 10 + (1 + 2 + 3 + 301) % 10
-    );
+    let wide_sum: u32 = 1 + 2 + 3 + 301;
+    let counter = read_state(&provider, &state).counter;
+    assert_eq!(u32::from(counter), 100 + 10 + wide_sum % 10);
+}
+
+#[test]
+fn the_fixed_arrays_instruction_data_is_each_array_back_to_back() {
+    let (provider, state) = setup();
+    let data = fixed_arrays_instruction(&provider, state)
+        .build_instruction()
+        .data;
+    let mut expected = vec![1, 0, 2, 0, 3, 0, 0x2d, 0x01];
+    expected.extend_from_slice(provider.payer.address().as_ref());
+    expected.extend_from_slice(&[4; 32]);
+    expected.extend_from_slice(&[7, 0]);
+    assert_eq!(&data[8..], expected.as_slice());
 }
 
 #[test]

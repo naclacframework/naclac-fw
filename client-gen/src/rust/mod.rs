@@ -393,6 +393,12 @@ pub fn is_pod_only_args(ix: &crate::IdlInstruction, defined_types: &[crate::IdlT
         .all(|arg| is_type_pod(&arg.ty, defined_types))
 }
 
+/// The element type and length of an array type whose length is a number.
+fn array_parts(ty: &serde_json::Value) -> Option<(&serde_json::Value, u64)> {
+    let array = ty.get("array")?;
+    Some((array.get(0)?, array.get(1)?.as_u64()?))
+}
+
 /// True if `ty` is a reference to a defined type that is an enum.
 fn is_defined_enum(ty: &serde_json::Value, defined_types: &[crate::IdlType]) -> bool {
     match ty
@@ -698,6 +704,12 @@ pub fn fixed_wire_size_expr(
                             }
                         }
                     }
+                }
+            }
+            if let Some((inner, count)) = array_parts(ty) {
+                if !is_type_pod(inner, defined_types) {
+                    return fixed_wire_size_expr(inner, defined_types, is_zero_copy)
+                        .map(|size| format!("({size}) * {count}"));
                 }
             }
             Some(format!(
@@ -1052,6 +1064,27 @@ mod tests {
         );
         assert!(writes.contains("ZcCodec::encode(__element, "), "{writes}");
         assert!(!writes.contains("bytes_of(&colors)"), "{writes}");
+    }
+
+    #[test]
+    fn a_cpi_array_of_enums_is_sized_by_the_codec_not_by_the_rust_type() {
+        let idl = idl_with_color_enum(json!([
+            { "name": "colors", "type": { "array": [{ "defined": "Color" }, 2] } }
+        ]));
+        let ty = &idl.instructions[0].args[0].ty;
+        let size = fixed_wire_size_expr(ty, &idl.defined_types, true).unwrap();
+        assert!(size.contains("ZcCodec>::SIZE) * 2"), "{size}");
+        assert!(!size.contains("size_of"), "{size}");
+    }
+
+    #[test]
+    fn a_cpi_array_of_plain_integers_keeps_its_rust_size() {
+        let idl = idl_with_color_enum(json!([
+            { "name": "wide", "type": { "array": ["u16", 4] } }
+        ]));
+        let ty = &idl.instructions[0].args[0].ty;
+        let size = fixed_wire_size_expr(ty, &idl.defined_types, true).unwrap();
+        assert!(size.contains("size_of::<[u16; 4]>()"), "{size}");
     }
 
     #[test]
