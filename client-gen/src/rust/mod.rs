@@ -393,6 +393,21 @@ pub fn is_pod_only_args(ix: &crate::IdlInstruction, defined_types: &[crate::IdlT
         .all(|arg| is_type_pod(&arg.ty, defined_types))
 }
 
+/// True if `ty` is a reference to a defined type that is an enum.
+fn is_defined_enum(ty: &serde_json::Value, defined_types: &[crate::IdlType]) -> bool {
+    match ty
+        .as_object()
+        .and_then(|o| o.get("defined"))
+        .and_then(|d| d.as_str())
+    {
+        Some(defined) => defined_types
+            .iter()
+            .find(|t| t.name == defined)
+            .is_some_and(|td| matches!(td.ty, crate::IdlTypeDefVariants::Enum { .. })),
+        None => false,
+    }
+}
+
 /// Statements appending the stored form of a `ZcCodec` value to `ix_data`:
 /// `value_ref` is a reference expression to a `ty`, written in exactly
 /// `<ty as ZcCodec>::SIZE` bytes.
@@ -475,15 +490,24 @@ fn write_field_bytes(
             {
                 if !is_type_pod(inner, defined_types) {
                     let mut element = String::new();
-                    write_field_bytes(
-                        "(*__element)",
-                        inner,
-                        defined_types,
-                        for_cpi,
-                        is_zero_copy,
-                        sdk_core,
-                        &mut element,
-                    );
+                    if is_defined_enum(inner, defined_types) {
+                        let enum_ty = if for_cpi {
+                            map_type_to_rust_cpi(inner, is_zero_copy, "crate::types::")
+                        } else {
+                            map_type_to_rust_with_prefix(inner, is_zero_copy, "crate::types::")
+                        };
+                        element.push_str(&zc_codec_write("__element", &enum_ty, sdk_core));
+                    } else {
+                        write_field_bytes(
+                            "(*__element)",
+                            inner,
+                            defined_types,
+                            for_cpi,
+                            is_zero_copy,
+                            sdk_core,
+                            &mut element,
+                        );
+                    }
                     writes.push_str(&format!(
                         "        for __element in {expr}.iter() {{\n{element}        }}\n"
                     ));
@@ -1022,8 +1046,11 @@ mod tests {
             { "name": "colors", "type": { "array": [{ "defined": "Color" }, 2] } }
         ]));
         let writes = written(&idl);
-        assert!(writes.contains("for __element in colors.iter()"), "{writes}");
-        assert!(writes.contains("ZcCodec::encode(&(*__element)"), "{writes}");
+        assert!(
+            writes.contains("for __element in colors.iter()"),
+            "{writes}"
+        );
+        assert!(writes.contains("ZcCodec::encode(__element, "), "{writes}");
         assert!(!writes.contains("bytes_of(&colors)"), "{writes}");
     }
 
