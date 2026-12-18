@@ -2,9 +2,9 @@
 
 Compute units (CU) per instruction and deployed `.so` size, for the same
 counter program written in Naclac, Anchor v1, Anchor v2 and Quasar. Lower is
-better. Every implementation does exactly what [SPEC.md](SPEC.md) says; the
-harness checks that behaviour before it records a number, so a framework that
-differs cannot get a result.
+better. Every implementation does exactly the same thing; the harness checks
+that behaviour before it records a number, so a framework that differs cannot
+get a result.
 
 The raw numbers, as machine-readable JSON, are in [results.json](results.json).
 
@@ -64,8 +64,24 @@ Anchor v1 uses borsh only.
 | Anchor v2                   | `anchor-v2`                                 | zero-copy accounts, `#[event(bytemuck)]`, default features        |
 | Quasar                      | `quasar`                                    | zero-copy accounts and events                            |
 
-Known differences between the frameworks, and why the comparison still holds,
-are in the Deviations section of [SPEC.md](SPEC.md).
+## Known differences between the frameworks
+
+- Account and event encoding follows each framework's own layout: Naclac
+  bytemuck, wincode or borsh as named; Anchor v1 borsh; Anchor v2 zero-copy
+  (`PodU64`, `#[event(bytemuck)]`); Quasar zero-copy. The bytes the harness
+  checks are identical in all of them (little-endian `u64` and `i64`, 32-byte
+  address).
+- Anchor uses its default features. The one change from an `anchor init`
+  project is the `no-log-ix-name` feature, so Anchor does not log the
+  instruction name. Naclac and Quasar log nothing outside events, and only the
+  events are compared.
+- Each framework verifies the counter PDA its own way (`seeds` and `bump` in
+  Anchor and Naclac, `address = Counter::seeds(..)` in Quasar). All that is
+  required is that an account that is not the PDA is rejected. A constant seed
+  was avoided on purpose, because Naclac and Anchor v2 compute the bump of an
+  all-constant PDA at compile time.
+- Anchor v2 and Quasar report a failed owner check as the program's own
+  `Unauthorized` error, through their `@ Error` syntax.
 
 ## Reproduce
 

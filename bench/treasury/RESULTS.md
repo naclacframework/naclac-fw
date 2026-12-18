@@ -2,10 +2,10 @@
 
 Compute units (CU) per instruction and deployed `.so` size, for the same
 multisig treasury program written in Naclac, Anchor v1, Anchor v2 and Quasar.
-Lower is better. Every implementation does exactly what [SPEC.md](SPEC.md)
-says; the harness checks that behaviour, including every rejected case and the
-exact error each framework returns, before it records a number, so a framework
-that differs cannot get a result.
+Lower is better. Every implementation does exactly the same thing; the harness
+checks that behaviour, including every rejected case and the exact error each
+framework returns, before it records a number, so a framework that differs
+cannot get a result.
 
 The raw numbers, as machine-readable JSON, are in [results.json](results.json).
 
@@ -90,8 +90,13 @@ Anchor v1 uses borsh only.
 | Anchor v2                   | `anchor-v2`                                   | zero-copy accounts, `#[event(bytemuck)]`, default features |
 | Quasar                      | `quasar`                                      | zero-copy accounts and events                              |
 
-Known differences between the frameworks, and why the comparison still holds,
-are in the Deviations section of [SPEC.md](SPEC.md).
+## Known differences between the frameworks
+
+- State follows each layout's own types: bytemuck uses `FixedVec`, `ZcEnum` and
+  `Bool`; borsh and wincode use `Vec`, a plain enum and `bool`; Anchor v1 uses
+  `Vec`, an enum and `bool`; Anchor v2 and Quasar use their fixed-capacity pod
+  types. The harness never decodes an account, it checks state through what the
+  program does when it is called again.
 
 ## Reproduce
 

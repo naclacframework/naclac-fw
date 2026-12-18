@@ -1,4 +1,4 @@
-//! Types lab benchmark program. Behaviour is specified in `bench/types-lab/SPEC.md`.
+//! Types lab benchmark program. Every framework under `bench/types-lab` implements the same behaviour.
 
 #![no_std]
 

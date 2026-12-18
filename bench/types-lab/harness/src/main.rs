@@ -1,8 +1,8 @@
 //! Types lab benchmark harness. Loads each built types-lab program into
-//! litesvm, checks it against `bench/types-lab/SPEC.md` by behaviour (it never
-//! decodes an account), and writes the compute units of each instruction, each
-//! instruction's cost above its group's baseline, and the `.so` size to a
-//! results file.
+//! litesvm, checks that it behaves like every other implementation, by
+//! behaviour (it never decodes an account), and writes the compute units of
+//! each instruction, each instruction's cost above its group's baseline, and the
+//! `.so` size to a results file.
 //!
 //! Usage: `types-lab-harness <bench/types-lab directory> <results.json>`
 

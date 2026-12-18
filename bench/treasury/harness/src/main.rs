@@ -1,7 +1,7 @@
 //! Treasury benchmark harness. Loads each built treasury program into litesvm,
-//! checks it against `bench/treasury/SPEC.md` by behaviour (it never decodes an
-//! account), and writes the compute units of each instruction and the `.so`
-//! size to a results file.
+//! checks that it behaves like every other implementation, by behaviour (it
+//! never decodes an account), and writes the compute units of each instruction
+//! and the `.so` size to a results file.
 //!
 //! Usage: `treasury-harness <bench/treasury directory> <results.json>`
 

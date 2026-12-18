@@ -1,6 +1,6 @@
 //! Counter benchmark harness. Loads each built counter program into litesvm,
-//! checks it against `bench/counter/SPEC.md`, and writes the compute units of
-//! each instruction and the `.so` size to a results file.
+//! checks that it behaves like every other implementation, and writes the
+//! compute units of each instruction and the `.so` size to a results file.
 //!
 //! Usage: `counter-harness <bench/counter directory> <results.json>`
 

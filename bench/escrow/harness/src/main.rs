@@ -1,6 +1,6 @@
 //! Escrow benchmark harness. Loads each built escrow program into litesvm,
-//! checks it against `bench/escrow/SPEC.md`, and writes the compute units of
-//! each instruction and the `.so` size to a results file.
+//! checks that it behaves like every other implementation, and writes the
+//! compute units of each instruction and the `.so` size to a results file.
 //!
 //! Usage: `escrow-harness <bench/escrow directory> <results.json>`
 

@@ -28,6 +28,7 @@ node_modules/
 !/bench/**/*.md
 /bench/PROGRESS.md
 /bench/*/SPEC.md
+/bench/unfinished/
 /tests/realloc/programs/
 /tests/realloc/Naclac.toml
 /tests/discriminator/programs/

@@ -1,4 +1,4 @@
-//! Treasury benchmark program. Behaviour is specified in `bench/treasury/SPEC.md`.
+//! Treasury benchmark program. Every framework under `bench/treasury` implements the same behaviour.
 
 use anchor_lang::prelude::*;
 

@@ -1,4 +1,4 @@
-//! Escrow benchmark program. Behaviour is specified in `bench/escrow/SPEC.md`.
+//! Escrow benchmark program. Every framework under `bench/escrow` implements the same behaviour.
 
 use anchor_lang::prelude::*;
 

@@ -1,4 +1,4 @@
-//! Counter benchmark program. Behaviour is specified in `bench/counter/SPEC.md`.
+//! Counter benchmark program. Every framework under `bench/counter` implements the same behaviour.
 
 #![no_std]
 

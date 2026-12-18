@@ -2,9 +2,9 @@
 
 Compute units (CU) per instruction and deployed `.so` size, for the same
 escrow program written in Naclac, Anchor v1, Anchor v2 and Quasar. Lower is
-better. Every implementation does exactly what [SPEC.md](SPEC.md) says; the
-harness checks that behaviour before it records a number, so a framework that
-differs cannot get a result.
+better. Every implementation does exactly the same thing; the harness checks
+that behaviour before it records a number, so a framework that differs cannot
+get a result.
 
 The raw numbers, as machine-readable JSON, are in [results.json](results.json).
 
@@ -81,8 +81,23 @@ Anchor v1 uses borsh only.
 | Anchor v2                   | `anchor-v2`                                   | zero-copy accounts, `#[event(bytemuck)]`, default features |
 | Quasar                      | `quasar`                                      | zero-copy accounts and events                             |
 
-Known differences between the frameworks, and why the comparison still holds,
-are in the Deviations section of [SPEC.md](SPEC.md).
+## Known differences between the frameworks
+
+- Duplicate accounts. Naclac and Quasar reject an account that appears twice
+  among the declared accounts unless its field is marked `dup`, so they reject
+  the same account being passed as `mint_a` and `mint_b`, and as `taker` and
+  `maker`, while parsing the accounts. Anchor v1 checks duplicates only among
+  mutable fields of types that write back on exit. Anchor v2 resolves a
+  repeated account to the earlier one without an error and only refuses a
+  second borrow of an account that is already exclusively borrowed. Neither
+  Anchor version rejects either case by itself, so both Anchor programs add an
+  explicit comparison for each case.
+- Account and event encoding follows each framework's own layout, as in the
+  Counter bench. The bytes the harness checks are identical in all of them.
+- Anchor uses its default features. The one change from an `anchor init`
+  project is the `no-log-ix-name` feature, so Anchor does not log the
+  instruction name. Naclac and Quasar log nothing outside events, and only the
+  events are compared.
 
 ## Reproduce
 
