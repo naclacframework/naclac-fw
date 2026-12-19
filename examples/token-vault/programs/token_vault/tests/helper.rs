@@ -104,7 +104,7 @@ pub fn run_lifecycle_test(token_program_id: Address) {
         // Verify account initialized using the generated Vault account
         let vault_state: Vault = fetch_vault(&provider, &vault_pda)
             .expect("Failed to fetch initialized vault account");
-        assert_eq!(vault_state.vault_id, vault_id);
+        assert_eq!({ vault_state.vault_id }, vault_id);
         assert_eq!(vault_state.bump, vault_bump);
         println!("   ✅ [{}] Initialized state verified: vault id and bump match.", name);
     }
@@ -188,7 +188,7 @@ pub fn run_lifecycle_test(token_program_id: Address) {
     // 7. Verify Deposit using the generated accounts and token accounts
     let user_state: UserAccount = fetch_user_account(&provider, &user_pda)
         .expect("Failed to fetch user account");
-    assert_eq!(user_state.balance, start_user_account_balance + deposit_amount + second_deposit_amount);
+    assert_eq!({ user_state.balance }, start_user_account_balance + deposit_amount + second_deposit_amount);
     assert_eq!(user_state.owner, provider.payer.address());
 
     let user_token_data: TokenAccount = fetcher
@@ -204,7 +204,7 @@ pub fn run_lifecycle_test(token_program_id: Address) {
     println!(
         "   ✅ [{}] State verified: user_account = {}, User ATA = {}, Vault ATA = {}.",
         name,
-        user_state.balance,
+        { user_state.balance },
         user_token_data.amount(),
         vault_token_data.amount()
     );
@@ -215,14 +215,14 @@ pub fn run_lifecycle_test(token_program_id: Address) {
         .expect("Failed to parse deposit events");
     assert!(!captured_deposit_events.is_empty(), "❌ Deposit event was not captured!");
     let captured_dep_event = &captured_deposit_events[0];
-    assert_eq!(captured_dep_event.amount, deposit_amount);
+    assert_eq!({ captured_dep_event.amount }, deposit_amount);
     assert_eq!(captured_dep_event.user, provider.payer.address());
-    assert_eq!(captured_dep_event.total_vault_balance, deposit_amount);
+    assert_eq!({ captured_dep_event.total_vault_balance }, deposit_amount);
     println!(
         "      🔔 [{}] Event Fired! Deposited: {}, Vault Balance: {}",
         name,
-        captured_dep_event.amount,
-        captured_dep_event.total_vault_balance
+        { captured_dep_event.amount },
+        { captured_dep_event.total_vault_balance }
     );
 
     // 9. Withdraw Tokens
@@ -263,7 +263,7 @@ pub fn run_lifecycle_test(token_program_id: Address) {
     let user_state_after: UserAccount = fetch_user_account(&provider, &user_pda)
         .expect("Failed to fetch user account");
     assert_eq!(
-        user_state_after.balance,
+        { user_state_after.balance },
         start_user_account_balance + deposit_amount + second_deposit_amount - withdraw_amount
     );
 
@@ -286,7 +286,7 @@ pub fn run_lifecycle_test(token_program_id: Address) {
     println!(
         "   ✅ [{}] State verified: user_account = {}, User ATA = {}, Vault ATA = {}.",
         name,
-        user_state_after.balance,
+        { user_state_after.balance },
         user_token_data_after.amount(),
         vault_token_data_after.amount()
     );
@@ -297,17 +297,17 @@ pub fn run_lifecycle_test(token_program_id: Address) {
         .expect("Failed to parse withdraw events");
     assert!(!captured_withdraw_events.is_empty(), "❌ Withdraw event was not captured!");
     let captured_with_event = &captured_withdraw_events[0];
-    assert_eq!(captured_with_event.amount, withdraw_amount);
+    assert_eq!({ captured_with_event.amount }, withdraw_amount);
     assert_eq!(captured_with_event.user, provider.payer.address());
     assert_eq!(
-        captured_with_event.total_vault_balance,
+        { captured_with_event.total_vault_balance },
         deposit_amount + second_deposit_amount - withdraw_amount
     );
     println!(
         "      🔔 [{}] Event Fired! Withdrawn: {}, Vault Balance: {}",
         name,
-        captured_with_event.amount,
-        captured_with_event.total_vault_balance
+        { captured_with_event.amount },
+        { captured_with_event.total_vault_balance }
     );
 
     // 11. Excessive Withdraw (should fail)

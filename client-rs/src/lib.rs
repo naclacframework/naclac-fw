@@ -24,8 +24,8 @@ pub use {
     utils::{
         create_ata, create_ata_with_program, create_mint, create_token_account, grind_keypair,
         grind_u64, load_node_wallet, mint_to, transfer_sol, workspace_deploy_dir, SignerAddressExt,
-        ASSOCIATED_TOKEN_PROGRAM_ID,
-        RENT_SYSVAR_ID, SYSTEM_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
+        ASSOCIATED_TOKEN_PROGRAM_ID, RENT_SYSVAR_ID, SYSTEM_PROGRAM_ID, TOKEN_2022_PROGRAM_ID,
+        TOKEN_PROGRAM_ID,
     },
 };
 

@@ -175,11 +175,11 @@ fn test_fetcher_demo() {
     // --- fetch_zero_copy (Single) ---
     println!("\n--- fetch_zero_copy (Single Vault) ---");
     let vault1: Vault = fetch_vault(&provider, &vault1_pda).unwrap();
-    println!("Vault 1 state: vault_id = {}, bump = {}", vault1.vault_id, vault1.bump);
+    println!("Vault 1 state: vault_id = {}, bump = {}", { vault1.vault_id }, vault1.bump);
 
     println!("\n--- fetch_zero_copy (Single UserAccount) ---");
     let user1_vault1: UserAccount = fetch_user_account(&provider, &user1_vault1_pda).unwrap();
-    println!("User 1 Vault 1 state: owner = {}, balance = {}, bump = {}", user1_vault1.owner, user1_vault1.balance, user1_vault1.bump);
+    println!("User 1 Vault 1 state: owner = {}, balance = {}, bump = {}", user1_vault1.owner, { user1_vault1.balance }, user1_vault1.bump);
 
     // --- fetch_multiple_zero_copy (Multiple) ---
     println!("\n--- fetch_multiple_zero_copy (Multiple Vaults) ---");
@@ -187,7 +187,7 @@ fn test_fetcher_demo() {
     println!("Fetched multiple vaults count: {}", vaults.len());
     for (i, v_opt) in vaults.iter().enumerate() {
         if let Some(v) = v_opt {
-            println!("  Vault {} ID: {}", i + 1, v.vault_id);
+            println!("  Vault {} ID: {}", i + 1, { v.vault_id });
         } else {
             println!("  Vault {} was missing/corrupted", i + 1);
         }
@@ -198,10 +198,10 @@ fn test_fetcher_demo() {
     let mapped_vaults = fetcher.fetch_multiple_as_map::<Vault>(&[vault1_pda, vault2_pda]).unwrap();
     println!("Fetched mapped vaults count: {}", mapped_vaults.len());
     if let Some(Some(v1)) = mapped_vaults.get(&vault1_pda) {
-        println!("  Vault 1 mapped ID: {}", v1.vault_id);
+        println!("  Vault 1 mapped ID: {}", { v1.vault_id });
     }
     if let Some(Some(v2)) = mapped_vaults.get(&vault2_pda) {
-        println!("  Vault 2 mapped ID: {}", v2.vault_id);
+        println!("  Vault 2 mapped ID: {}", { v2.vault_id });
     }
 
     // --- fetch_all_zero_copy (All by program owner) ---
@@ -209,14 +209,14 @@ fn test_fetcher_demo() {
     let all_vaults: Vec<(Address, Vault)> = fetch_all_vault(&provider, &program_id).unwrap();
     println!("All program Vaults count: {}", all_vaults.len());
     for (addr, v) in &all_vaults {
-        println!("  Address: {}, Vault ID: {}", addr, v.vault_id);
+        println!("  Address: {}, Vault ID: {}", addr, { v.vault_id });
     }
 
     println!("\n--- fetch_all_zero_copy (All UserAccounts) ---");
     let all_users: Vec<(Address, UserAccount)> = fetch_all_user_account(&provider, &program_id).unwrap();
     println!("All program UserAccounts count: {}", all_users.len());
     for (addr, u) in &all_users {
-        println!("  Address: {}, Owner: {}, Balance: {}", addr, u.owner, u.balance);
+        println!("  Address: {}, Owner: {}, Balance: {}", addr, u.owner, { u.balance });
     }
 
     println!("\n=================== END RUST FETCHER TESTS ===================");

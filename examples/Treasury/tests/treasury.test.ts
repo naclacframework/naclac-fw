@@ -4,52 +4,43 @@ import { TreasuryClient } from "../artifacts/clients/typescript/src/generated/tr
 describe("Naclac Treasury Test Suite (Kit)", () => {
   let client: TreasuryClient;
   let payer: naclac.KeyPairSigner;
-  let counterPda: naclac.Address;
+  let treasury: naclac.Address;
+  let vault: naclac.Address;
+  let vaultBump: number;
 
   before(async () => {
     payer = await naclac.loadNodeWallet();
     client = new TreasuryClient("litesvm", payer);
-    [counterPda] = await client.getCounterAccountPda({});
+    [treasury] = await client.getTreasuryPda({ admin: payer.address });
+    [vault, vaultBump] = await client.getVaultPda({ treasury });
   });
 
-  it("1. Setup & Initialize Counter", async () => {
-    console.log("      🔍 Checking if Counter exists...");
-    try {
-      await client.fetchCounter(counterPda);
-      console.log("      ℹ️  Counter already exists — skipping initialization.");
-    } catch (e) {
-      console.log("      🚀 Initializing New Counter...");
-      await client
-        .initialize({})
-        .accounts({ payer: payer.address, counterAccount: counterPda })
-        .rpc()
-        .catch(naclac.logError);
+  it("1. Creates a treasury with its threshold and admin", async () => {
+    await client
+      .createTreasury({ vaultBump, threshold: 1 })
+      .accounts({ admin: payer.address, treasury, vault })
+      .rpc();
+
+    const state = await client.fetchTreasury(treasury);
+    if (Number(state.data.threshold) !== 1) {
+      throw new Error("The threshold was not stored");
+    }
+    if (state.data.admin.toString() !== payer.address.toString()) {
+      throw new Error("The admin was not stored");
     }
   });
 
-  it("2. Increment and Verify Event", async () => {
-    const stateBefore = await client.fetchCounter(counterPda);
-    const startCount = Number(stateBefore.data.count);
+  it("2. Adds a member", async () => {
+    const member = await naclac.generateExtractableKeyPairSigner();
 
-    console.log(`      📈 Incrementing Counter (Current: ${startCount})...`);
+    await client
+      .addMember({ member: member.address })
+      .accounts({ admin: payer.address, treasury })
+      .rpc();
 
-    const txResult = await client
-      .increment({})
-      .accounts({ authority: payer.address, counterAccount: counterPda })
-      .rpc()
-      .catch(naclac.logError);
-
-    const stateAfter = await client.fetchCounter(counterPda);
-    console.log(`      ✅ New Count: ${stateAfter.data.count}`);
-
-    if (Number(stateAfter.data.count) !== startCount + 1) {
-      throw new Error("Count did not increment correctly");
+    const state = await client.fetchTreasury(treasury);
+    if (state.data.members.length !== 1) {
+      throw new Error("The member was not added");
     }
-
-    const capturedEvents = await client.parseCounterIncrementedEventsFromTransaction(txResult!);
-    if (capturedEvents.length === 0) throw new Error("❌ Event was not captured!");
-
-    console.log(`      🔔 Event Fired! New Count: ${capturedEvents[0].newCount}`);
-    console.log("      ✨ Test Suite Passed!");
   });
 });

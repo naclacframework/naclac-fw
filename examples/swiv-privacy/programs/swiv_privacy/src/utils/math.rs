@@ -15,11 +15,7 @@ pub fn calculate_accuracy_score(
         return Ok(0);
     }
 
-    let diff = if prediction > result {
-        prediction - result
-    } else {
-        result - prediction
-    };
+    let diff = prediction.abs_diff(result);
 
     if max_accuracy_buffer > 0 && diff >= max_accuracy_buffer {
         return Ok(0);

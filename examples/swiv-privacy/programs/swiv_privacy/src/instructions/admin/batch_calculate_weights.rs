@@ -48,9 +48,9 @@ pub fn batch_calculate_weights(ctx: Context<BatchCalculateWeights>) -> Result {
 
     let pool_key = pool.address();
 
-    require!(pairs.len() % 2 == 0, CustomError::InvalidBet);
+    require!(pairs.len().is_multiple_of(2), CustomError::InvalidBet);
 
-    for (pair, infos) in pairs.chunks_exact(2).enumerate() {
+    for (pair, infos) in pairs.as_chunks::<2>().0.iter().enumerate() {
         let (bet_info, stake_info) = (&infos[0], &infos[1]);
         let index = 2 + pair * 2;
         require!(
