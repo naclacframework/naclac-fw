@@ -38,7 +38,7 @@ describe("Naclac TokenCreator Test Suite (Legacy)", () => {
     );
 
     const [tokenAMint, tokenBMint] =
-      Buffer.compare(mint.toBuffer(), quoteMint.toBuffer()) < 0 ? [mint, quoteMint] : [quoteMint, mint];
+      Buffer.compare(mint.toBytes(), quoteMint.toBytes()) < 0 ? [mint, quoteMint] : [quoteMint, mint];
     const poolState = new naclac.PublicKey(
       (await ammClient.getPoolStatePda({ tokenAMint, tokenBMint, id: launch.id }))[0],
     );

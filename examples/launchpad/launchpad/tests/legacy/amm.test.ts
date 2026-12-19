@@ -38,7 +38,7 @@ describe("Naclac AMM Test Suite (Legacy)", () => {
     const first = new naclac.PublicKey(await naclac.createMint(provider(), firstKeypair, tokenProgramId, payer.publicKey, 6));
     const second = new naclac.PublicKey(await naclac.createMint(provider(), secondKeypair, tokenProgramId, payer.publicKey, 6));
     [tokenAMint, tokenBMint] =
-      Buffer.compare(first.toBuffer(), second.toBuffer()) < 0 ? [first, second] : [second, first];
+      Buffer.compare(first.toBytes(), second.toBytes()) < 0 ? [first, second] : [second, first];
 
     userTokenA = new naclac.PublicKey(await naclac.createAta(provider(), tokenAMint, payer.publicKey, tokenProgramId));
     userTokenB = new naclac.PublicKey(await naclac.createAta(provider(), tokenBMint, payer.publicKey, tokenProgramId));

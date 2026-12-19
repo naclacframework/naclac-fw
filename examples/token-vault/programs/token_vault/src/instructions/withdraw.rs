@@ -73,7 +73,7 @@ pub fn withdraw(ctx: Context<Withdraw>, _vault_id: u64, amount: u64) -> Result {
     emit!(TokenWithdrawn {
         user: ctx.accounts.payer.address(),
         amount,
-        total_vault_balance: ctx.accounts.vault_token_account.amount() - amount,
+        total_vault_balance: ctx.accounts.vault_token_account.amount(),
     });
 
     Ok(())
