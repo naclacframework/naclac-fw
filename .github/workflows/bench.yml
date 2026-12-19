@@ -120,7 +120,7 @@ jobs:
       - name: Build the programs
         env:
           TOOLS_VERSION: v1.58
-          ARCH: ${{ matrix.program == 'escrow' && 'v2' || 'v3' }}
+          ARCH: v3
           DIR: bench/${{ matrix.program }}/${{ matrix.framework }}
         run: |
           for member in ${{ matrix.members }}; do
