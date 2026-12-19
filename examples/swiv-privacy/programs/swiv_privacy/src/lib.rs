@@ -75,24 +75,8 @@ pub mod swiv_privacy {
         magicblock::undelegate(ctx, callback_args)
     }
 
-    pub fn create_pool(
-        ctx: Context<CreatePool>,
-        title: FixedString<128>,
-        start_time: i64,
-        end_time: i64,
-        max_accuracy_buffer: u64,
-        conviction_bonus_bps: u64,
-        validator: Address,
-    ) -> Result {
-        pool::create_pool(
-            ctx,
-            title,
-            start_time,
-            end_time,
-            max_accuracy_buffer,
-            conviction_bonus_bps,
-            validator,
-        )
+    pub fn create_pool(ctx: Context<CreatePool>, args: CreatePoolArgs) -> Result {
+        pool::create_pool(ctx, args)
     }
 
     pub fn place_bet(ctx: Context<PlaceBet>, prediction: u64) -> Result {

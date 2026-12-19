@@ -11,7 +11,7 @@ use {
     swiv_privacy_client::{
         instructions::*,
         state::{fetch_bet, fetch_pool, fetch_protocol, fetch_stake, Bet, Pool, Stake},
-        types::{BetStatus, PoolStatus, ProgramError, PROGRAM_ID},
+        types::{BetStatus, CreatePoolArgs, PoolStatus, ProgramError, PROGRAM_ID},
     },
 };
 
@@ -197,12 +197,14 @@ impl Fixture {
         self.send(build_create_pool(
             &self.provider,
             PROGRAM_ID,
-            title,
-            START,
-            end,
-            10,
-            conviction,
-            validator,
+            CreatePoolArgs {
+                title,
+                start_time: START,
+                end_time: end,
+                max_accuracy_buffer: 10,
+                conviction_bonus_bps: conviction,
+                validator,
+            },
             CreatePoolAccounts {
                 created_by: self.admin(),
                 protocol: self.protocol,

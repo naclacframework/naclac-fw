@@ -10,6 +10,16 @@ use {
     naclac_lang::prelude::*,
 };
 
+#[instruction_args]
+pub struct CreatePoolArgs {
+    pub title: FixedString<MAX_TITLE_LENGTH>,
+    pub start_time: i64,
+    pub end_time: i64,
+    pub max_accuracy_buffer: u64,
+    pub conviction_bonus_bps: u64,
+    pub validator: Address,
+}
+
 #[derive(Accounts)]
 pub struct CreatePool {
     #[account(
@@ -49,15 +59,16 @@ pub struct CreatePool {
 }
 
 /// Creates a pool and a PDA-owned vault for its staking mint.
-pub fn create_pool(
-    ctx: Context<CreatePool>,
-    title: FixedString<MAX_TITLE_LENGTH>,
-    start_time: i64,
-    end_time: i64,
-    max_accuracy_buffer: u64,
-    conviction_bonus_bps: u64,
-    validator: Address,
-) -> Result {
+pub fn create_pool(ctx: Context<CreatePool>, args: CreatePoolArgs) -> Result {
+    let CreatePoolArgs {
+        title,
+        start_time,
+        end_time,
+        max_accuracy_buffer,
+        conviction_bonus_bps,
+        validator,
+    } = args;
+
     require!(validator != Address::default(), CustomError::InvalidValidator);
 
     let now = Clock::get()?.unix_timestamp;

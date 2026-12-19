@@ -26,26 +26,34 @@ describe("Naclac TokenCreator Test Suite (Legacy)", () => {
     ammClient = new AmmClient("litesvm", payer);
 
     const quoteMintKeypair = await naclac.Keypair.generate();
-    quoteMint = (await naclac.createMint(creatorClient.program.provider, quoteMintKeypair, tokenProgramId, payer.publicKey, 6)) as naclac.PublicKey;
-    payerQuoteAccount = (await naclac.createAta(creatorClient.program.provider, quoteMint, payer.publicKey, tokenProgramId)) as naclac.PublicKey;
+    quoteMint = new naclac.PublicKey(await naclac.createMint(creatorClient.program.provider, quoteMintKeypair, tokenProgramId, payer.publicKey, 6));
+    payerQuoteAccount = new naclac.PublicKey(await naclac.createAta(creatorClient.program.provider, quoteMint, payer.publicKey, tokenProgramId));
     await naclac.mintTo(creatorClient.program.provider, quoteMint, payer.publicKey, 10_000_000_000n, tokenProgramId);
   });
 
   it("1. Launch a token with a pool and locked liquidity", async () => {
-    const [mint] = await creatorClient.getMintPda({ payer: payer.publicKey, args: launch });
-    const [launchRecord] = await creatorClient.getLaunchRecordPda({ payer: payer.publicKey, args: launch });
+    const mint = new naclac.PublicKey((await creatorClient.getMintPda({ payer: payer.publicKey, args: launch }))[0]);
+    const launchRecord = new naclac.PublicKey(
+      (await creatorClient.getLaunchRecordPda({ payer: payer.publicKey, args: launch }))[0],
+    );
 
     const [tokenAMint, tokenBMint] =
       Buffer.compare(mint.toBuffer(), quoteMint.toBuffer()) < 0 ? [mint, quoteMint] : [quoteMint, mint];
-    const [poolState] = await ammClient.getPoolStatePda({ tokenAMint, tokenBMint, id: launch.id });
-    const [poolVaultA] = await ammClient.getVaultAPda({ poolState, tokenAMint });
-    const [poolVaultB] = await ammClient.getVaultBPda({ poolState, tokenBMint });
-    const [poolLpMint] = await ammClient.getLpMintPda({ poolState });
-    const [payerLp] = await ammClient.getDepositorLpPda({
-      payer: payer.publicKey,
-      lpTokenProgram: tokenProgramId,
-      lpMint: poolLpMint,
-    });
+    const poolState = new naclac.PublicKey(
+      (await ammClient.getPoolStatePda({ tokenAMint, tokenBMint, id: launch.id }))[0],
+    );
+    const poolVaultA = new naclac.PublicKey((await ammClient.getVaultAPda({ poolState, tokenAMint }))[0]);
+    const poolVaultB = new naclac.PublicKey((await ammClient.getVaultBPda({ poolState, tokenBMint }))[0]);
+    const poolLpMint = new naclac.PublicKey((await ammClient.getLpMintPda({ poolState }))[0]);
+    const payerLp = new naclac.PublicKey(
+      (
+        await ammClient.getDepositorLpPda({
+          payer: payer.publicKey,
+          lpTokenProgram: tokenProgramId,
+          lpMint: poolLpMint,
+        })
+      )[0],
+    );
 
     await creatorClient
       .launchToken({ args: launch })

@@ -175,12 +175,14 @@ describe("Naclac SwivPrivacy Test Suite (Kit)", () => {
     await send(
       client
         .createPool({
-          title: "BTC above 100k",
-          startTime: START,
-          endTime: END,
-          maxAccuracyBuffer: 0,
-          convictionBonusBps: 0,
-          validator: (await naclac.generateKeyPairSigner()).address,
+          args: {
+            title: "BTC above 100k",
+            startTime: START,
+            endTime: END,
+            maxAccuracyBuffer: 0,
+            convictionBonusBps: 0,
+            validator: (await naclac.generateKeyPairSigner()).address,
+          },
         })
         .accounts({
           protocol,

@@ -129,9 +129,8 @@ fn test_fetcher_demo() {
     .expect("Failed to deposit User 1 into Vault 1");
 
     // Deposit User 2 into Vault 1
-    let provider_user2 = NaclacProvider::new("litesvm", user2_signer).expect("Failed to construct NaclacProvider");
     build_deposit(
-        &provider_user2,
+        &provider,
         program_id,
         vault_id1,
         7000,
@@ -146,6 +145,7 @@ fn test_fetcher_demo() {
             system_program,
         },
     )
+    .signer(&user2_signer)
     .send_and_confirm()
     .expect("Failed to deposit User 2 into Vault 1");
 
