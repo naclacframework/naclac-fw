@@ -86,8 +86,7 @@ describe("Fetcher Demo (Legacy)", () => {
       }).rpc();
 
     // Deposit User 2 into Vault 1
-    const clientUser2 = new TokenVaultClient("litesvm", user2);
-    await clientUser2.deposit({ vaultId: vaultId1, amount: 7000n })
+    await client.deposit({ vaultId: vaultId1, amount: 7000n })
       .accounts({
         payer: user2.publicKey,
         mint,
@@ -96,7 +95,9 @@ describe("Fetcher Demo (Legacy)", () => {
         userTokenAccount: user2Ata,
         userAccount: user2Vault1Pda,
         tokenProgram: new naclac.PublicKey(naclac.TOKEN_PROGRAM_ID),
-      }).rpc();
+      })
+      .signers([user2])
+      .rpc();
 
     // Deposit User 1 into Vault 2
     await client.deposit({ vaultId: vaultId2, amount: 9000n })
