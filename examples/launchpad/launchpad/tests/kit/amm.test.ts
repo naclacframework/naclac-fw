@@ -2,6 +2,15 @@ import * as naclac from "@naclac-fw/client/kit";
 import { AmmClient } from "../../artifacts/clients/typescript/src/generated/amm";
 import assert from "assert";
 
+function compareAddresses(a: naclac.Address, b: naclac.Address): number {
+  const left = naclac.getAddressEncoder().encode(a);
+  const right = naclac.getAddressEncoder().encode(b);
+  for (let i = 0; i < 32; i++) {
+    if (left[i] !== right[i]) return left[i] - right[i];
+  }
+  return 0;
+}
+
 describe("Naclac AMM Test Suite (Kit)", () => {
   let client: AmmClient;
   let payer: naclac.KeyPairSigner;
@@ -11,7 +20,6 @@ describe("Naclac AMM Test Suite (Kit)", () => {
   let userTokenB: naclac.Address;
   let userLp: naclac.Address;
   let poolState: naclac.Address;
-  let poolBump: number;
   let vaultA: naclac.Address;
   let vaultB: naclac.Address;
   let lpMint: naclac.Address;
@@ -25,168 +33,126 @@ describe("Naclac AMM Test Suite (Kit)", () => {
   const minOut = 150_000_000n;
   const removeLpAmount = 500_000_000n;
 
+  const provider = () => client.program.provider;
+  const balance = (address: naclac.Address) => provider().getTokenBalance(address);
+
   before(async () => {
     payer = await naclac.loadNodeWallet();
     client = new AmmClient("litesvm", payer);
 
-    console.log("      Generating Mint Signers...");
-    const mintASigner = await naclac.generateExtractableKeyPairSigner();
-    const mintBSigner = await naclac.generateExtractableKeyPairSigner();
+    const firstSigner = await naclac.generateExtractableKeyPairSigner();
+    const secondSigner = await naclac.generateExtractableKeyPairSigner();
+    const first = (await naclac.createMint(provider(), firstSigner, naclac.TOKEN_PROGRAM_ID, payer.address, 6)) as naclac.Address;
+    const second = (await naclac.createMint(provider(), secondSigner, naclac.TOKEN_PROGRAM_ID, payer.address, 6)) as naclac.Address;
+    [tokenAMint, tokenBMint] = compareAddresses(first, second) < 0 ? [first, second] : [second, first];
 
-    tokenAMint = (await naclac.createMint(client.program.provider, mintASigner, naclac.TOKEN_PROGRAM_ID, payer.address, 6)) as naclac.Address;
-    tokenBMint = (await naclac.createMint(client.program.provider, mintBSigner, naclac.TOKEN_PROGRAM_ID, payer.address, 6)) as naclac.Address;
-    console.log(`      Token A Mint: ${tokenAMint}`);
-    console.log(`      Token B Mint: ${tokenBMint}`);
+    userTokenA = (await naclac.createAta(provider(), tokenAMint, payer.address, naclac.TOKEN_PROGRAM_ID)) as naclac.Address;
+    userTokenB = (await naclac.createAta(provider(), tokenBMint, payer.address, naclac.TOKEN_PROGRAM_ID)) as naclac.Address;
+    await naclac.mintTo(provider(), tokenAMint, payer.address, 10_000_000_000n, naclac.TOKEN_PROGRAM_ID);
+    await naclac.mintTo(provider(), tokenBMint, payer.address, 10_000_000_000n, naclac.TOKEN_PROGRAM_ID);
 
-    userTokenA = (await naclac.createAta(client.program.provider, tokenAMint, payer.address, naclac.TOKEN_PROGRAM_ID)) as naclac.Address;
-    userTokenB = (await naclac.createAta(client.program.provider, tokenBMint, payer.address, naclac.TOKEN_PROGRAM_ID)) as naclac.Address;
-
-    await naclac.mintTo(client.program.provider, tokenAMint, payer.address, 10_000_000_000n, naclac.TOKEN_PROGRAM_ID);
-    await naclac.mintTo(client.program.provider, tokenBMint, payer.address, 10_000_000_000n, naclac.TOKEN_PROGRAM_ID);
-    console.log("      Minted initial Token A and B supply to user.");
-
-    console.log("      Deriving Pool State PDA...");
-    const [derivedPoolState, bump] = await client.getPoolStatePda({
-      tokenAMint,
-      tokenBMint,
-      id,
+    [poolState] = await client.getPoolStatePda({ tokenAMint, tokenBMint, id });
+    [vaultA] = await client.getVaultAPda({ poolState, tokenAMint });
+    [vaultB] = await client.getVaultBPda({ poolState, tokenBMint });
+    [lpMint] = await client.getLpMintPda({ poolState });
+    [userLp] = await client.getDepositorLpPda({
+      payer: payer.address,
+      lpTokenProgram: naclac.TOKEN_PROGRAM_ID,
+      lpMint,
     });
-    poolState = derivedPoolState;
-    poolBump = bump;
-    console.log(`      Pool State PDA: ${poolState} (Bump: ${poolBump})`);
-
-    const lpMintSigner = await naclac.generateExtractableKeyPairSigner();
-
-    vaultA = (await naclac.createAta(client.program.provider, tokenAMint, poolState, naclac.TOKEN_PROGRAM_ID)) as naclac.Address;
-    vaultB = (await naclac.createAta(client.program.provider, tokenBMint, poolState, naclac.TOKEN_PROGRAM_ID)) as naclac.Address;
-    lpMint = (await naclac.createMint(client.program.provider, lpMintSigner, naclac.TOKEN_PROGRAM_ID, poolState, 6)) as naclac.Address;
-    console.log(`      Vault A: ${vaultA}`);
-    console.log(`      Vault B: ${vaultB}`);
-    console.log(`      LP Mint: ${lpMint}`);
-
-    userLp = (await naclac.createAta(client.program.provider, lpMint, payer.address, naclac.TOKEN_PROGRAM_ID)) as naclac.Address;
-    console.log(`      User LP ATA: ${userLp}`);
   });
 
   it("1. Initialize Pool", async () => {
-    console.log("      🔥 Sending initialize pool transaction...");
     await client
-      .initialize({
-        id,
-        poolBump,
-        amountA,
-        amountB,
-      })
+      .initialize({ id, amountA, amountB })
       .accounts({
         payer: payer.address,
         tokenAMint,
         tokenBMint,
-        poolState,
-        vaultA,
-        vaultB,
-        lpMint,
         depositorTokenA: userTokenA,
         depositorTokenB: userTokenB,
-        depositorLp: userLp,
-        depositorAuthority: payer.address,
-        tokenProgram: naclac.TOKEN_PROGRAM_ID,
-        systemProgram: naclac.SYSTEM_PROGRAM_ID,
+        tokenProgramA: naclac.TOKEN_PROGRAM_ID,
+        tokenProgramB: naclac.TOKEN_PROGRAM_ID,
       })
-      .rpc()
-      .catch(naclac.logError);
+      .rpc();
 
-    console.log("      ✅ Pool initialized! Verifying balances...");
-    const vaultABal = await client.program.provider.getTokenBalance(vaultA);
-    const vaultBBal = await client.program.provider.getTokenBalance(vaultB);
-    const userLpBal = await client.program.provider.getTokenBalance(userLp);
-
-    assert.strictEqual(Number(vaultABal), Number(amountA) / 1_000_000);
-    assert.strictEqual(Number(vaultBBal), Number(amountB) / 1_000_000);
+    assert.strictEqual(Number(await balance(vaultA)), Number(amountA) / 1_000_000);
+    assert.strictEqual(Number(await balance(vaultB)), Number(amountB) / 1_000_000);
 
     const expectedLp = Math.floor(Math.sqrt(Number(amountA) * Number(amountB)));
-    assert.strictEqual(Number(userLpBal), expectedLp / 1_000_000);
-    console.log(`      📊 Initial balances verified. LP minted: ${userLpBal}`);
+    assert.strictEqual(Number(await balance(userLp)), expectedLp / 1_000_000);
   });
 
   it("2. Add Liquidity", async () => {
-    console.log("      🔥 Adding liquidity...");
+    const lpBefore = Number(await balance(userLp));
+
     await client
-      .addLiquidity({
-        maxAmountA: addAmountA,
-        maxAmountB: addAmountB,
-      })
+      .addLiquidity({ maxAmountA: addAmountA, maxAmountB: addAmountB, minLp: 1n })
       .accounts({
         user: payer.address,
         poolState,
+        tokenAMint,
+        tokenBMint,
         vaultA,
         vaultB,
         lpMint,
         userTokenA,
         userTokenB,
         userLp,
-        tokenProgram: naclac.TOKEN_PROGRAM_ID,
+        tokenProgramA: naclac.TOKEN_PROGRAM_ID,
+        tokenProgramB: naclac.TOKEN_PROGRAM_ID,
       })
-      .rpc()
-      .catch(naclac.logError);
+      .rpc();
 
-    console.log("      ✅ Liquidity added! Verifying new balances...");
-    const vaultABal = await client.program.provider.getTokenBalance(vaultA);
-    const userLpBal = await client.program.provider.getTokenBalance(userLp);
-
-    assert.strictEqual(Number(vaultABal), Number(amountA + addAmountA) / 1_000_000);
-    assert.ok(Number(userLpBal) > Math.floor(Math.sqrt(Number(amountA) * Number(amountB))) / 1_000_000);
-    console.log(`      📊 Post-add balances verified. LP count: ${userLpBal}`);
+    assert.strictEqual(Number(await balance(vaultA)), Number(amountA + addAmountA) / 1_000_000);
+    assert.ok(Number(await balance(userLp)) > lpBefore);
   });
 
   it("3. Execute Swap", async () => {
-    console.log("      🔥 Executing swap...");
     await client
-      .swap({
-        amountIn: swapIn,
-        minimumAmountOut: minOut,
-      })
+      .swap({ amountIn: swapIn, minimumAmountOut: minOut })
       .accounts({
         user: payer.address,
         poolState,
+        tokenAMint,
+        tokenBMint,
         poolSourceVault: vaultA,
         poolDestinationVault: vaultB,
         userSourceToken: userTokenA,
         userDestinationToken: userTokenB,
-        tokenProgram: naclac.TOKEN_PROGRAM_ID,
+        tokenProgramA: naclac.TOKEN_PROGRAM_ID,
+        tokenProgramB: naclac.TOKEN_PROGRAM_ID,
       })
-      .rpc()
-      .catch(naclac.logError);
+      .rpc();
 
-    console.log("      ✅ Swap executed! Verifying Vault A balance...");
-    const vaultABal = await client.program.provider.getTokenBalance(vaultA);
-    assert.strictEqual(Number(vaultABal), Number(amountA + addAmountA + swapIn) / 1_000_000);
-    console.log(`      📊 Post-swap vault A balance: ${vaultABal}`);
+    assert.strictEqual(
+      Number(await balance(vaultA)),
+      Number(amountA + addAmountA + swapIn) / 1_000_000,
+    );
   });
 
   it("4. Remove Liquidity", async () => {
-    const userLpBefore = await client.program.provider.getTokenBalance(userLp);
-    console.log("      🔥 Removing liquidity...");
+    const lpBefore = Number(await balance(userLp));
+
     await client
-      .removeLiquidity({
-        lpAmount: removeLpAmount,
-      })
+      .removeLiquidity({ lpAmount: removeLpAmount, minAmountA: 1n, minAmountB: 1n })
       .accounts({
         user: payer.address,
         poolState,
+        tokenAMint,
+        tokenBMint,
         vaultA,
         vaultB,
         lpMint,
         userTokenA,
         userTokenB,
         userLp,
-        tokenProgram: naclac.TOKEN_PROGRAM_ID,
+        tokenProgramA: naclac.TOKEN_PROGRAM_ID,
+        tokenProgramB: naclac.TOKEN_PROGRAM_ID,
       })
-      .rpc()
-      .catch(naclac.logError);
+      .rpc();
 
-    console.log("      ✅ Liquidity removed! Verifying LP balance...");
-    const userLpAfter = await client.program.provider.getTokenBalance(userLp);
-    assert.strictEqual(Number(userLpAfter), Number(userLpBefore) - Number(removeLpAmount) / 1_000_000);
-    console.log(`      📊 Final LP Balance: ${userLpAfter}`);
+    const lpAfter = Number(await balance(userLp));
+    assert.ok(Math.abs(lpAfter - (lpBefore - Number(removeLpAmount) / 1_000_000)) < 1e-6);
   });
 });

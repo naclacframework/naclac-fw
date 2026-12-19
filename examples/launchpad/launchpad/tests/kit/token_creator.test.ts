@@ -3,154 +3,77 @@ import { TokenCreatorClient } from "../../artifacts/clients/typescript/src/gener
 import { AmmClient } from "../../artifacts/clients/typescript/src/generated/amm";
 import assert from "assert";
 
+function compareAddresses(a: naclac.Address, b: naclac.Address): number {
+  const left = naclac.getAddressEncoder().encode(a);
+  const right = naclac.getAddressEncoder().encode(b);
+  for (let i = 0; i < 32; i++) {
+    if (left[i] !== right[i]) return left[i] - right[i];
+  }
+  return 0;
+}
+
 describe("Naclac TokenCreator Test Suite (Kit)", () => {
   let creatorClient: TokenCreatorClient;
   let ammClient: AmmClient;
   let payer: naclac.KeyPairSigner;
-
   let quoteMint: naclac.Address;
-  let payerTokenB: naclac.Address;
+  let payerQuoteAccount: naclac.Address;
 
-  let mintAddress: naclac.Address;
-  let mintBump: number;
-  let launchRecord: naclac.Address;
-  let launchRecordBump: number;
-
-  let poolState: naclac.Address;
-  let poolBump: number;
-  let poolVaultA: naclac.Address;
-  let poolVaultB: naclac.Address;
-  let poolLpMint: naclac.Address;
-
-  let launcherTokenA: naclac.Address;
-  let launcherTokenB: naclac.Address;
-  let launcherLp: naclac.Address;
-
-  const id = BigInt(Math.floor(Math.random() * 100000000) + 1);
-  const decimals = 6;
-  const amountTokenPool = 1_000_000_000n;
-  const amountTokenLauncher = 500_000_000n;
-  const amountQuote = 2_000_000_000n;
+  const launch = {
+    id: BigInt(Math.floor(Math.random() * 100000000) + 1),
+    decimals: 6,
+    amountTokenPool: 1_000_000_000n,
+    amountTokenLauncher: 500_000_000n,
+    amountQuote: 2_000_000_000n,
+  };
 
   before(async () => {
     payer = await naclac.loadNodeWallet();
     creatorClient = new TokenCreatorClient("litesvm", payer);
     ammClient = new AmmClient("litesvm", payer);
 
-    console.log("      Generating Quote Mint Signer...");
     const quoteMintSigner = await naclac.generateExtractableKeyPairSigner();
     quoteMint = (await naclac.createMint(creatorClient.program.provider, quoteMintSigner, naclac.TOKEN_PROGRAM_ID, payer.address, 6)) as naclac.Address;
-    console.log(`      Quote Mint: ${quoteMint}`);
-
-    payerTokenB = (await naclac.createAta(creatorClient.program.provider, quoteMint, payer.address, naclac.TOKEN_PROGRAM_ID)) as naclac.Address;
+    payerQuoteAccount = (await naclac.createAta(creatorClient.program.provider, quoteMint, payer.address, naclac.TOKEN_PROGRAM_ID)) as naclac.Address;
     await naclac.mintTo(creatorClient.program.provider, quoteMint, payer.address, 10_000_000_000n, naclac.TOKEN_PROGRAM_ID);
-    console.log(`      Payer Token B (Quote) ATA: ${payerTokenB}`);
-
-    console.log("      Deriving Token Creator PDAs...");
-    const [derivedMint, mBump] = await creatorClient.getMintPda({ id });
-    mintAddress = derivedMint;
-    mintBump = mBump;
-
-    const [derivedLaunchRecord, lrBump] = await creatorClient.getLaunchRecordPda({ payer: payer.address, id });
-    launchRecord = derivedLaunchRecord;
-    launchRecordBump = lrBump;
-
-    console.log(`      Token A Mint PDA: ${mintAddress} (Bump: ${mintBump})`);
-    console.log(`      Launch Record PDA: ${launchRecord} (Bump: ${launchRecordBump})`);
   });
 
-  it("1. Create Mint PDA On-chain", async () => {
-    console.log("      🔥 Creating mint on-chain...");
-    await creatorClient
-      .createMint({
-        id,
-        mintBump,
-        launchRecordBump,
-        decimals,
-      })
-      .accounts({
-        payer: payer.address,
-        mint: mintAddress,
-        launchRecord,
-        tokenProgram: naclac.TOKEN_PROGRAM_ID,
-        systemProgram: naclac.SYSTEM_PROGRAM_ID,
-      })
-      .rpc()
-      .catch(naclac.logError);
+  it("1. Launch a token with a pool and locked liquidity", async () => {
+    const [mint] = await creatorClient.getMintPda({ payer: payer.address, args: launch });
+    const [launchRecord] = await creatorClient.getLaunchRecordPda({ payer: payer.address, args: launch });
 
-    console.log("      ✅ Mint created successfully!");
-  });
-
-  it("2. Derive AMM Pool State and Create Vaults", async () => {
-    console.log("      Deriving AMM Pool State PDA...");
-    const [derivedPoolState, pBump] = await ammClient.getPoolStatePda({
-      tokenAMint: mintAddress,
-      tokenBMint: quoteMint,
-      id,
+    const [tokenAMint, tokenBMint] =
+      compareAddresses(mint, quoteMint) < 0 ? [mint, quoteMint] : [quoteMint, mint];
+    const [poolState] = await ammClient.getPoolStatePda({ tokenAMint, tokenBMint, id: launch.id });
+    const [poolVaultA] = await ammClient.getVaultAPda({ poolState, tokenAMint });
+    const [poolVaultB] = await ammClient.getVaultBPda({ poolState, tokenBMint });
+    const [poolLpMint] = await ammClient.getLpMintPda({ poolState });
+    const [payerLp] = await ammClient.getDepositorLpPda({
+      payer: payer.address,
+      lpTokenProgram: naclac.TOKEN_PROGRAM_ID,
+      lpMint: poolLpMint,
     });
-    poolState = derivedPoolState;
-    poolBump = pBump;
-    console.log(`      AMM Pool State PDA: ${poolState} (Bump: ${poolBump})`);
 
-    const poolLpMintSigner = await naclac.generateExtractableKeyPairSigner();
-
-    poolVaultA = (await naclac.createAta(creatorClient.program.provider, mintAddress, poolState, naclac.TOKEN_PROGRAM_ID)) as naclac.Address;
-    poolVaultB = (await naclac.createAta(creatorClient.program.provider, quoteMint, poolState, naclac.TOKEN_PROGRAM_ID)) as naclac.Address;
-    poolLpMint = (await naclac.createMint(creatorClient.program.provider, poolLpMintSigner, naclac.TOKEN_PROGRAM_ID, poolState, 6)) as naclac.Address;
-    console.log(`      Pool Vault A: ${poolVaultA}`);
-    console.log(`      Pool Vault B: ${poolVaultB}`);
-    console.log(`      Pool LP Mint: ${poolLpMint}`);
-
-    launcherTokenA = (await naclac.createAta(creatorClient.program.provider, mintAddress, launchRecord, naclac.TOKEN_PROGRAM_ID)) as naclac.Address;
-    launcherTokenB = (await naclac.createAta(creatorClient.program.provider, quoteMint, launchRecord, naclac.TOKEN_PROGRAM_ID)) as naclac.Address;
-    launcherLp = (await naclac.createAta(creatorClient.program.provider, poolLpMint, launchRecord, naclac.TOKEN_PROGRAM_ID)) as naclac.Address;
-    console.log(`      Launcher Vault A: ${launcherTokenA}`);
-    console.log(`      Launcher Vault B: ${launcherTokenB}`);
-    console.log(`      Launcher LP ATA: ${launcherLp}`);
-  });
-
-  it("3. Execute launchToken CPI", async () => {
-    console.log("      🔥 Sending launchToken transaction...");
     await creatorClient
-      .launchToken({
-        args: {
-          id,
-          mintBump,
-          launchRecordBump,
-          poolBump,
-          decimals,
-          amountTokenPool,
-          amountTokenLauncher,
-          amountQuote,
-        },
-      })
+      .launchToken({ args: launch })
       .accounts({
         payer: payer.address,
         quoteMint,
-        mint: mintAddress,
-        launchRecord,
-        launcherTokenA,
-        launcherTokenB,
-        launcherLp,
-        payerTokenB,
+        payerQuoteAccount,
         poolState,
         poolVaultA,
         poolVaultB,
         poolLpMint,
+        payerLp,
+        quoteTokenProgram: naclac.TOKEN_PROGRAM_ID,
         ammProgram: ammClient.programId,
-        tokenProgram: naclac.TOKEN_PROGRAM_ID,
-        systemProgram: naclac.SYSTEM_PROGRAM_ID,
       })
-      .rpc()
-      .catch(naclac.logError);
+      .rpc();
 
-    console.log("      ✅ launchToken transaction successful! Verifying record state...");
     const record = await creatorClient.fetchLaunchRecord(launchRecord);
-    
     assert.strictEqual(record.data.creator, payer.address);
-    assert.strictEqual(record.data.mint, mintAddress);
-    assert.strictEqual(Number(record.data.amountToken), Number(amountTokenPool));
-    assert.strictEqual(Number(record.data.amountQuote), Number(amountQuote));
-    console.log("      ✅ Launch record state verified successfully!");
+    assert.strictEqual(record.data.mint, mint);
+    assert.strictEqual(Number(record.data.amountToken), Number(launch.amountTokenPool));
+    assert.strictEqual(Number(record.data.amountQuote), Number(launch.amountQuote));
   });
 });
