@@ -2,7 +2,8 @@
 # naclac build, naclac check --test, then the Rust tests and the TypeScript
 # tests, all on litesvm, then profiles each example's compute units into a
 # cu.md artifact. Runs only when something under examples/, client/ or
-# client-rs/, or this file, changes on `pending`, or by hand.
+# client-rs/, the root Cargo.toml, or this file, changes on `pending`, or by
+# hand.
 
 name: Examples
 
@@ -15,6 +16,7 @@ on:
       - examples/**
       - client/**
       - client-rs/**
+      - Cargo.toml
       - .github/workflows/examples.yml
 
 concurrency:
