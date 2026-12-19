@@ -1,5 +1,6 @@
 import { getBase64EncodedWireTransaction, type Address, type TransactionSigner } from "@solana/kit";
 import type { NaclacProvider } from "./provider";
+import { filterProgramAccounts } from "../utils/program-filters";
 
 const signerSecretKeys = new WeakMap<object, Uint8Array>();
 
@@ -59,9 +60,9 @@ function wrapNativeRpc(svm: import("@naclac-fw/litesvm").LiteSvm) {
         }),
       })),
 
-    getProgramAccounts: (programId: Address, _opts?: { commitment?: string; filters?: unknown[] }) =>
+    getProgramAccounts: (programId: Address, opts?: { commitment?: string; filters?: unknown[] }) =>
       send(() =>
-        svm.getProgramAccounts(programId.toString()).map((a: import("@naclac-fw/litesvm").ProgramAccountResult) => ({
+        filterProgramAccounts(svm.getProgramAccounts(programId.toString()), opts?.filters).map((a: import("@naclac-fw/litesvm").ProgramAccountResult) => ({
           pubkey: a.pubkey,
           account: {
             data: [a.data.toString("base64"), "base64"] as [string, string],

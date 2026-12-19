@@ -1,5 +1,6 @@
 import { Connection, PublicKey, Keypair, type Blockhash } from "@solana/web3.js";
 import type { LegacyProvider } from "./provider";
+import { filterProgramAccounts } from "../utils/program-filters";
 
 type LiteSvmAccount = {
   lamports: bigint;
@@ -43,8 +44,8 @@ function wrapNativeConnection(svm: import("@naclac-fw/litesvm").LiteSvm): Connec
       });
     },
 
-    getProgramAccounts: async (programId: PublicKey, _config?: any) => {
-      const accounts = svm.getProgramAccounts(programId.toBase58());
+    getProgramAccounts: async (programId: PublicKey, config?: any) => {
+      const accounts = filterProgramAccounts(svm.getProgramAccounts(programId.toBase58()), config?.filters);
       return accounts.map((a: import("@naclac-fw/litesvm").ProgramAccountResult) => ({
         pubkey: new PublicKey(a.pubkey),
         account: toAccountInfo(a),

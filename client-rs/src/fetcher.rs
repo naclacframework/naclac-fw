@@ -258,9 +258,20 @@ impl<'a> AccountFetcher<'a> {
                 })
                 .collect()),
             #[cfg(feature = "litesvm")]
-            ClientBackend::LiteSVM(_) => {
-                Err(NaclacClientError::General("get_program_accounts is not supported by the LiteSVM backend. Please track account addresses manually during tests.".to_string()))
-            }
+            ClientBackend::LiteSVM(_) => Ok(self
+                .provider
+                .get_program_accounts(program_id, Some(discriminator))?
+                .into_iter()
+                .map(|(address, data)| {
+                    (
+                        address,
+                        Account {
+                            data,
+                            ..Account::default()
+                        },
+                    )
+                })
+                .collect()),
             #[cfg(feature = "rpc")]
             ClientBackend::Rpc(client) => {
                 let mut config = RpcProgramAccountsConfig::default();
