@@ -14,7 +14,6 @@ members = [
     "client-rs",
     "litesvm-node"
 ]
-exclude = ["litesvm"]
 resolver = "2"
 
 [workspace.lints.rust]
@@ -69,7 +68,7 @@ toml = "1.1.1"
 wincode = "0.6.1"
 bytemuck = { version = "1.25.0", features = ["derive", "min_const_generics"] }
 sha2 = "0.11.0"
-litesvm = { path = "litesvm/crates/litesvm" }
+litesvm = "0.18.4"
 thiserror = "2.0.18"
 five8 = { version = "1.0.0", default-features = false }
 
