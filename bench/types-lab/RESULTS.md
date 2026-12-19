@@ -21,25 +21,13 @@ no baseline and are reported raw only; `bump_slot_present` is compared with
 `bump_slot_absent`.
 
 `touch_scalars_mut` is a diagnostic, not a feature: it loads the same account
-writable and does nothing. On the other zero-copy implementations it costs the
-same as `touch_scalars` (within 1 CU); on the heap layouts it costs more, because
-a writable account is serialized again when the instruction exits. On the Naclac
-Solana bytemuck program it costs 25 CU **less** (656
-against 681), so a read-only zero-copy account load is 25 CU dearer there than a
-writable one, and writes on that program come out below the read-only baseline
-(for example `set_u64`, -18). The measurement is reproducible. litesvm's
-instruction trace shows the program runs 514 instructions for the read-only call
-and 489 for the writable one. Both hash the seeds once and compare the same
-address; the compiler outlined the address comparison into a helper function for
-the read-only instantiation (call, argument spills, a combined 4-word compare)
-and inlined it with early-exit compares for the writable one. It is a code
-generation difference, not different work. Measured against
-`touch_scalars_mut`, `set_u64` costs +7 on that program, in line with the other
-zero-copy implementations (+5 to +13).
+writable and does nothing. On the zero-copy implementations it costs the same as
+`touch_scalars` (within 1 CU); on the heap layouts it costs more, because a
+writable account is serialized again when the instruction exits.
 
 ## How the numbers were produced
 
-- CI run: `Bench` workflow, run 50384899220, commit `5961535` of `pending`.
+- CI run: `Bench` workflow, run 50413189878, commit `9baf5bc` of `pending`.
 - Every program is built one at a time with
   `cargo build-sbf --tools-version v1.58 --arch v3`, the flags `naclac build`
   passes.
@@ -58,7 +46,7 @@ zero-copy implementations (+5 to +13).
 
 | Framework | Source                                               | Revision                                   |
 | :-------- | :--------------------------------------------------- | :----------------------------------------- |
-| Naclac    | `naclacframework/naclac-fw`, branch `pending`        | `5961535ffc3237d6df7bbfc0dd0742f2a9f59fdf` |
+| Naclac    | `naclacframework/naclac-fw`, branch `pending`        | `9baf5bcc3972340ea2c2247ecd064e2317beb380` |
 | Anchor v1 | crates.io `anchor-lang`                              | `=1.2.2`                                   |
 | Anchor v2 | `otter-sec/anchor`, branch `release-bump/2.0.0-rc.4` | `abde9c2e06048594c9d88bc6a28a8f23fa283967` |
 | Quasar    | `blueshift-gg/quasar`, branch `master`               | `b0de7db4cd271654a2dcf78807dd865e98e0b339` |
@@ -86,45 +74,45 @@ zero-copy implementations (+5 to +13).
 
 | Instruction | Naclac bytemuck | Naclac wincode | Naclac borsh | Anchor v1 (borsh) |
 | :--- | ---: | ---: | ---: | ---: |
-| `touch_scalars` | 681 | 707 | 911 | 2,269 |
+| `touch_scalars` | 655 | 707 | 911 | 2,269 |
 | `touch_scalars_mut` | 656 | 797 | 1,273 | 3,295 |
 | `set_u64` | 663 | 806 | 1,288 | 3,300 |
-| `check_u64` | 692 | 716 | 926 | 2,275 |
+| `check_u64` | 666 | 716 | 926 | 2,275 |
 | `set_u128` | 665 | 806 | 1,292 | 3,304 |
-| `check_u128` | 695 | 719 | 928 | 2,278 |
+| `check_u128` | 669 | 719 | 928 | 2,278 |
 | `set_bool` | 668 | 808 | 1,287 | 3,301 |
-| `check_bool` | 697 | 719 | 926 | 2,278 |
+| `check_bool` | 671 | 719 | 926 | 2,278 |
 | `set_address` | 677 | 823 | 1,356 | 3,333 |
-| `check_address` | 723 | 745 | 973 | 2,305 |
+| `check_address` | 697 | 745 | 973 | 2,305 |
 | `set_bytes` | 665 | 809 | 1,325 | 3,316 |
-| `check_bytes` | 694 | 718 | 952 | 2,291 |
+| `check_bytes` | 668 | 718 | 952 | 2,291 |
 | `set_array` | 667 | 811 | 1,360 | 3,317 |
-| `check_array` | 694 | 718 | 989 | 2,289 |
-| `touch_colors` | 655 | 690 | 729 | 2,171 |
+| `check_array` | 668 | 718 | 989 | 2,289 |
+| `touch_colors` | 655 | 664 | 729 | 2,171 |
 | `set_color` | 657 | 739 | 862 | 2,860 |
-| `check_color` | 677 | 700 | 774 | 2,179 |
+| `check_color` | 677 | 674 | 774 | 2,179 |
 | `touch_actions` | 651 | 732 | 739 | 2,212 |
-| `set_action` | 714 | 849 | 988 | 3,002 |
+| `set_action` | 687 | 837 | 977 | 3,002 |
 | `check_action` | 708 | 786 | 833 | 2,267 |
-| `touch_maybes` | 683 | 692 | 698 | 2,170 |
+| `touch_maybes` | 657 | 692 | 698 | 2,170 |
 | `set_some` | 668 | 791 | 856 | 2,904 |
 | `clear_maybe` | 662 | 790 | 819 | 2,870 |
-| `check_some` | 696 | 704 | 715 | 2,176 |
-| `check_none` | 687 | 693 | 699 | 2,169 |
-| `touch_scores` | 683 | 727 | 710 | 2,172 |
+| `check_some` | 670 | 704 | 715 | 2,176 |
+| `check_none` | 661 | 693 | 699 | 2,169 |
+| `touch_scores` | 657 | 727 | 710 | 2,172 |
 | `push_score` | 678 | 928 | 1,017 | 3,062 |
 | `pop_score` | 697 | 875 | 1,043 | 3,105 |
-| `check_scores` | 703 | 776 | 794 | 2,233 |
-| `touch_labels` | 683 | 733 | 753 | 2,202 |
+| `check_scores` | 677 | 776 | 794 | 2,233 |
+| `touch_labels` | 657 | 733 | 753 | 2,202 |
 | `set_label` | 760 | 988 | 1,071 | 3,086 |
 | `clear_label` | 682 | 960 | 1,081 | 3,115 |
-| `check_label` | 726 | 883 | 1,006 | 2,418 |
+| `check_label` | 700 | 883 | 1,006 | 2,418 |
 | `noop` | 266 | 266 | 267 | 329 |
 | `emit_log_event` | 552 | 590 | 629 | 633 |
 | `emit_cpi_event` | 1,866 | 1,899 | 1,948 | 2,409 |
 | `bump_slot_absent` | 401 | 401 | 410 | 564 |
 | `bump_slot_present` | 647 | 691 | 795 | 2,860 |
-| `check_slot` | 674 | 680 | 673 | 2,152 |
+| `check_slot` | 647 | 653 | 673 | 2,152 |
 | `init_scalars` | 2,407 | 2,535 | 2,985 | 5,825 |
 | `init_colors` | 2,405 | 2,475 | 2,576 | 5,363 |
 | `init_actions` | 2,405 | 2,573 | 2,609 | 5,444 |
@@ -132,38 +120,38 @@ zero-copy implementations (+5 to +13).
 | `init_scores` | 2,407 | 2,575 | 2,576 | 5,404 |
 | `init_labels` | 2,411 | 2,592 | 2,643 | 5,468 |
 | `init_slot` | 2,407 | 2,477 | 2,536 | 5,361 |
-| **`.so` size (bytes)** | 65,376 | 86,320 | 128,560 | 313,968 |
+| **`.so` size (bytes)** | 66,184 | 86,080 | 128,352 | 313,968 |
 
 ### Compute units above the group's baseline
 
 | Instruction | Naclac bytemuck | Naclac wincode | Naclac borsh | Anchor v1 (borsh) |
 | :--- | ---: | ---: | ---: | ---: |
-| `touch_scalars_mut` | -25 | +90 | +362 | +1,026 |
-| `set_u64` | -18 | +99 | +377 | +1,031 |
+| `touch_scalars_mut` | +1 | +90 | +362 | +1,026 |
+| `set_u64` | +8 | +99 | +377 | +1,031 |
 | `check_u64` | +11 | +9 | +15 | +6 |
-| `set_u128` | -16 | +99 | +381 | +1,035 |
+| `set_u128` | +10 | +99 | +381 | +1,035 |
 | `check_u128` | +14 | +12 | +17 | +9 |
-| `set_bool` | -13 | +101 | +376 | +1,032 |
+| `set_bool` | +13 | +101 | +376 | +1,032 |
 | `check_bool` | +16 | +12 | +15 | +9 |
-| `set_address` | -4 | +116 | +445 | +1,064 |
+| `set_address` | +22 | +116 | +445 | +1,064 |
 | `check_address` | +42 | +38 | +62 | +36 |
-| `set_bytes` | -16 | +102 | +414 | +1,047 |
+| `set_bytes` | +10 | +102 | +414 | +1,047 |
 | `check_bytes` | +13 | +11 | +41 | +22 |
-| `set_array` | -14 | +104 | +449 | +1,048 |
+| `set_array` | +12 | +104 | +449 | +1,048 |
 | `check_array` | +13 | +11 | +78 | +20 |
-| `set_color` | +2 | +49 | +133 | +689 |
+| `set_color` | +2 | +75 | +133 | +689 |
 | `check_color` | +22 | +10 | +45 | +8 |
-| `set_action` | +63 | +117 | +249 | +790 |
+| `set_action` | +36 | +105 | +238 | +790 |
 | `check_action` | +57 | +54 | +94 | +55 |
-| `set_some` | -15 | +99 | +158 | +734 |
-| `clear_maybe` | -21 | +98 | +121 | +700 |
+| `set_some` | +11 | +99 | +158 | +734 |
+| `clear_maybe` | +5 | +98 | +121 | +700 |
 | `check_some` | +13 | +12 | +17 | +6 |
 | `check_none` | +4 | +1 | +1 | -1 |
-| `push_score` | -5 | +201 | +307 | +890 |
-| `pop_score` | +14 | +148 | +333 | +933 |
+| `push_score` | +21 | +201 | +307 | +890 |
+| `pop_score` | +40 | +148 | +333 | +933 |
 | `check_scores` | +20 | +49 | +84 | +61 |
-| `set_label` | +77 | +255 | +318 | +884 |
-| `clear_label` | -1 | +227 | +328 | +913 |
+| `set_label` | +103 | +255 | +318 | +884 |
+| `clear_label` | +25 | +227 | +328 | +913 |
 | `check_label` | +43 | +150 | +253 | +216 |
 | `bump_slot_present` | +246 | +290 | +385 | +2,296 |
 

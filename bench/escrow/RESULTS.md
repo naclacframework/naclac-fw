@@ -22,7 +22,7 @@ and is measured again.
 
 ## How the numbers were produced
 
-- CI run: `Bench` workflow, run 49920083117, commit `a9348cf` of `pending`.
+- CI run: `Bench` workflow, run 50413189878, commit `9baf5bc` of `pending`.
 - Every program is built one at a time with
   `cargo build-sbf --tools-version v1.58 --arch v2`.
 - Release profile in every workspace: `opt-level = 3`, `lto = "fat"`,
@@ -43,7 +43,7 @@ and is measured again.
 
 | Framework | Source                                               | Revision                                   |
 | :-------- | :--------------------------------------------------- | :----------------------------------------- |
-| Naclac    | `naclacframework/naclac-fw`, branch `pending`        | `a9348cfc0b57c17f531fc391e4db10357c7db105` |
+| Naclac    | `naclacframework/naclac-fw`, branch `pending`        | `9baf5bcc3972340ea2c2247ecd064e2317beb380` |
 | Anchor v1 | crates.io `anchor-lang`, `anchor-spl`                | `=1.2.2`                                   |
 | Anchor v2 | `otter-sec/anchor`, branch `release-bump/2.0.0-rc.4` | `abde9c2e06048594c9d88bc6a28a8f23fa283967` |
 | Quasar    | `blueshift-gg/quasar`, branch `master`               | `b0de7db4cd271654a2dcf78807dd865e98e0b339` |
@@ -55,18 +55,18 @@ Anchor v1 uses borsh only.
 | Instruction            | Naclac bytemuck | Naclac wincode | Naclac borsh | Anchor v1 (borsh) |
 | :--------------------- | --------------: | -------------: | -----------: | ----------------: |
 | `make`                 |           5,509 |          6,090 |        6,318 |            11,064 |
-| `take`                 |           7,840 |          8,600 |        8,822 |            15,791 |
-| `cancel`               |           5,322 |          5,842 |        6,084 |             9,844 |
-| **`.so` size (bytes)** |          30,472 |         39,128 |       61,560 |           213,448 |
+| `take`                 |           7,821 |          8,581 |        8,805 |            15,767 |
+| `cancel`               |           5,301 |          5,823 |        6,065 |             9,844 |
+| **`.so` size (bytes)** |          30,416 |         39,104 |       61,552 |           213,448 |
 
 ## Pinocchio runtime: Naclac against Anchor v2 and Quasar
 
 | Instruction            | Naclac bytemuck | Naclac wincode | Anchor v2 | Quasar |
 | :--------------------- | --------------: | -------------: | --------: | -----: |
 | `make`                 |           3,727 |          4,242 |     8,803 |  3,769 |
-| `take`                 |           4,706 |          5,528 |    17,837 |  4,731 |
-| `cancel`               |           3,253 |          3,774 |    11,870 |  3,313 |
-| **`.so` size (bytes)** |          26,720 |         35,400 |    66,888 | 30,392 |
+| `take`                 |           4,705 |          5,509 |    17,837 |  4,731 |
+| `cancel`               |           3,254 |          3,750 |    11,870 |  3,313 |
+| **`.so` size (bytes)** |          26,672 |         35,288 |    66,888 | 30,392 |
 
 ## What each column is
 

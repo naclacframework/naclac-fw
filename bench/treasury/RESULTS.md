@@ -11,7 +11,7 @@ The raw numbers, as machine-readable JSON, are in [results.json](results.json).
 
 ## How the numbers were produced
 
-- CI run: `Bench` workflow, run 49944488292, commit `0738ad6` of `pending`.
+- CI run: `Bench` workflow, run 50413189878, commit `9baf5bc` of `pending`.
 - Every program is built one at a time with
   `cargo build-sbf --tools-version v1.58 --arch v3`, the flags `naclac build`
   passes.
@@ -34,7 +34,7 @@ The raw numbers, as machine-readable JSON, are in [results.json](results.json).
 
 | Framework | Source                                               | Revision                                   |
 | :-------- | :--------------------------------------------------- | :----------------------------------------- |
-| Naclac    | `naclacframework/naclac-fw`, branch `pending`        | `0738ad6baf3b75afbfe9f63eb36dc18979338f82` |
+| Naclac    | `naclacframework/naclac-fw`, branch `pending`        | `9baf5bcc3972340ea2c2247ecd064e2317beb380` |
 | Anchor v1 | crates.io `anchor-lang`                              | `=1.2.2`                                   |
 | Anchor v2 | `otter-sec/anchor`, branch `release-bump/2.0.0-rc.4` | `abde9c2e06048594c9d88bc6a28a8f23fa283967` |
 | Quasar    | `blueshift-gg/quasar`, branch `master`               | `b0de7db4cd271654a2dcf78807dd865e98e0b339` |
@@ -49,15 +49,15 @@ Anchor v1 uses borsh only.
 | `add_member`           |             477 |            835 |        1,193 |             1,943 |
 | `remove_member`        |             561 |            868 |        1,619 |             2,290 |
 | `set_status`           |             451 |            801 |        1,393 |             2,077 |
-| `deposit`              |           2,463 |          2,859 |        3,415 |             5,902 |
+| `deposit`              |           2,450 |          2,845 |        3,398 |             5,902 |
 | `propose`              |           3,012 |          3,791 |        4,716 |             8,233 |
 | `approve`              |             878 |          1,587 |        2,330 |             3,007 |
-| `execute`              |           4,585 |          5,394 |        6,600 |            10,512 |
+| `execute`              |           4,571 |          5,380 |        6,586 |            10,512 |
 | `close_proposal`       |             608 |          1,104 |        1,652 |             1,698 |
 | `init_note`            |           2,491 |          2,642 |        2,813 |             5,610 |
 | `resize_note`          |           2,111 |          2,229 |        2,427 |             3,976 |
 | `merge_notes`          |             612 |            875 |        1,222 |             2,575 |
-| **`.so` size (bytes)** |          42,848 |         55,488 |       87,648 |           264,880 |
+| **`.so` size (bytes)** |          42,840 |         55,472 |       87,624 |           264,880 |
 
 ## Pinocchio runtime: Naclac against Anchor v2 and Quasar
 
@@ -67,15 +67,15 @@ Anchor v1 uses borsh only.
 | `add_member`           |             116 |            471 |       201 |    192 |
 | `remove_member`        |             197 |            483 |       282 |    252 |
 | `set_status`           |              96 |            414 |       182 |    182 |
-| `deposit`              |           1,776 |          2,144 |     3,604 |  1,965 |
+| `deposit`              |           1,761 |          2,127 |     3,604 |  1,965 |
 | `propose`              |           2,200 |          2,943 |     2,344 |  2,200 |
 | `approve`              |             335 |            970 |       460 |    399 |
-| `execute`              |           3,140 |          3,902 |     5,793 |  3,592 |
+| `execute`              |           3,126 |          3,887 |     5,793 |  3,592 |
 | `close_proposal`       |             107 |            600 |       201 |    155 |
 | `init_note`            |           1,824 |          1,846 |     1,979 |  1,893 |
 | `resize_note`          |           1,480 |          1,523 |     1,611 |  1,520 |
-| `merge_notes`          |             143 |            323 |       278 |    238 |
-| **`.so` size (bytes)** |          40,376 |         54,832 |    74,352 | 45,040 |
+| `merge_notes`          |             142 |            323 |       278 |    238 |
+| **`.so` size (bytes)** |          40,384 |         54,856 |    74,352 | 45,040 |
 
 ## What each column is
 
