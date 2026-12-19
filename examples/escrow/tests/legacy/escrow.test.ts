@@ -18,7 +18,6 @@ describe("Naclac Escrow Test Suite (Legacy)", () => {
     payer = await naclac.loadNodeWallet();
     makerAddress = payer.publicKey.toBase58();
 
-    // Use "localnet" to construct the client
     client = new EscrowClient("litesvm", payer);
 
     console.log("🚀 Starting Escrow TypeScript Integration Test Setup (Legacy)...");

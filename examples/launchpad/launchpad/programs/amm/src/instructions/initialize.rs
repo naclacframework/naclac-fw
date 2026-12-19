@@ -6,7 +6,7 @@ use {
         errors::AmmError,
         events::PoolInitialized,
         state::pool_state::{LpMintSeeds, PoolState, VaultSeeds},
-        systems::process_initialize_lp_amount,
+        math::process_initialize_lp_amount,
         validation::{is_ascending, require_supported_mint},
     },
     naclac_lang::prelude::*,

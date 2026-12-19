@@ -11,7 +11,6 @@ pub mod errors;
 pub mod events;
 pub mod instructions;
 pub mod state;
-pub mod systems;
 
 #[program]
 pub mod token_creator {

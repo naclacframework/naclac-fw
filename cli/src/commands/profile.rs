@@ -310,7 +310,7 @@ fn read_profile(path: &Path, target: &Target) -> Result<Vec<(String, u64)>, Stri
     Ok(rows)
 }
 
-pub fn execute(requested: &[String], run_order: bool) {
+pub fn execute(requested: &[String], run_order: bool, output: Option<&str>) {
     let workspace_root = workspace::root();
     let config = workspace::config(&workspace_root);
     let names = programs::select(&programs::listed(&config), requested);
@@ -441,10 +441,43 @@ pub fn execute(requested: &[String], run_order: bool) {
     }
     ui::end_section();
 
+    if let Some(path) = output {
+        fs::write(path, render_markdown(&all_reports, run_order))
+            .unwrap_or_else(|e| ui::error(format!("Cannot write the profile report {path}: {e}")));
+        ui::kv("report", path);
+    }
+
     ui::milestone(format!(
         "Compute unit profiling complete · {}",
         ui::format_duration(started.elapsed())
     ));
+}
+
+/// The Markdown report of `naclac profile --output`: one table per program,
+/// a row per instruction with its calls and min/avg/max compute units, in the
+/// order of `print_final_summary`.
+fn render_markdown(reports: &[(String, Vec<(String, u64)>)], run_order: bool) -> String {
+    let mut text = String::from("# Compute units\n");
+    for (program, data) in reports {
+        let mut rows = summarize(data);
+        if !run_order {
+            rows.sort_by_key(|row| row.max);
+        }
+        text.push_str(&format!(
+            "\n## {program}\n\n| Instruction | Calls | Min | Avg | Max |\n| :--- | ---: | ---: | ---: | ---: |\n"
+        ));
+        for row in &rows {
+            text.push_str(&format!(
+                "| `{}` | {} | {} | {} | {} |\n",
+                row.name,
+                group_digits(row.calls as u64),
+                group_digits(row.min),
+                group_digits(row.avg),
+                group_digits(row.max),
+            ));
+        }
+    }
+    text
 }
 
 const BAR_WIDTH: usize = 16;

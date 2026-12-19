@@ -18,7 +18,27 @@ use {
 const START: i64 = 1_700_000_000;
 const END: i64 = START + 200;
 const USER_TOKENS: u64 = 10_000;
+const GROUND_POOLS: u64 = 4;
 type TxResult = Result<NaclacTransactionMetadata, NaclacClientError>;
+
+fn bump_is_255(seeds: &[&[u8]]) -> bool {
+    Address::find_program_address(seeds, &PROGRAM_ID).1 == 255
+}
+
+fn pool_address(admin: &Address, id: u64) -> Address {
+    Address::find_program_address(&[b"pool", admin.as_ref(), &id.to_le_bytes()], &PROGRAM_ID).0
+}
+
+fn ground_key(salt: u8, accepts: impl Fn(&Keypair) -> bool) -> Keypair {
+    (0..100_000u64)
+        .map(|attempt| {
+            let mut secret = [salt; 32];
+            secret[..8].copy_from_slice(&attempt.to_le_bytes());
+            Keypair::new_from_array(secret)
+        })
+        .find(accepts)
+        .unwrap_or_else(|| panic!("no key with every bump at 255 for salt {salt}"))
+}
 
 fn validator() -> Address {
     Keypair::new_from_array([90; 32]).address()
@@ -67,7 +87,14 @@ impl Fixture {
             "Missing SBF program {}. Build swiv_privacy with naclac build before running these tests.",
             binary.display()
         );
-        let provider = NaclacProvider::new_litesvm(Keypair::new_from_array([1; 32])).unwrap();
+        let provider = NaclacProvider::new_litesvm(ground_key(1, |admin| {
+            (0..GROUND_POOLS).all(|id| {
+                let pool = pool_address(&admin.address(), id);
+                bump_is_255(&[b"pool", admin.address().as_ref(), &id.to_le_bytes()])
+                    && bump_is_255(&[b"pool_vault", pool.as_ref()])
+            })
+        }))
+        .unwrap();
         provider
             .add_program(&PROGRAM_ID, binary.to_str().unwrap())
             .unwrap();
@@ -120,7 +147,13 @@ impl Fixture {
     }
 
     fn user(&self, seed: u8) -> User {
-        let key = Keypair::new_from_array([seed; 32]);
+        let key = ground_key(seed, |key| {
+            (0..GROUND_POOLS).all(|id| {
+                let pool = pool_address(&self.admin(), id);
+                bump_is_255(&[b"bet", pool.as_ref(), key.address().as_ref()])
+                    && bump_is_255(&[b"stake", pool.as_ref(), key.address().as_ref()])
+            })
+        });
         self.provider
             .airdrop(&key.address(), 1_000_000_000)
             .unwrap();

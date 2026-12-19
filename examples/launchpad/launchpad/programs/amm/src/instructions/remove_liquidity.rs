@@ -5,7 +5,7 @@ use {
         errors::AmmError,
         events::LiquidityRemoved,
         state::pool_state::PoolState,
-        systems::process_remove_liquidity_math,
+        math::process_remove_liquidity_math,
     },
     naclac_lang::prelude::*,
 };

@@ -9,8 +9,8 @@
     "lint": "prettier */*.js \"*/**/*{.js,.ts}\" --check"
   },
   "dependencies": {
-    "@naclac-fw/client": "link:../../client",
-    "@naclac-fw/litesvm": "link:../../litesvm-node",
+    "@naclac-fw/client": "link:../../../client",
+    "@naclac-fw/litesvm": "link:../../../litesvm-node",
     "@solana/kit": "^8.6",
     "@solana-program/system": "^0.16",
     "@solana-program/token-2022": "^0.20",

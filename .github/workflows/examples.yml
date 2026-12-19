@@ -1,0 +1,194 @@
+# Runs every example under examples/ the way the test suites run: naclac check,
+# naclac build, naclac check --test, then the Rust tests and the TypeScript
+# tests, all on litesvm, then profiles each example's compute units into a
+# cu.md artifact. Runs only when something under examples/ or this file
+# changes on `pending`, or by hand.
+
+name: Examples
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - pending
+    paths:
+      - examples/**
+      - .github/workflows/examples.yml
+
+concurrency:
+  group: examples-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  cli:
+    name: naclac cli
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p naclac
+      - uses: actions/upload-artifact@v7
+        with:
+          name: naclac-bin
+          path: target/release/naclac
+          retention-days: 1
+          if-no-files-found: error
+
+  ts-packages:
+    name: typescript packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: litesvm-node
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: client/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: pnpm install
+        working-directory: client
+      - run: pnpm build
+        working-directory: client
+      - run: pnpm install
+        working-directory: litesvm-node
+      - run: pnpm build
+        working-directory: litesvm-node
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ts-packages
+          path: |
+            client/dist
+            litesvm-node/index.js
+            litesvm-node/index.d.ts
+            litesvm-node/*.node
+          retention-days: 1
+          if-no-files-found: error
+
+  example:
+    name: example (${{ matrix.example }})
+    needs: [cli, ts-packages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - example: counter
+            artifact: counter
+          - example: escrow
+            artifact: escrow
+          - example: Treasury
+            artifact: treasury
+          - example: launchpad/launchpad
+            artifact: launchpad
+          - example: swiv-privacy
+            artifact: swiv-privacy
+          - example: token-vault
+            artifact: token-vault
+    defaults:
+      run:
+        working-directory: examples/${{ matrix.example }}
+    steps:
+      - name: Free runner disk
+        working-directory: .
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: examples/${{ matrix.example }}
+          shared-key: example-${{ matrix.example }}
+          save-if: ${{ github.ref_name == 'pending' }}
+
+      - name: Cache Solana toolchain
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: solana-${{ runner.os }}-platform-tools-v1.58
+
+      - name: Install Solana CLI
+        run: |
+          if [ ! -x "$HOME/.local/share/solana/install/active_release/bin/cargo-build-sbf" ]; then
+            sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
+          fi
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+
+      - name: Create throwaway wallet
+        run: |
+          mkdir -p "$HOME/.config/solana"
+          "$HOME/.local/share/solana/install/active_release/bin/solana-keygen" new \
+            --no-bip39-passphrase --silent --force -o "$HOME/.config/solana/id.json"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: naclac-bin
+          path: ${{ runner.temp }}/bin
+
+      - name: Put naclac on PATH
+        run: |
+          chmod +x "${{ runner.temp }}/bin/naclac"
+          echo "${{ runner.temp }}/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ts-packages
+          path: ${{ github.workspace }}
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: client/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install the TypeScript client's own packages
+        working-directory: client
+        run: pnpm install
+
+      - name: Install the example's packages
+        run: |
+          manager=$(sed -n 's/^package_manager *= *"\(.*\)"/\1/p' Naclac.toml)
+          echo "package manager: $manager"
+          "$manager" install
+
+      - name: naclac check
+        run: naclac check --deny-warnings
+
+      - name: naclac build
+        run: naclac build
+
+      - name: naclac check --test
+        run: naclac check --test --deny-warnings
+
+      - name: naclac test
+        run: naclac test --show-output
+
+      - name: naclac test --node
+        run: naclac test --node --show-output
+
+      - name: naclac profile
+        run: naclac profile --output cu.md
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cu-${{ matrix.artifact }}
+          path: examples/${{ matrix.example }}/cu.md
+          retention-days: 14
+          if-no-files-found: error

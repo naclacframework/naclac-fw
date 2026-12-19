@@ -4,7 +4,7 @@
   "description": "escrow — a Solana program built with the Naclac Framework",
   "license": "MIT",
   "scripts": {
-    "test": "ts-mocha -p ./tsconfig.json -t 1000000 \"tests/**/*.ts\"",
+    "test": "ts-mocha -p ./tsconfig.json --timeout 1000000\"tests/**/*.ts\"",
     "lint:fix": "prettier */*.js \"*/**/*{.js,.ts}\" -w",
     "lint": "prettier */*.js \"*/**/*{.js,.ts}\" --check"
   },

@@ -3,7 +3,6 @@ use {
         errors::CounterError,
         events::CounterDecremented,
         state::counter::Counter,
-        systems::math::process_decrement,
     },
     naclac_lang::prelude::*,
 };
@@ -24,7 +23,9 @@ pub struct Decrement {
 pub fn decrement(ctx: Context<Decrement>) -> Result {
     let counter_account = &mut ctx.accounts.counter_account;
 
-    let new_count = process_decrement(counter_account)?;
+    require!(counter_account.count > 0, CounterError::Underflow);
+    let new_count = counter_account.count - 1;
+    counter_account.count = new_count;
 
     emit!(CounterDecremented {
         new_count,

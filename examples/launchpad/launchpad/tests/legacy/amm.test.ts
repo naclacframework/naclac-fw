@@ -30,7 +30,7 @@ describe("Naclac AMM Test Suite (Legacy)", () => {
 
   before(async () => {
     payer = await naclac.loadNodeWallet();
-    client = new AmmClient("localnet", payer);
+    client = new AmmClient("litesvm", payer);
 
     console.log("      Generating Mint Keypairs...");
     const mintAKeypair = await naclac.Keypair.generate();

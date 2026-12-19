@@ -3,7 +3,6 @@ use {
         errors::CounterError,
         events::CounterIncremented,
         state::counter::Counter,
-        systems::math::process_increment,
     },
     naclac_lang::prelude::*,
 };
@@ -24,7 +23,11 @@ pub struct Increment {
 pub fn increment(ctx: Context<Increment>) -> Result {
     let counter_account = &mut ctx.accounts.counter_account;
 
-    let new_count = process_increment(counter_account)?;
+    let new_count = counter_account
+        .count
+        .checked_add(1)
+        .ok_or(NaclacError::ArithmeticOverflow)?;
+    counter_account.count = new_count;
 
     emit!(CounterIncremented {
         new_count,

@@ -16,8 +16,8 @@ pub mod constants;
 pub mod errors;
 pub mod events;
 pub mod instructions;
+pub mod math;
 pub mod state;
-pub mod systems;
 pub mod validation;
 
 #[program]

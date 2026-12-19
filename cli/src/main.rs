@@ -264,6 +264,9 @@ enum Commands {
         /// default lowest-to-highest CU order
         #[arg(long)]
         run_order: bool,
+        /// Also write the table as Markdown to this file
+        #[arg(long)]
+        output: Option<String>,
     },
     /// Runs `cargo clippy` against each program in the workspace, one by one,
     /// with each program's own default features.
@@ -835,8 +838,13 @@ fn main() {
             program,
             programs,
             run_order,
+            output,
             ..
-        } => commands::profile::execute(&requested_programs(program, programs), *run_order),
+        } => commands::profile::execute(
+            &requested_programs(program, programs),
+            *run_order,
+            output.as_deref(),
+        ),
         Commands::Check {
             program_id,
             programs,

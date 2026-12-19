@@ -87,6 +87,27 @@ pub fn workspace_deploy_dir(workspace_root: &std::path::Path) -> std::path::Path
     workspace_root.join("artifacts").join("deploy")
 }
 
+const MAX_GRIND_ATTEMPTS: usize = 100_000;
+
+/// A fresh keypair for which `accepts` returns true. Panics when none of
+/// `MAX_GRIND_ATTEMPTS` random keypairs is accepted, so the condition must be
+/// one a random key meets with reasonable probability, such as a PDA derived
+/// from the key having a given bump.
+pub fn grind_keypair(accepts: impl Fn(&Keypair) -> bool) -> Keypair {
+    (0..MAX_GRIND_ATTEMPTS)
+        .map(|_| Keypair::new())
+        .find(accepts)
+        .unwrap_or_else(|| panic!("no keypair met the condition in {MAX_GRIND_ATTEMPTS} attempts"))
+}
+
+/// The first `u64` from zero upward for which `accepts` returns true. Panics
+/// when none of the first `MAX_GRIND_ATTEMPTS` values is accepted.
+pub fn grind_u64(accepts: impl Fn(u64) -> bool) -> u64 {
+    (0..MAX_GRIND_ATTEMPTS as u64)
+        .find(|value| accepts(*value))
+        .unwrap_or_else(|| panic!("no value met the condition in {MAX_GRIND_ATTEMPTS} attempts"))
+}
+
 pub fn load_node_wallet() -> Result<Keypair, NaclacClientError> {
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))

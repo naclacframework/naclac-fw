@@ -7,7 +7,6 @@ use {
         errors::LaunchpadError,
         events::TokenLaunched,
         state::launch_record::{LaunchMintSeeds, LaunchRecord},
-        systems::process_launch_record,
     },
     amm_client::{Amm, InitializeCpi, InitializeCpiAccounts},
     naclac_lang::prelude::*,
@@ -202,13 +201,11 @@ pub fn launch_token(ctx: Context<LaunchToken>, args: LaunchTokenArgs) -> Result 
         Some(&ctx.accounts.launch_record.address()),
     )?;
 
-    process_launch_record(
-        &mut ctx.accounts.launch_record,
-        payer_address,
-        ctx.accounts.mint.address(),
-        amount_token_pool,
-        amount_quote,
-    )?;
+    let launch_record = &mut ctx.accounts.launch_record;
+    launch_record.creator = payer_address;
+    launch_record.mint = ctx.accounts.mint.address();
+    launch_record.amount_token = amount_token_pool;
+    launch_record.amount_quote = amount_quote;
 
     emit!(TokenLaunched {
         id,

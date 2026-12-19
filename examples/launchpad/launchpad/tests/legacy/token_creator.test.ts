@@ -37,8 +37,8 @@ describe("Naclac TokenCreator Test Suite (Legacy)", () => {
 
   before(async () => {
     payer = await naclac.loadNodeWallet();
-    creatorClient = new TokenCreatorClient("localnet", payer);
-    ammClient = new AmmClient("localnet", payer);
+    creatorClient = new TokenCreatorClient("litesvm", payer);
+    ammClient = new AmmClient("litesvm", payer);
 
     console.log("      Generating Quote Mint Keypair...");
     const quoteMintKeypair = await naclac.Keypair.generate();

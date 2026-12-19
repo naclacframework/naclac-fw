@@ -5,7 +5,7 @@ use {
         errors::AmmError,
         events::SwapExecuted,
         state::pool_state::PoolState,
-        systems::{process_swap_output, require_reserve_product_not_lower, SWAP_FEE_BPS},
+        math::{process_swap_output, require_reserve_product_not_lower, SWAP_FEE_BPS},
     },
     naclac_lang::prelude::*,
 };

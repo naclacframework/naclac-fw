@@ -67,8 +67,16 @@ fn send(provider: &NaclacProvider, builder: InstructionBuilder<'_>) -> Sent {
     builder.send_and_confirm()
 }
 
+const GROUND_PROPOSALS: u64 = 6;
+const GROUND_NOTE_IDS: u64 = 3;
+
 fn new_provider() -> NaclacProvider {
-    let payer = load_node_wallet().expect("Failed to load local Solana keypair");
+    let payer = grind_keypair(|admin| {
+        let (treasury, bump) = get_treasury_pda(&PROGRAM_ID, &admin.address());
+        bump == 255
+            && get_vault_pda(&PROGRAM_ID, &treasury).1 == 255
+            && (0..GROUND_PROPOSALS).all(|id| get_proposal_pda(&PROGRAM_ID, &treasury, id).1 == 255)
+    });
     let provider =
         NaclacProvider::new("litesvm", payer).expect("Failed to construct NaclacProvider");
     provider
@@ -129,7 +137,9 @@ impl Fixture {
     }
 
     fn funded_keypair(&self) -> Keypair {
-        let keypair = Keypair::new();
+        let keypair = grind_keypair(|authority| {
+            (1..GROUND_NOTE_IDS).all(|id| get_note_pda(&PROGRAM_ID, &authority.address(), id).1 == 255)
+        });
         transfer_sol(&self.provider, &keypair.address(), 1_000_000_000)
             .expect("Failed to fund a keypair");
         keypair

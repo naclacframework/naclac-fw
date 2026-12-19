@@ -27,7 +27,7 @@ describe("Naclac AMM Test Suite (Kit)", () => {
 
   before(async () => {
     payer = await naclac.loadNodeWallet();
-    client = new AmmClient("localnet", payer);
+    client = new AmmClient("litesvm", payer);
 
     console.log("      Generating Mint Signers...");
     const mintASigner = await naclac.generateExtractableKeyPairSigner();
