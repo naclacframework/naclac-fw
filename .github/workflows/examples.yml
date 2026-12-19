@@ -1,8 +1,8 @@
 # Runs every example under examples/ the way the test suites run: naclac check,
 # naclac build, naclac check --test, then the Rust tests and the TypeScript
 # tests, all on litesvm, then profiles each example's compute units into a
-# cu.md artifact. Runs only when something under examples/ or this file
-# changes on `pending`, or by hand.
+# cu.md artifact. Runs only when something under examples/, client/ or
+# client-rs/, or this file, changes on `pending`, or by hand.
 
 name: Examples
 
@@ -13,6 +13,8 @@ on:
       - pending
     paths:
       - examples/**
+      - client/**
+      - client-rs/**
       - .github/workflows/examples.yml
 
 concurrency:

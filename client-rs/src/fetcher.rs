@@ -276,19 +276,26 @@ impl<'a> AccountFetcher<'a> {
             ClientBackend::Rpc(client) => {
                 let mut config = RpcProgramAccountsConfig::default();
                 config.account_config.commitment = Some(self.provider.commitment);
-                config.account_config.encoding = Some(solana_account_decoder_client_types::UiAccountEncoding::Base64);
+                config.account_config.encoding =
+                    Some(solana_account_decoder_client_types::UiAccountEncoding::Base64);
 
                 let encoded_discriminator = bs58::encode(discriminator).into_string();
                 let memcmp = Memcmp::new(0, MemcmpEncodedBytes::Base58(encoded_discriminator));
                 config.filters = Some(vec![RpcFilterType::Memcmp(memcmp)]);
 
                 let program_pubkey = Address::new_from_array(program_id.to_bytes());
-                let accounts = client.get_program_ui_accounts_with_config(&program_pubkey, config)
-                    .map_err(|e| NaclacClientError::RpcError(format!("get_program_accounts failed: {}", e)))?;
+                let accounts = client
+                    .get_program_ui_accounts_with_config(&program_pubkey, config)
+                    .map_err(|e| {
+                        NaclacClientError::RpcError(format!("get_program_accounts failed: {}", e))
+                    })?;
 
-                let mapped = accounts.into_iter()
+                let mapped = accounts
+                    .into_iter()
                     .filter_map(|(pk, ui_acc)| {
-                        ui_acc.to_account().map(|acc| (Address::new_from_array(pk.to_bytes()), acc))
+                        ui_acc
+                            .to_account()
+                            .map(|acc| (Address::new_from_array(pk.to_bytes()), acc))
                     })
                     .collect();
                 Ok(mapped)
