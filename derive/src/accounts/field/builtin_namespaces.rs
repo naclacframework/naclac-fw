@@ -270,6 +270,10 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
     },
 ];
 
+/// The namespaces a `Remaining` field accepts: each compares an item with
+/// values that are the same for every item.
+pub(crate) const REMAINING_ITEM_NAMESPACES: [&str; 2] = ["token", "mint"];
+
 /// When a field's account is created and two namespaces could create it,
 /// the first one here does.
 const CREATION_ORDER: [&str; 3] = ["mint", "token", "associated_token"];

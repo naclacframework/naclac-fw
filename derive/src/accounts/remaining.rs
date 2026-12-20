@@ -26,10 +26,6 @@ const KEY_ERROR: &str = "Naclac Error: a `Remaining` field accepts only `mut`, `
                          `executable`, `rent_exempt`, `owner = X`, `slots = N`, relations, \
                          `token::*` and `mint::*` in `#[account(...)]`.";
 
-/// The namespaces whose checks a `Remaining` field accepts: each compares an
-/// item with values that are the same for every item.
-const ITEM_NAMESPACES: [&str; 2] = ["token", "mint"];
-
 /// The `Remaining<T>` field of a struct, which is not a declared account.
 pub(super) struct RemainingField {
     pub(super) ident: Ident,
@@ -198,13 +194,13 @@ fn parse_attrs(attrs: &[syn::Attribute]) -> syn::Result<Attrs> {
 }
 
 /// The builtin namespace a `namespace::key` path is written in, when it is one
-/// of `ITEM_NAMESPACES`.
+/// of `REMAINING_ITEM_NAMESPACES`.
 fn item_namespace(path: &syn::Path) -> Option<&'static builtin_namespaces::Namespace> {
     if path.segments.len() != 2 {
         return None;
     }
     let name = path.segments[0].ident.to_string();
-    if !ITEM_NAMESPACES.contains(&name.as_str()) {
+    if !builtin_namespaces::REMAINING_ITEM_NAMESPACES.contains(&name.as_str()) {
         return None;
     }
     builtin_namespaces::namespace(&name)

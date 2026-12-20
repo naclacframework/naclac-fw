@@ -28,7 +28,7 @@
   },
   "scripts": {
     "build": "napi build --platform --release",
-    "test": "node --test tests/",
+    "test": "node --test \"tests/*.test.js\"",
     "build:debug": "npx napi build --platform --target-dir \"$HOME/naclac-litesvm-target\" --output-dir \"$HOME/naclac-litesvm-output\""
   },
   "devDependencies": {
