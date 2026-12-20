@@ -172,7 +172,7 @@ impl ComputeBudget {
 
     pub(crate) fn to_solana(&self) -> Result<SolanaComputeBudget> {
         let config = self;
-        let mut budget = SolanaComputeBudget::default();
+        let mut budget = SolanaComputeBudget::new_with_defaults(false);
         assign_fields! {
             budget, config;
             bigint_to_u64: compute_unit_limit => "computeUnitLimit",

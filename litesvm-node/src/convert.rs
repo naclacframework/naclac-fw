@@ -61,27 +61,22 @@ pub(crate) fn number_to_i64(value: f64, name: &str) -> Result<i64> {
 
 pub(crate) fn bigint_to_usize(value: &BigInt, name: &str) -> Result<usize> {
     let word = bigint_to_u64(value, name)?;
-    usize::try_from(word)
-        .map_err(|_| invalid(format!("`{name}` is too large for a usize.")))
+    usize::try_from(word).map_err(|_| invalid(format!("`{name}` is too large for a usize.")))
 }
 
 pub(crate) fn bigint_to_u32(value: &BigInt, name: &str) -> Result<u32> {
     let word = bigint_to_u64(value, name)?;
-    u32::try_from(word)
-        .map_err(|_| invalid(format!("`{name}` is too large for a u32.")))
+    u32::try_from(word).map_err(|_| invalid(format!("`{name}` is too large for a u32.")))
 }
 
 pub(crate) fn parse_address(text: &str) -> Result<Address> {
-    Address::from_str(text)
-        .map_err(|e| invalid(format!("Invalid address '{text}': {e}")))
+    Address::from_str(text).map_err(|e| invalid(format!("Invalid address '{text}': {e}")))
 }
 
 pub(crate) fn parse_signature(text: &str) -> Result<Signature> {
-    Signature::from_str(text)
-        .map_err(|e| invalid(format!("Invalid signature '{text}': {e}")))
+    Signature::from_str(text).map_err(|e| invalid(format!("Invalid signature '{text}': {e}")))
 }
 
 pub(crate) fn parse_hash(text: &str, name: &str) -> Result<Hash> {
-    Hash::from_str(text)
-        .map_err(|e| invalid(format!("Invalid hash in `{name}`: {e}")))
+    Hash::from_str(text).map_err(|e| invalid(format!("Invalid hash in `{name}`: {e}")))
 }

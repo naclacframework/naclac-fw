@@ -146,9 +146,8 @@ fn a_key_written_twice_is_rejected() {
 
 #[test]
 fn a_relation_on_an_unchecked_list_is_rejected() {
-    let error = error_of(
-        "struct S { #[account(authority = owner)] rest: Remaining<UncheckedAccount> }",
-    );
+    let error =
+        error_of("struct S { #[account(authority = owner)] rest: Remaining<UncheckedAccount> }");
     assert!(error.contains("needs a typed list"), "{error}");
 }
 

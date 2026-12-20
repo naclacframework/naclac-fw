@@ -2,12 +2,8 @@
 //! loaded. A token program that is not loaded gets no mint.
 
 use {
-    crate::convert::to_napi_err,
-    litesvm::LiteSVM,
-    napi::bindgen_prelude::Result,
-    solana_account::Account,
-    solana_address::Address,
-    solana_rent::Rent,
+    crate::convert::to_napi_err, litesvm::LiteSVM, napi::bindgen_prelude::Result,
+    solana_account::Account, solana_address::Address, solana_rent::Rent,
 };
 
 const SPL_TOKEN_PROGRAM_ID: Address =

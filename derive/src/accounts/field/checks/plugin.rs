@@ -107,7 +107,9 @@ pub(crate) fn plugin_args_tokens(
     members: &[(&Ident, &syn::Expr)],
     all_fields: &[ParsedField],
 ) -> TokenStream {
-    args_tokens(namespace, members, |value| value_reference(value, all_fields))
+    args_tokens(namespace, members, |value| {
+        value_reference(value, all_fields)
+    })
 }
 
 /// `plugin_args_tokens` with each value's reference given by `reference`.
