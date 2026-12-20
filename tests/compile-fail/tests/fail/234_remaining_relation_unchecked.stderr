@@ -1,0 +1,5 @@
+error: Naclac Error: a relation reads each item's data, so it needs a typed list like `Remaining<Account<T>>`, not `Remaining<UncheckedAccount>`.
+  --> tests/fail/234_remaining_relation_unchecked.rs:11:15
+   |
+11 |     #[account(authority = owner)]
+   |               ^^^^^^^^^

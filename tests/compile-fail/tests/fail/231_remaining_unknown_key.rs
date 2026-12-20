@@ -1,5 +1,5 @@
 #![allow(unexpected_cfgs)]
-// A `Remaining` field takes only `mut` and `slots` in `#[account(...)]`.
+// A `Remaining` field rejects a key it does not support, such as `seeds`.
 use naclac_lang::prelude::*;
 
 #[derive(Accounts)]

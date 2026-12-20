@@ -78,7 +78,8 @@ function wrapNativeConnection(svm: import("@naclac-fw/litesvm").LiteSvm): Connec
         const result = svm.simulateTransaction(wireBytes);
         return { context: { slot: 0n }, value: { err: null, logs: result.logs, accounts: null, unitsConsumed: BigInt(result.computeUnitsConsumed), returnData: undefined } };
       } catch (e: any) {
-        return { context: { slot: 0n }, value: { err: e?.message ?? "Simulation failed", logs: e?.logs ?? [], accounts: null, unitsConsumed: 0n, returnData: undefined } };
+        if (!Array.isArray(e?.logs)) throw e;
+        return { context: { slot: 0n }, value: { err: e.message, logs: e.logs, accounts: null, unitsConsumed: 0n, returnData: undefined } };
       }
     },
 
@@ -116,8 +117,8 @@ function wrapNativeConnection(svm: import("@naclac-fw/litesvm").LiteSvm): Connec
     onLogs: (programId: PublicKey, callback: (logs: any, ctx: { slot: bigint }) => void, _commitment?: any) => {
       return svm.addLogsListener(
         programId.toBase58(),
-        (_pid: string, logs: string[], signature: string, slot: number) => {
-          callback({ err: null, logs, signature }, { slot: BigInt(slot) });
+        (_pid: string, logs: string[], signature: string, slot: bigint, err: string | null) => {
+          callback({ err, logs, signature }, { slot });
         },
       );
     },

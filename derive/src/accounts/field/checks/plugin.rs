@@ -63,18 +63,39 @@ pub(crate) fn plugin_call_tokens(
     };
     let field_ident = &field.ident;
     let idx = field.index;
-    let key_names = members.iter().map(|(key, _)| key.to_string());
     let args = plugin_args_tokens(namespace, members, all_fields);
+    constraint_check_tokens(
+        namespace,
+        members,
+        phase,
+        quote! { &#field_ident },
+        quote! { #idx },
+        args,
+    )
+}
+
+/// One namespace's `RULES` evaluated while compiling for the keys in
+/// `members`, then its `Constraint::check` on `account` (a reference to the
+/// checked account) with `args`, its error given `index`.
+pub(crate) fn constraint_check_tokens(
+    namespace: &TokenStream,
+    members: &[(&Ident, &syn::Expr)],
+    phase: TokenStream,
+    account: TokenStream,
+    index: TokenStream,
+    args: TokenStream,
+) -> TokenStream {
+    let key_names = members.iter().map(|(key, _)| key.to_string());
     quote! {
         const _: () = #namespace::RULES.check(
             &[#(#key_names),*],
             naclac_lang::prelude::ConstraintPhase::#phase,
         );
         <#namespace::Constraint as naclac_lang::prelude::AccountConstraint<_>>::check(
-            &#field_ident,
+            #account,
             &#args,
         )
-        .map_err(|e| e.err(#idx))?;
+        .map_err(|e| e.err(#index))?;
     }
 }
 
@@ -86,9 +107,18 @@ pub(crate) fn plugin_args_tokens(
     members: &[(&Ident, &syn::Expr)],
     all_fields: &[ParsedField],
 ) -> TokenStream {
+    args_tokens(namespace, members, |value| value_reference(value, all_fields))
+}
+
+/// `plugin_args_tokens` with each value's reference given by `reference`.
+pub(crate) fn args_tokens(
+    namespace: &TokenStream,
+    members: &[(&Ident, &syn::Expr)],
+    reference: impl Fn(&syn::Expr) -> TokenStream,
+) -> TokenStream {
     let keys = members.iter().map(|(key, _)| *key);
     let values = members.iter().map(|(_, value)| {
-        let source = value_reference(value, all_fields);
+        let source = reference(value);
         quote! { naclac_lang::prelude::ConstraintValue::into_value(#source) }
     });
     quote! {

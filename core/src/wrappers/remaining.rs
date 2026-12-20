@@ -4,13 +4,10 @@
 //! `UncheckedAccount` accepts it as is, and a wrapper such as `Account<X>`
 //! validates it when the handler reaches it.
 
-use {
-    crate::{
-        error::NaclacError,
-        prelude::{AccountType, Address, LazyRent, Result},
-        wrappers::{NaclacAccount, Owner, ToAddress},
-    },
-    core::marker::PhantomData,
+use crate::{
+    error::NaclacError,
+    prelude::{AccountType, Address, LazyRent, Result},
+    wrappers::{NaclacAccount, Owner, ToAddress},
 };
 
 /// The checks every remaining account must pass, from the field's
@@ -21,16 +18,36 @@ pub struct RemainingRules {
     pub mutable: bool,
     pub executable: bool,
     pub rent_exempt: bool,
+    pub owner: Option<Address>,
 }
+
+/// The checks of a field's data constraints, run on each item once it is read
+/// as `T`: the item, the instruction's declared accounts by slot, and the
+/// item's slot.
+pub type ItemCheck<T> = fn(&T, &[AccountType], usize) -> Result<()>;
+
+/// What reading one item as `T` needs.
+struct ItemLoader<T> {
+    program_id: &'static Address,
+    declared: &'static [AccountType],
+    mutable: bool,
+    owner_checked: bool,
+    check: Option<ItemCheck<T>>,
+}
+
+impl<T> Clone for ItemLoader<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for ItemLoader<T> {}
 
 /// The remaining accounts of an instruction, each read as `T` on access.
 pub struct Remaining<T> {
-    program_id: &'static Address,
+    loader: ItemLoader<T>,
     views: &'static [AccountType],
     first_slot: usize,
-    mutable: bool,
-    owner_checked: bool,
-    items: PhantomData<fn() -> T>,
 }
 
 impl<T> Clone for Remaining<T> {
@@ -43,23 +60,25 @@ impl<T> Copy for Remaining<T> {}
 
 impl<T> Remaining<T> {
     /// Wraps the accounts that follow the `first_slot` declared ones, after
-    /// checking each against `rules` and, if given, `owner`, in the order a
-    /// declared field is checked: signer, writable, executable, owner, rent.
-    /// The first failure is returned with that account's slot. Items are read
-    /// through `try_from_mut` when `rules.mutable`, and an `owner` replaces the
-    /// default program-owner check of a typed item.
+    /// checking each against `rules`, in the order a declared field is
+    /// checked: signer, writable, executable, owner, rent. The first failure
+    /// is returned with that account's slot. Items are read through
+    /// `try_from_mut` when `rules.mutable`, and `rules.owner` replaces the
+    /// default program-owner check of a typed item. `check` runs on every item
+    /// `get` and `iter` read, with `declared` as its accounts.
     ///
     /// # Safety
     ///
-    /// `program_id` and `views` must stay valid for the whole instruction, as
-    /// the `Context` constructor requires of its accounts.
+    /// `program_id`, `declared` and `views` must stay valid for the whole
+    /// instruction, as the `Context` constructor requires of its accounts.
     #[inline(always)]
     pub unsafe fn new(
         program_id: &Address,
+        declared: &[AccountType],
         views: &[AccountType],
         first_slot: usize,
         rules: RemainingRules,
-        owner: Option<Address>,
+        check: Option<ItemCheck<T>>,
         rent: &LazyRent,
     ) -> Result<Self> {
         let mut slot = first_slot;
@@ -73,7 +92,7 @@ impl<T> Remaining<T> {
             if rules.executable && !view.is_executable() {
                 return Err(NaclacError::ConstraintExecutable.err(slot));
             }
-            if let Some(owner) = &owner {
+            if let Some(owner) = &rules.owner {
                 if Owner::program_owner(view) != ToAddress::address(owner) {
                     return Err(NaclacError::ConstraintOwner.err(slot));
                 }
@@ -84,12 +103,15 @@ impl<T> Remaining<T> {
             slot = slot.wrapping_add(1);
         }
         Ok(Self {
-            program_id: core::mem::transmute::<&Address, &'static Address>(program_id),
+            loader: ItemLoader {
+                program_id: core::mem::transmute::<&Address, &'static Address>(program_id),
+                declared: core::mem::transmute::<&[AccountType], &'static [AccountType]>(declared),
+                mutable: rules.mutable,
+                owner_checked: rules.owner.is_some(),
+                check,
+            },
             views: core::mem::transmute::<&[AccountType], &'static [AccountType]>(views),
             first_slot,
-            mutable: rules.mutable,
-            owner_checked: owner.is_some(),
-            items: PhantomData,
         })
     }
 
@@ -103,7 +125,9 @@ impl<T> Remaining<T> {
         self.views.is_empty()
     }
 
-    /// The accounts as they were passed, with no validation.
+    /// The accounts as they were passed. Only the rules `new` checks have run
+    /// on them; `T`'s own validation and the field's data constraints run
+    /// only on the items `get` and `iter` read.
     #[inline(always)]
     pub fn as_slice(&self) -> &'static [AccountType] {
         self.views
@@ -122,62 +146,51 @@ impl<T: NaclacAccount> Remaining<T> {
     #[inline(always)]
     pub fn get(&self, index: usize) -> Option<Result<T>> {
         let info = self.views.get(index)?;
-        Some(load::<T>(
-            self.program_id,
-            info,
-            self.slot(index),
-            self.mutable,
-            self.owner_checked,
-        ))
+        Some(self.loader.load(info, self.slot(index)))
     }
 
     /// Every item in order, each read as `T` when the iterator reaches it.
     #[inline(always)]
     pub fn iter(&self) -> RemainingIter<T> {
         RemainingIter {
-            program_id: self.program_id,
+            loader: self.loader,
             views: self.views,
             slot: self.first_slot,
-            mutable: self.mutable,
-            owner_checked: self.owner_checked,
-            items: PhantomData,
         }
     }
 }
 
-/// Reads `info` as `T` with the checks a declared field of type `T` gets: the
-/// owner check the derive emits when `T::PROGRAM_OWNED` (unless the field's own
-/// `owner` already checked it), then `T`'s own `try_from`.
-#[inline(always)]
-fn load<T: NaclacAccount>(
-    program_id: &Address,
-    info: &AccountType,
-    slot: usize,
-    mutable: bool,
-    owner_checked: bool,
-) -> Result<T> {
-    if !owner_checked
-        && T::PROGRAM_OWNED
-        && Owner::program_owner(info) != ToAddress::address(program_id)
-    {
-        return Err(NaclacError::ConstraintOwner.err(slot));
-    }
-    if mutable {
-        T::try_from_mut(info, slot)
-    } else {
-        T::try_from(info, slot)
+impl<T: NaclacAccount> ItemLoader<T> {
+    /// Reads `info` as `T` with the checks a declared field of type `T` gets:
+    /// the owner check the derive emits when `T::PROGRAM_OWNED` (unless the
+    /// field's own `owner` already checked it), `T`'s own `try_from`, then the
+    /// field's data constraints.
+    #[inline(always)]
+    fn load(&self, info: &AccountType, slot: usize) -> Result<T> {
+        if !self.owner_checked
+            && T::PROGRAM_OWNED
+            && Owner::program_owner(info) != ToAddress::address(self.program_id)
+        {
+            return Err(NaclacError::ConstraintOwner.err(slot));
+        }
+        let item = if self.mutable {
+            T::try_from_mut(info, slot)?
+        } else {
+            T::try_from(info, slot)?
+        };
+        if let Some(check) = self.check {
+            check(&item, self.declared, slot)?;
+        }
+        Ok(item)
     }
 }
 
 /// The iterator of [`Remaining::iter`]. An item that fails to load is an
 /// `Err`, and iteration continues with the next account.
 pub struct RemainingIter<T> {
-    program_id: &'static Address,
+    loader: ItemLoader<T>,
     views: &'static [AccountType],
     slot: usize,
-    mutable: bool,
-    owner_checked: bool,
-    items: PhantomData<fn() -> T>,
 }
 
 impl<T: NaclacAccount> Iterator for RemainingIter<T> {
@@ -186,13 +199,7 @@ impl<T: NaclacAccount> Iterator for RemainingIter<T> {
     #[inline(always)]
     fn next(&mut self) -> Option<Self::Item> {
         let (info, rest) = self.views.split_first()?;
-        let item = load::<T>(
-            self.program_id,
-            info,
-            self.slot,
-            self.mutable,
-            self.owner_checked,
-        );
+        let item = self.loader.load(info, self.slot);
         self.views = rest;
         self.slot = self.slot.wrapping_add(1);
         Some(item)
@@ -226,9 +233,12 @@ mod tests {
     ) -> Option<ProgramError> {
         let program_id = Address::default();
         let rent = LazyRent::default();
+        let rules = RemainingRules { owner, ..rules };
         // SAFETY: `views` and `program_id` outlive the call, and the result is dropped.
-        unsafe { Remaining::<UncheckedAccount>::new(&program_id, views, 3, rules, owner, &rent) }
-            .err()
+        unsafe {
+            Remaining::<UncheckedAccount>::new(&program_id, &[], views, 3, rules, None, &rent)
+        }
+        .err()
     }
 
     fn rules() -> RemainingRules {
@@ -311,35 +321,70 @@ mod tests {
 #[cfg(test)]
 mod list_tests {
     use {
-        super::{Remaining, RemainingRules},
-        crate::prelude::{
-            portable_unchecked_account_tests::account_with, Address, LazyRent, UncheckedAccount,
+        super::{ItemCheck, Remaining, RemainingRules},
+        crate::{
+            error::NaclacError,
+            prelude::{
+                portable_unchecked_account_tests::account_with, AccountType, Address, LazyRent,
+                ProgramError, Result, UncheckedAccount,
+            },
+            wrappers::Owner,
         },
         alloc::boxed::Box,
     };
 
-    fn list(owners: &[u8]) -> Remaining<UncheckedAccount> {
-        let views: &'static [UncheckedAccount] = Box::leak(
+    fn leaked(owners: &[u8]) -> &'static [UncheckedAccount] {
+        Box::leak(
             owners
                 .iter()
                 .map(|owner| account_with(false, false, false, *owner))
                 .collect::<crate::prelude::Vec<_>>()
                 .into_boxed_slice(),
-        );
+        )
+    }
+
+    fn checked_list(
+        declared: &[u8],
+        owners: &[u8],
+        check: Option<ItemCheck<UncheckedAccount>>,
+    ) -> Remaining<UncheckedAccount> {
         let program_id: &'static Address = Box::leak(Box::new(Address::default()));
-        // SAFETY: both references were leaked, so they outlive the list.
+        let declared = leaked(declared);
+        // SAFETY: every reference was leaked, so it outlives the list.
         unsafe {
             Remaining::new(
                 program_id,
-                views,
-                3,
+                declared,
+                leaked(owners),
+                declared.len(),
                 RemainingRules::default(),
-                None,
+                check,
                 &LazyRent::default(),
             )
         }
         .ok()
         .unwrap()
+    }
+
+    fn list(owners: &[u8]) -> Remaining<UncheckedAccount> {
+        checked_list(&[1, 2, 3], owners, None)
+    }
+
+    /// Accepts an item owned by the same program as the first declared account.
+    fn same_owner_as_first(
+        item: &UncheckedAccount,
+        declared: &[AccountType],
+        slot: usize,
+    ) -> Result<()> {
+        if Owner::program_owner(item) == Owner::program_owner(&declared[0]) {
+            Ok(())
+        } else {
+            Err(NaclacError::Unauthorized.err(slot))
+        }
+    }
+
+    fn failure(item: Option<Result<UncheckedAccount>>) -> Option<ProgramError> {
+        item.unwrap().err()
     }
 
     fn owner_byte(item: crate::prelude::Result<UncheckedAccount>) -> u8 {
@@ -373,5 +418,28 @@ mod list_tests {
     fn an_items_slot_follows_the_declared_accounts() {
         let items = list(&[1, 2, 3]);
         assert!(items.slot(0) == 3 && items.slot(2) == 5);
+    }
+
+    #[test]
+    fn the_item_check_sees_the_declared_accounts_and_fails_at_the_items_slot() {
+        let items = checked_list(&[7, 1], &[7, 8, 7], Some(same_owner_as_first));
+        assert!(failure(items.get(0)).is_none());
+        assert!(failure(items.get(1)) == Some(NaclacError::Unauthorized.err(3)));
+        assert!(failure(items.get(2)).is_none());
+    }
+
+    #[test]
+    fn iter_runs_the_item_check_on_each_item_and_continues_past_a_failure() {
+        let items = checked_list(&[7], &[8, 7], Some(same_owner_as_first));
+        let results: crate::prelude::Vec<Option<ProgramError>> =
+            items.iter().map(|item| item.err()).collect();
+        assert!(results == [Some(NaclacError::Unauthorized.err(1)), None]);
+    }
+
+    #[test]
+    fn the_raw_view_skips_the_item_check() {
+        let items = checked_list(&[7], &[8], Some(same_owner_as_first));
+        assert!(items.as_slice().len() == 1);
+        assert!(failure(items.get(0)).is_some());
     }
 }

@@ -39,6 +39,16 @@ pub mod token_borsh {
         check_vault_unchecked::check_vault_unchecked(ctx)
     }
 
+    pub fn check_remaining_vaults(ctx: Context<CheckRemainingVaults>) -> Result {
+        check_remaining_vaults::check_remaining_vaults(ctx)
+    }
+
+    pub fn check_remaining_vaults_unchecked(
+        ctx: Context<CheckRemainingVaultsUnchecked>,
+    ) -> Result {
+        check_remaining_vaults::check_remaining_vaults_unchecked(ctx)
+    }
+
     pub fn check_vault_program(ctx: Context<CheckVaultProgram>) -> Result {
         check_vault_program::check_vault_program(ctx)
     }

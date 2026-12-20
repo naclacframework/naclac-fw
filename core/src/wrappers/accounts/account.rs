@@ -51,6 +51,9 @@ impl<T: BorshDeserialize + BorshSerialize + crate::wrappers::Discriminator> Acco
     /// `#[account]` types owned by the same program are indistinguishable to
     /// this wrapper — a same-program account of the wrong type would silently
     /// be reinterpreted as `T` via raw Borsh deserialization.
+    ///
+    /// Does not check the account's owner unless `T::validate_account` does.
+    /// A caller outside `#[derive(Accounts)]` must check the owner itself.
     pub fn try_from(info: &UncheckedAccount, index: usize) -> Result<Self> {
         T::validate_account(info, index)?;
         let data = info.try_borrow_data()?;
@@ -276,6 +279,8 @@ impl<
             + crate::wrappers::Discriminator,
     > Account<T>
 {
+    /// Does not check the account's owner unless `T::validate_account` does.
+    /// A caller outside `#[derive(Accounts)]` must check the owner itself.
     pub fn try_from(info: &UncheckedAccount, index: usize) -> Result<Self> {
         T::validate_account(info, index)?;
         let data = info.try_borrow_data()?;
@@ -584,6 +589,9 @@ impl<T: NaclacZeroCopy> Account<T> {
     /// On success the cached `header_ptr` is set to `data_ptr + disc_len`, pointing
     /// directly at `T` inside the account buffer. All subsequent `Deref`/`DerefMut`
     /// access is a single pointer load with no further checks.
+    ///
+    /// Does not check the account's owner unless `T::validate_account` does.
+    /// A caller outside `#[derive(Accounts)]` must check the owner itself.
     pub fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
         // Validate discriminator + size, then cache the raw data pointer.
         // Done once at construction; Deref never re-validates.

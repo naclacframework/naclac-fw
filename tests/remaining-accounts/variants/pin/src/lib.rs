@@ -23,6 +23,10 @@ pub mod remaining_lab {
         touch::touch_vaults(ctx)
     }
 
+    pub fn touch_vaults_by_hand(ctx: Context<TouchVaultsByHand>) -> Result {
+        touch::touch_vaults_by_hand(ctx)
+    }
+
     pub fn touch_strict(ctx: Context<TouchStrict>) -> Result {
         touch::touch_strict(ctx)
     }
@@ -45,6 +49,14 @@ pub mod remaining_lab {
 
     pub fn check_executable_rule(ctx: Context<CheckExecutableRule>) -> Result {
         check_rules::check_executable_rule(ctx)
+    }
+
+    pub fn check_vault_authority(ctx: Context<CheckVaultAuthority>) -> Result {
+        relations::check_vault_authority(ctx)
+    }
+
+    pub fn check_first_vault_authority(ctx: Context<CheckFirstVaultAuthority>) -> Result {
+        relations::check_first_vault_authority(ctx)
     }
 
     pub fn check_owner_rent_rules(ctx: Context<CheckOwnerRentRules>) -> Result {

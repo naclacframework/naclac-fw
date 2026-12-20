@@ -1,6 +1,10 @@
 //! Unit tests for `src/accounts/remaining.rs`.
 
-use super::split;
+use {
+    super::{item_check, split, Shared},
+    crate::accounts::{bumps, field::parser::parse_struct_fields},
+    quote::format_ident,
+};
 
 fn fields_of(source: &str) -> syn::FieldsNamed {
     let item: syn::ItemStruct = syn::parse_str(source).unwrap();
@@ -97,4 +101,196 @@ fn no_key_means_no_check() {
 fn other_account_keys_are_rejected() {
     let error = error_of("struct S { #[account(seeds = [b\"x\"])] rest: Remaining<A> }");
     assert!(error.contains("accepts only `mut`, `signer`"), "{error}");
+}
+
+#[test]
+fn relations_and_token_and_mint_keys_are_read() {
+    let (_, remaining) = split(&fields_of(
+        "struct S { #[account(authority = owner @ MyError::Wrong, token::mint = mint, \
+         mint::decimals = 6)] rest: Remaining<Account<Bet>> }",
+    ))
+    .unwrap();
+    let remaining = remaining.unwrap();
+    assert!(remaining.relations.len() == 1);
+    let relation = &remaining.relations[0];
+    assert!(relation.field == "authority" && relation.custom_error.is_some());
+    let keys: Vec<String> = remaining
+        .constraints
+        .iter()
+        .map(|constraint| constraint.key.to_string())
+        .collect();
+    assert!(keys == ["mint", "decimals"], "{keys:?}");
+}
+
+#[test]
+fn associated_token_and_plugin_namespaces_are_rejected() {
+    for key in ["associated_token::mint = mint", "my_plugin::limit = 3"] {
+        let error = error_of(&format!(
+            "struct S {{ #[account({key})] rest: Remaining<Account<Bet>> }}"
+        ));
+        assert!(error.contains("accepts only `mut`, `signer`"), "{error}");
+    }
+}
+
+#[test]
+fn an_unknown_token_key_is_rejected_as_on_a_declared_field() {
+    let error = error_of("struct S { #[account(token::bump = 1)] rest: Remaining<A> }");
+    assert!(error.contains("is not a constraint"), "{error}");
+}
+
+#[test]
+fn a_key_written_twice_is_rejected() {
+    let error = error_of("struct S { #[account(mut, mut)] rest: Remaining<A> }");
+    assert!(error.contains("written more than once"), "{error}");
+}
+
+#[test]
+fn a_relation_on_an_unchecked_list_is_rejected() {
+    let error = error_of(
+        "struct S { #[account(authority = owner)] rest: Remaining<UncheckedAccount> }",
+    );
+    assert!(error.contains("needs a typed list"), "{error}");
+}
+
+fn generated_check(source: &str) -> String {
+    let (declared, remaining) = split(&fields_of(source)).unwrap();
+    let fields = parse_struct_fields(&declared).unwrap();
+    let struct_name = format_ident!("S");
+    let generics = syn::Generics::default();
+    let bumps = bumps::build(&struct_name, &fields);
+    let shared = Shared {
+        struct_name: &struct_name,
+        generics: &generics,
+        fields: &fields,
+        remaining: remaining.as_ref(),
+        bumps: &bumps,
+        relational_checks: Vec::new(),
+    };
+    item_check(&shared, remaining.as_ref().unwrap()).to_string()
+}
+
+#[test]
+fn a_list_without_data_constraints_has_no_item_check() {
+    let code = generated_check(
+        "struct S { owner: Signer, #[account(mut, signer)] rest: Remaining<Account<Bet>> }",
+    );
+    assert!(code == "None", "{code}");
+}
+
+#[test]
+fn a_relation_compares_the_item_field_with_the_declared_account_at_the_items_slot() {
+    let code = generated_check(
+        "struct S { payer: Signer, owner: Signer, #[account(authority = owner)] rest: \
+         Remaining<Account<Bet>> }",
+    );
+    assert!(code.contains("let __val = __item . authority"), "{code}");
+    assert!(code.contains("address (& __accounts [1usize])"), "{code}");
+    assert!(code.contains("Unauthorized . err (__slot)"), "{code}");
+    assert!(
+        code.contains("as naclac_lang :: prelude :: ItemCheck < Account < Bet > >"),
+        "{code}"
+    );
+}
+
+#[test]
+fn a_relation_returns_its_custom_error() {
+    let code = generated_check(
+        "struct S { owner: Signer, #[account(authority = owner @ MyError::Wrong)] rest: \
+         Remaining<Account<Bet>> }",
+    );
+    assert!(
+        code.contains("return Err (MyError :: Wrong . into ())"),
+        "{code}"
+    );
+    assert!(!code.contains("Unauthorized"), "{code}");
+}
+
+#[test]
+fn a_relation_target_must_be_a_declared_field() {
+    let code = generated_check(
+        "struct S { owner: Signer, #[account(authority = someone)] rest: \
+         Remaining<Account<Bet>> }",
+    );
+    assert!(
+        code.contains("relation target 'someone' on 'rest' is not a field"),
+        "{code}"
+    );
+}
+
+#[test]
+fn a_relation_target_may_not_be_optional() {
+    let code = generated_check(
+        "struct S { owner: Option<Signer>, #[account(authority = owner)] rest: \
+         Remaining<Account<Bet>> }",
+    );
+    assert!(
+        code.contains("is optional, so an absent target has no address"),
+        "{code}"
+    );
+}
+
+#[test]
+fn token_keys_check_each_item_with_the_declared_accounts_they_name() {
+    let code = generated_check(
+        "struct S { mint: Account<Mint>, authority: Signer, #[account(token::mint = mint, \
+         token::authority = authority)] rest: Remaining<Account<TokenAccount>> }",
+    );
+    let mint = code.find(". mint (").unwrap();
+    let authority = code.find(". authority (").unwrap();
+    assert!(
+        code[mint..].starts_with(". mint (naclac_lang :: prelude :: ConstraintValue"),
+        "{code}"
+    );
+    assert!(
+        code[mint..authority].contains("(& __accounts [0usize])"),
+        "{code}"
+    );
+    assert!(
+        code[authority..].contains("(& __accounts [1usize])"),
+        "{code}"
+    );
+    assert!(
+        code.contains("token_constraints :: token :: Constraint"),
+        "{code}"
+    );
+    assert!(code.contains("check (__item ,"), "{code}");
+    assert!(code.contains("e . err (__slot)"), "{code}");
+    assert!(!code.contains("token_constraints :: mint"), "{code}");
+}
+
+#[test]
+fn a_literal_mint_value_is_used_as_written() {
+    let code = generated_check(
+        "struct S { owner: Signer, #[account(mint::decimals = 6)] rest: \
+         Remaining<Account<Mint>> }",
+    );
+    assert!(
+        code.contains("token_constraints :: mint :: Constraint"),
+        "{code}"
+    );
+    assert!(code.contains("into_value (& (6))"), "{code}");
+}
+
+#[test]
+fn a_written_token_program_reaches_the_check_from_its_declared_slot() {
+    let code = generated_check(
+        "struct S { mint: Account<Mint>, token_program: Program<Token>, #[account(token::mint = \
+         mint, token::token_program = token_program)] rest: Remaining<UncheckedAccount> }",
+    );
+    let program = code.find(". token_program (").unwrap();
+    assert!(
+        code[program..].contains("into_value (& (__accounts [1usize]))"),
+        "{code}"
+    );
+}
+
+#[test]
+fn namespace_checks_run_before_relations() {
+    let code = generated_check(
+        "struct S { mint: Account<Mint>, owner: Signer, #[account(owner_key = owner, \
+         token::mint = mint)] rest: Remaining<Account<TokenAccount>> }",
+    );
+    let namespace = code.find("token_constraints :: token").unwrap();
+    let relation = code.find("__item . owner_key").unwrap();
+    assert!(namespace < relation, "{code}");
 }

@@ -29,7 +29,7 @@ pub use {
     cpi_handle::*,
     interface::*,
     program::*,
-    remaining::{Remaining, RemainingIter, RemainingRules},
+    remaining::{ItemCheck, Remaining, RemainingIter, RemainingRules},
     serialized_bounds::{MaxLen1, MaxLen2, MaxLen3, SerializedBounds},
     signer::*,
 };
@@ -182,6 +182,9 @@ pub trait NaclacAccount: Sized {
     const CARRIES_DATA: bool = false;
 
     /// Hydrate and validate the account wrapper from an `UncheckedAccount`.
+    ///
+    /// A type with `PROGRAM_OWNED` set does not check the account's owner
+    /// here. The caller must, as `#[derive(Accounts)]` and `Remaining` do.
     fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self>;
 
     /// Fast-path hydration for mutable non-init accounts.

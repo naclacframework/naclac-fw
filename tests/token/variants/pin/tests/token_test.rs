@@ -2,6 +2,8 @@ use naclac_client::*;
 use token_client::{
     fetch_mint_authority, get_mint_authority_pda,
     instructions::{
+        build_check_remaining_vaults, build_check_remaining_vaults_unchecked,
+        CheckRemainingVaultsAccounts, CheckRemainingVaultsUncheckedAccounts,
         build_approve_vault_delegate, build_approve_vault_delegate2022, build_burn_vault_tokens,
         build_burn_vault_tokens2022,
         build_check_account_fields,
@@ -460,6 +462,109 @@ fn token_constraint_rejects_wrong_mint_and_wrong_authority() {
     .send_and_confirm();
     // `vault` is field index 2; `ConstraintOwner` (4) -> 10000 + 2*100 + 4 = 10204.
     assert_custom_code(spoofed_result, 10204);
+}
+
+/// `token::mint`/`token::authority` on a `Remaining` list check every item the
+/// handler reads, as on a declared field, with the item's slot in the error:
+/// `mint` and `mint_authority` are slots 0 and 1, so the items start at 2.
+#[test]
+fn token_constraints_on_a_remaining_list_check_each_item() {
+    let provider = setup();
+    let (mint_authority_pda, _bump) = get_mint_authority_pda(&PROGRAM_ID);
+
+    build_init_mint_authority(
+        &provider,
+        PROGRAM_ID,
+        InitMintAuthorityAccounts {
+            payer: provider.payer.address(),
+            mint_authority: mint_authority_pda,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("init_mint_authority should succeed");
+
+    let mut mints = Vec::new();
+    for id in [40u64, 41u64] {
+        let (mint, _) = Address::find_program_address(&[b"mint", &id.to_le_bytes()], &PROGRAM_ID);
+        build_create_mint(
+            &provider,
+            PROGRAM_ID,
+            id,
+            6,
+            CreateMintAccounts {
+                payer: provider.payer.address(),
+                mint,
+                mint_authority: mint_authority_pda,
+                token_program: TOKEN_PROGRAM_ID,
+                system_program: Address::default(),
+            },
+        )
+        .send_and_confirm()
+        .expect("create_mint should succeed");
+        mints.push(mint);
+    }
+    let (mint_a, mint_b) = (mints[0], mints[1]);
+
+    let vault = |mint: &Address, owner: &Address| {
+        let keypair = Keypair::new();
+        create_token_account(&provider, &keypair, mint, owner)
+            .expect("token account creation should succeed");
+        keypair.address()
+    };
+    let correct_a = vault(&mint_a, &mint_authority_pda);
+    let correct_b = vault(&mint_a, &mint_authority_pda);
+    let wrong_mint = vault(&mint_b, &mint_authority_pda);
+    let wrong_authority = vault(&mint_a, &provider.payer.address());
+
+    let item = |address: Address| AccountMeta {
+        address,
+        is_signer: false,
+        is_writable: false,
+    };
+    let typed = |vaults: Vec<Address>| CheckRemainingVaultsAccounts {
+        mint: mint_a,
+        mint_authority: mint_authority_pda,
+        vaults: vaults.into_iter().map(item).collect(),
+    };
+    let check_typed = |vaults: Vec<Address>| {
+        build_check_remaining_vaults(&provider, PROGRAM_ID, typed(vaults)).send_and_confirm()
+    };
+
+    check_typed(vec![correct_a, correct_b])
+        .expect("every vault of the right mint and authority passes");
+    // `ConstraintTokenMint` (35) at slot 3: 10000 + 3*100 + 35.
+    assert_custom_code(check_typed(vec![correct_a, wrong_mint]), 10335);
+    // `ConstraintTokenAuthority` (36) at slot 2: 10000 + 2*100 + 36.
+    assert_custom_code(check_typed(vec![wrong_authority]), 10236);
+    // `TokenAccount`'s own owner check, before the `token::` keys: `ConstraintOwner` (4).
+    assert_custom_code(check_typed(vec![provider.payer.address()]), 10204);
+
+    let check_unchecked = |vaults: Vec<Address>| {
+        build_check_remaining_vaults_unchecked(
+            &provider,
+            PROGRAM_ID,
+            CheckRemainingVaultsUncheckedAccounts {
+                mint: mint_a,
+                mint_authority: mint_authority_pda,
+                vaults: vaults.into_iter().map(item).collect(),
+            },
+        )
+        .send_and_confirm()
+    };
+
+    check_unchecked(vec![correct_a]).expect("a real token account passes the `token::` keys");
+    // The same mint and authority bytes in an account this program owns: the
+    // `token::` check requires a Token-program owner, `ConstraintOwner` (4).
+    let mut spoofed_bytes = vec![0u8; 165];
+    spoofed_bytes[..32].copy_from_slice(mint_a.as_ref());
+    spoofed_bytes[32..64].copy_from_slice(mint_authority_pda.as_ref());
+    spoofed_bytes[108] = 1;
+    let spoofed = Keypair::new();
+    provider
+        .set_account(&spoofed.address(), spoofed_bytes, &PROGRAM_ID, 1_000_000)
+        .expect("set_account for the spoofed vault should succeed");
+    assert_custom_code(check_unchecked(vec![spoofed.address()]), 10204);
 }
 
 /// `token::token_program`: validates an existing account's owning program against

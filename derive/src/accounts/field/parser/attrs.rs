@@ -43,6 +43,104 @@ fn is_builtin_namespace(segment: &syn::PathSegment) -> bool {
     builtin_namespaces::namespace(&segment.ident.to_string()).is_some()
 }
 
+const RESERVED_KEYS: [&str; 19] = [
+    "signer",
+    "mut",
+    "init",
+    "init_if_needed",
+    "init_unchecked",
+    "owner",
+    "address",
+    "seeds",
+    "bump",
+    "executable",
+    "unsafe",
+    "alias",
+    "dup",
+    "payer",
+    "space",
+    "close",
+    "rent_exempt",
+    "realloc",
+    "extra_accounts",
+];
+
+/// Whether `path` is one of the derive's own keys, so it is never read as a
+/// relation or a plugin constraint.
+pub(crate) fn is_reserved_key(path: &syn::Path) -> bool {
+    if let Some(ident) = path.get_ident() {
+        return RESERVED_KEYS.iter().any(|key| ident == key);
+    }
+    if path.segments.len() != 2 {
+        return false;
+    }
+    let first = &path.segments[0];
+    if is_builtin_namespace(first) || first.ident == "realloc" {
+        return true;
+    }
+    first.ident == "seeds" && path.segments[1].ident == "program"
+}
+
+/// Reads the relation `name = target` or `name = target @ Error` written with
+/// the key `path`, which is not one of the derive's own keys.
+pub(crate) fn parse_relation(
+    path: &syn::Path,
+    meta: &syn::meta::ParseNestedMeta,
+) -> syn::Result<RelationConfig> {
+    let field = path.get_ident().cloned().ok_or_else(|| {
+        syn::Error::new_spanned(
+            path,
+            "Naclac Error: expected a field name for this relation constraint.",
+        )
+    })?;
+    if field == "has_one" {
+        return Err(syn::Error::new_spanned(
+            path,
+            "Naclac Error: `has_one` is not supported; name the field instead, e.g. \
+             `#[account(maker = maker)]`.",
+        ));
+    }
+    let value = meta.value()?;
+
+    // Manually parse tokens until we hit a comma or the end of the attribute
+    let mut tokens = proc_macro2::TokenStream::new();
+    while !value.is_empty() && !value.peek(syn::Token![,]) {
+        tokens.extend(core::iter::once(value.parse::<proc_macro2::TokenTree>()?));
+    }
+
+    // Split at a top-level `@` (Naclac's `field = target @ CustomError`
+    // syntax) by walking the real token tree, not by stringifying and
+    // slicing text — a stringified round-trip can corrupt re-parsing of
+    // complex expressions and can't distinguish a separator `@` from one
+    // appearing inside a legitimate sub-expression.
+    let mut target_tokens = proc_macro2::TokenStream::new();
+    let mut error_tokens: Option<proc_macro2::TokenStream> = None;
+    for tt in tokens {
+        if let Some(et) = error_tokens.as_mut() {
+            et.extend(core::iter::once(tt));
+            continue;
+        }
+        if let proc_macro2::TokenTree::Punct(p) = &tt {
+            if p.as_char() == '@' {
+                error_tokens = Some(proc_macro2::TokenStream::new());
+                continue;
+            }
+        }
+        target_tokens.extend(core::iter::once(tt));
+    }
+
+    let target: syn::Expr = syn::parse2(target_tokens)?;
+    let custom_error = match error_tokens {
+        Some(et) => Some(syn::parse2::<syn::Expr>(et)?),
+        None => None,
+    };
+    Ok(RelationConfig {
+        field,
+        target,
+        custom_error,
+    })
+}
+
 /// Every key a field's `#[account(...)]` attributes can set, exactly as
 /// written.
 pub(super) struct RawAttrs {
@@ -180,28 +278,7 @@ impl RawAttrs {
                         }
 
                         let path = &meta.path;
-                        let is_reserved = path.is_ident("signer")
-                            || path.is_ident("mut")
-                            || path.is_ident("init")
-                            || path.is_ident("init_if_needed")
-                            || path.is_ident("init_unchecked")
-                            || path.is_ident("owner")
-                            || path.is_ident("address")
-                            || path.is_ident("seeds")
-                            || path.is_ident("bump")
-                            || path.is_ident("executable")
-                            || path.is_ident("unsafe")
-                            || path.is_ident("alias")
-                            || path.is_ident("dup")
-                            || path.is_ident("payer")
-                            || path.is_ident("space")
-                            || path.is_ident("close")
-                            || path.is_ident("rent_exempt")
-                            || path.is_ident("realloc")
-                            || path.is_ident("extra_accounts")
-                            || (path.segments.len() == 2 && is_builtin_namespace(&path.segments[0]))
-                            || (path.segments.len() == 2 && path.segments[0].ident == "realloc")
-                            || (path.segments.len() == 2 && path.segments[0].ident == "seeds" && path.segments[1].ident == "program");
+                        let is_reserved = is_reserved_key(path);
 
                         if !is_reserved && path.segments.len() >= 2 {
                             let mut namespace = path.clone();
@@ -234,58 +311,7 @@ impl RawAttrs {
                         }
 
                         if !is_reserved {
-                            let field_ident = path.get_ident().cloned().ok_or_else(|| {
-                                syn::Error::new_spanned(path, "Naclac Error: expected a field \
-                                                               name for this relation \
-                                                               constraint.")
-                            })?;
-                            if field_ident == "has_one" {
-                                return Err(syn::Error::new_spanned(
-                                    path,
-                                    "Naclac Error: `has_one` is not supported; name the field \
-                                     instead, e.g. `#[account(maker = maker)]`.",
-                                ));
-                            }
-                            let value = meta.value()?;
-
-                            // Manually parse tokens until we hit a comma or the end of the attribute
-                            let mut tokens = proc_macro2::TokenStream::new();
-                            while !value.is_empty() && !value.peek(syn::Token![,]) {
-                                tokens
-                                    .extend(core::iter::once(value.parse::<proc_macro2::TokenTree>()?));
-                            }
-
-                            // Split at a top-level `@` (Naclac's `field = target @ CustomError`
-                            // syntax) by walking the real token tree, not by stringifying and
-                            // slicing text — a stringified round-trip can corrupt re-parsing of
-                            // complex expressions and can't distinguish a separator `@` from one
-                            // appearing inside a legitimate sub-expression.
-                            let mut target_tokens = proc_macro2::TokenStream::new();
-                            let mut error_tokens: Option<proc_macro2::TokenStream> = None;
-                            for tt in tokens {
-                                if let Some(et) = error_tokens.as_mut() {
-                                    et.extend(core::iter::once(tt));
-                                    continue;
-                                }
-                                if let proc_macro2::TokenTree::Punct(p) = &tt {
-                                    if p.as_char() == '@' {
-                                        error_tokens = Some(proc_macro2::TokenStream::new());
-                                        continue;
-                                    }
-                                }
-                                target_tokens.extend(core::iter::once(tt));
-                            }
-
-                            let target: syn::Expr = syn::parse2(target_tokens)?;
-                            let custom_error = match error_tokens {
-                                Some(et) => Some(syn::parse2::<syn::Expr>(et)?),
-                                None => None,
-                            };
-                            relations.push(RelationConfig {
-                                field: field_ident,
-                                target,
-                                custom_error,
-                            });
+                            relations.push(parse_relation(path, &meta)?);
                             return Ok(());
                         }
                         if meta.path.is_ident("owner") {

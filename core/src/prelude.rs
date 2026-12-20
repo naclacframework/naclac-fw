@@ -36,7 +36,7 @@ pub use crate::error::NaclacError;
 pub use crate::wrappers::{Account, InterfaceAccount};
 pub use crate::wrappers::{
     AsRefByteSlice, AssociatedToken, CpiHandle, CpiHandleMut, Discriminator, Id, Ids, Interface,
-    MaxLen1, MaxLen2, MaxLen3, NaclacAccount, Owner, Program, Remaining, RemainingIter,
+    ItemCheck, MaxLen1, MaxLen2, MaxLen3, NaclacAccount, Owner, Program, Remaining, RemainingIter,
     RemainingRules, SerializedBounds, Signer, System, ToAddress, ToCpiHandle, ToCpiHandleMut,
     ToUncheckedAccount, Token, Token2022, TokenInterface, ValidateInterfaceLayout,
 };

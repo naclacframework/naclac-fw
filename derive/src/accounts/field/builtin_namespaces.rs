@@ -308,8 +308,15 @@ pub(crate) fn written<'a>(
     field: &'a ParsedField,
     namespace: &Namespace,
 ) -> Vec<(&'a Ident, &'a syn::Expr)> {
-    field
-        .plugin_constraints
+    written_in(&field.plugin_constraints, namespace)
+}
+
+/// `written` for constraints read from a field that has no `ParsedField`.
+pub(crate) fn written_in<'a>(
+    constraints: &'a [PluginConstraint],
+    namespace: &Namespace,
+) -> Vec<(&'a Ident, &'a syn::Expr)> {
+    constraints
         .iter()
         .filter(|constraint| of(constraint).is_some_and(|n| n.name == namespace.name))
         .filter(|constraint| constraint.key != TOKEN_PROGRAM_KEY)
@@ -334,6 +341,34 @@ pub(crate) fn written_token_program_index(
 ) -> Option<Result<usize, TokenStream>> {
     written_token_program(field)?;
     Some(resolve_filled(&TOKEN_PROGRAM, field, all_fields))
+}
+
+/// `written_token_program_index` for constraints read from a field that has
+/// no `ParsedField`.
+pub(crate) fn written_token_program_index_in(
+    constraints: &[PluginConstraint],
+    all_fields: &[ParsedField],
+) -> Option<Result<usize, TokenStream>> {
+    let written = written_token_program_in(constraints)?;
+    Some(token_program_field_index(written, all_fields))
+}
+
+/// The index of the field a written token program names, or the compile error
+/// when it names no field.
+fn token_program_field_index(
+    written: &syn::Expr,
+    all_fields: &[ParsedField],
+) -> Result<usize, TokenStream> {
+    let named = match written {
+        syn::Expr::Path(expr_path) => expr_path
+            .path
+            .get_ident()
+            .and_then(|ident| all_fields.iter().position(|f| &f.ident == ident)),
+        _ => None,
+    };
+    named.ok_or_else(|| {
+        syn::Error::new_spanned(written, TOKEN_PROGRAM_NOT_A_FIELD).to_compile_error()
+    })
 }
 
 fn written_token_program_in(constraints: &[PluginConstraint]) -> Option<&syn::Expr> {
@@ -418,16 +453,7 @@ pub(crate) fn resolve_filled(
 ) -> Result<usize, TokenStream> {
     if filled.key == TOKEN_PROGRAM_KEY {
         if let Some(written) = written_token_program(field) {
-            let named = match written {
-                syn::Expr::Path(expr_path) => expr_path
-                    .path
-                    .get_ident()
-                    .and_then(|ident| all_fields.iter().position(|f| &f.ident == ident)),
-                _ => None,
-            };
-            return named.ok_or_else(|| {
-                syn::Error::new_spanned(written, TOKEN_PROGRAM_NOT_A_FIELD).to_compile_error()
-            });
+            return token_program_field_index(written, all_fields);
         }
     }
     let candidates: Vec<usize> = all_fields

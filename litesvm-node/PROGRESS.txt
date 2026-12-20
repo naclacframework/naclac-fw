@@ -1,0 +1,61 @@
+litesvm-node: parity with upstream node-litesvm (v0.18.4) and fixes
+====================================================================
+
+Goal: fix the defects found in src/lib.rs and add every feature upstream's node
+binding has that ours lacks, each tested. Baseline: litesvm crates.io 0.18.4
+(vendored fork removed; root Cargo.toml `litesvm = "0.18.4"`).
+
+DECISIONS (the user said "your call")
+- Config setters (setComputeBudget, setSigverify, ...) use litesvm's public
+  consuming `with_*` builders through LiteSvm::reconfigure (mem::take, apply,
+  put back). litesvm's `nodejs-internal` feature is documented "not intended
+  for direct use" and is NOT enabled.
+- Snapshots use the published `litesvm-persistence` 0.18.4 crate. Restore is
+  in place (restoreFromBytes / restoreFromFile) because the provider owns the
+  payer and caches.
+- Failures of send/simulate/getTransaction throw a JS Error whose message is the
+  unchanged Display text (client/src/utils/rpc.ts matches on it) and which also
+  carries `logs` and `customProgramErrorCode`.
+- getProgramAccounts is litesvm-only because LiteSvm only ever builds a litesvm
+  provider; the RPC clusters use the real RPC from TypeScript.
+- Logs listener args: (programId, logs, signature, slot: bigint, err: string|null).
+  slot is the real clock slot; failed transactions are announced too (err set).
+  A throwing listener never stops the others.
+- Rent exposes only lamportsPerByte: exemption_threshold and burn_percent are
+  #[deprecated] in solana-rent, and exposing them would need #[allow(deprecated)].
+- Sysvars, compute budget are plain objects (BigInt fields); FeatureSet is a class.
+
+STATUS (all written; NOTHING compiled or run locally, CI is the verifier)
+[x] 1 BigInt arguments checked (sign + lossless) via src/convert.rs
+[x] 2 listener slot = real clock slot (BigInt)
+[x] 3 listeners also see failed transactions (err arg)
+[x] 4 a throwing listener no longer aborts the others / the send
+[x] 5 structured errors: logs, customProgramErrorCode, listenerError
+[x] 6 getProgramAccounts: documented, no dead error arms
+[x] 7 mutex poisoning: clear message
+[x] 8 upstream parity: snapshots, warpToSlot, clock/rent/epoch schedule/epoch
+      rewards/last restart slot/slot hashes/slot history/stake history, compute
+      budget, sigverify, blockhash check, feature set, log bytes limit,
+      transaction history, precompiles, lamports, default programs, builtins,
+      addProgramFromBytes, addProgramWithLoader, withNativeMints, V8 external
+      memory accounting
+[x] 9 tests: litesvm-node/tests/*.test.js (node:test)
+[x] 10 CI: Examples workflow triggers on litesvm-node/**, new job
+       "litesvm-node tests"
+[x] 11 TypeScript client: kit + legacy addLogsListener callbacks take
+       (.., slot: bigint, err)
+
+NEXT STEP
+Push, read CI (cargo fmt, clippy -D warnings on litesvm-node, Examples job
+"litesvm-node tests"), fix whatever it reports. Likely trouble spots: rustfmt
+line wrapping of hand-formatted code, napi attribute combinations
+(custom_finalize + js_name, string_enum), test assumptions about litesvm
+behaviour (log truncation text, history capacity 0, blockhash check).
+
+FALLBACKS (CLAUDE.md "no fallbacks")
+- FIXED: kit + legacy simulateTransaction no longer default the message/logs; a
+  thrown error without `logs` is rethrown.
+- FIXED: setClockUnixTimestamp rejects NaN, infinities, fractions, out of range.
+- KEPT, awaiting the user's decision: client-rs provider.rs get_balance returns
+  0 for a missing account (same as the RPC backend and the RPC spec), and
+  set_account_lamports creates a missing account (its purpose is funding).

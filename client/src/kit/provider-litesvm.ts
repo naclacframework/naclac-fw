@@ -105,7 +105,8 @@ function wrapNativeRpc(svm: import("@naclac-fw/litesvm").LiteSvm) {
           const result = svm.simulateTransaction(Buffer.from(base64Tx, "base64"));
           return { value: { err: null, logs: result.logs } };
         } catch (e: any) {
-          return { value: { err: e?.message ?? "Simulation failed", logs: e?.logs ?? [] } };
+          if (!Array.isArray(e?.logs)) throw e;
+          return { value: { err: e.message, logs: e.logs } };
         }
       }),
 

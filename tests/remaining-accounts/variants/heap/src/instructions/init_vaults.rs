@@ -15,6 +15,7 @@ pub struct InitVaultA {
 
 pub fn init_vault_a(ctx: Context<InitVaultA>) -> Result {
     ctx.accounts.vault_a.balance = 0;
+    ctx.accounts.vault_a.authority = ctx.accounts.payer.address();
     Ok(())
 }
 

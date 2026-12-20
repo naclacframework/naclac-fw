@@ -38,7 +38,7 @@ pub struct BatchUndelegateBets {
     pub magic_program: UncheckedAccount,
 
     /// The delegated bets to commit and undelegate.
-    #[account(mut)]
+    #[account(mut, pool_pubkey = pool @ CustomError::PoolMismatch)]
     pub bets: Remaining<Account<Bet>>,
 }
 
@@ -60,8 +60,6 @@ pub fn batch_undelegate_bets(ctx: Context<BatchUndelegateBets>) -> Result {
     for bet in accounts.bets.iter() {
         let bet = bet?;
         let info = bet.to_unchecked_account();
-
-        require!(bet.pool_pubkey == pool_key, CustomError::PoolMismatch);
 
         let user = bet.user_pubkey;
         let seeds = Bet::seeds(&pool_key, &user);

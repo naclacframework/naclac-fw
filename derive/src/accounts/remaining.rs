@@ -4,14 +4,31 @@
 
 use {
     super::Shared,
-    crate::accounts::field::{
-        checks::{decode_owner_literal, relational_field_index},
-        parser::has_safety_doc_comment,
+    crate::{
+        accounts::field::{
+            builtin_namespaces::{self, NAMESPACES, TOKEN_PROGRAM_KEY},
+            checks::{
+                args_tokens, constraint_check_tokens, decode_owner_literal, relational_field_index,
+            },
+            parser::{
+                has_safety_doc_comment, is_reserved_key, parse_relation, PluginConstraint,
+                RelationConfig,
+            },
+        },
+        type_classify,
     },
     proc_macro2::TokenStream,
-    quote::quote,
+    quote::{format_ident, quote},
     syn::{punctuated::Punctuated, Expr, FieldsNamed, Ident, Type},
 };
+
+const KEY_ERROR: &str = "Naclac Error: a `Remaining` field accepts only `mut`, `signer`, \
+                         `executable`, `rent_exempt`, `owner = X`, `slots = N`, relations, \
+                         `token::*` and `mint::*` in `#[account(...)]`.";
+
+/// The namespaces whose checks a `Remaining` field accepts: each compares an
+/// item with values that are the same for every item.
+const ITEM_NAMESPACES: [&str; 2] = ["token", "mint"];
 
 /// The `Remaining<T>` field of a struct, which is not a declared account.
 pub(super) struct RemainingField {
@@ -23,6 +40,8 @@ pub(super) struct RemainingField {
     pub(super) rent_exempt: bool,
     pub(super) owner: Option<Expr>,
     pub(super) slots: Option<Expr>,
+    pub(super) relations: Vec<RelationConfig>,
+    pub(super) constraints: Vec<PluginConstraint>,
     pub(super) has_safety_doc: bool,
     #[cfg(feature = "idl-build")]
     pub(super) attrs: Vec<syn::Attribute>,
@@ -37,6 +56,8 @@ struct Attrs {
     rent_exempt: bool,
     owner: Option<Expr>,
     slots: Option<Expr>,
+    relations: Vec<RelationConfig>,
+    constraints: Vec<PluginConstraint>,
 }
 
 /// The `T` of a `Remaining<T>` type, or `None` for any other type.
@@ -76,6 +97,15 @@ pub(super) fn split(fields: &FieldsNamed) -> syn::Result<(FieldsNamed, Option<Re
             ));
         }
         let attrs = parse_attrs(&field.attrs)?;
+        if let Some(relation) = attrs.relations.first() {
+            if type_classify::is_exactly(item_ty, "UncheckedAccount") {
+                return Err(syn::Error::new_spanned(
+                    &relation.field,
+                    "Naclac Error: a relation reads each item's data, so it needs a typed list \
+                     like `Remaining<Account<T>>`, not `Remaining<UncheckedAccount>`.",
+                ));
+            }
+        }
         let Some(ident) = field.ident.clone() else {
             return Err(syn::Error::new_spanned(
                 &field.ty,
@@ -91,6 +121,8 @@ pub(super) fn split(fields: &FieldsNamed) -> syn::Result<(FieldsNamed, Option<Re
             rent_exempt: attrs.rent_exempt,
             owner: attrs.owner,
             slots: attrs.slots,
+            relations: attrs.relations,
+            constraints: attrs.constraints,
             has_safety_doc: has_safety_doc_comment(&field.attrs),
             #[cfg(feature = "idl-build")]
             attrs: field.attrs.clone(),
@@ -101,12 +133,31 @@ pub(super) fn split(fields: &FieldsNamed) -> syn::Result<(FieldsNamed, Option<Re
     Ok((declared_fields, found))
 }
 
-/// The keys of the field's `#[account(...)]` attributes.
+/// The keys of the field's `#[account(...)]` attributes. Relations and the
+/// `token::`/`mint::` keys are read as on a declared field, and a key written
+/// twice is rejected as on a declared field.
 fn parse_attrs(attrs: &[syn::Attribute]) -> syn::Result<Attrs> {
     let mut parsed = Attrs::default();
+    let mut written_keys: Vec<String> = Vec::new();
     for attr in attrs.iter().filter(|attr| attr.path().is_ident("account")) {
         attr.parse_nested_meta(|meta| {
             let path = &meta.path;
+            let written = path
+                .segments
+                .iter()
+                .map(|segment| segment.ident.to_string())
+                .collect::<Vec<_>>()
+                .join("::");
+            if written_keys.contains(&written) {
+                return Err(syn::Error::new_spanned(
+                    path,
+                    format!(
+                        "Naclac Error: `{written}` is written more than once on this field; \
+                         keep one."
+                    ),
+                ));
+            }
+            written_keys.push(written);
             if path.is_ident("mut") {
                 parsed.mutable = true;
             } else if path.is_ident("signer") {
@@ -119,17 +170,44 @@ fn parse_attrs(attrs: &[syn::Attribute]) -> syn::Result<Attrs> {
                 parsed.owner = Some(meta.value()?.parse::<Expr>()?);
             } else if path.is_ident("slots") {
                 parsed.slots = Some(meta.value()?.parse::<Expr>()?);
+            } else if let Some(namespace) = item_namespace(path) {
+                let mut namespace_path = path.clone();
+                namespace_path.segments.pop();
+                namespace_path.segments.pop_punct();
+                let constraint = PluginConstraint {
+                    namespace: namespace_path,
+                    key: path.segments[1].ident.clone(),
+                    value: meta.value()?.parse::<Expr>()?,
+                };
+                builtin_namespaces::validate_key(
+                    namespace,
+                    &constraint,
+                    &parsed.constraints,
+                    path,
+                )?;
+                parsed.constraints.push(constraint);
+            } else if path.get_ident().is_some() && !is_reserved_key(path) {
+                parsed.relations.push(parse_relation(path, &meta)?);
             } else {
-                return Err(meta.error(
-                    "Naclac Error: a `Remaining` field accepts only `mut`, `signer`, \
-                     `executable`, `rent_exempt`, `owner = X` and `slots = N` in \
-                     `#[account(...)]`.",
-                ));
+                return Err(meta.error(KEY_ERROR));
             }
             Ok(())
         })?;
     }
     Ok(parsed)
+}
+
+/// The builtin namespace a `namespace::key` path is written in, when it is one
+/// of `ITEM_NAMESPACES`.
+fn item_namespace(path: &syn::Path) -> Option<&'static builtin_namespaces::Namespace> {
+    if path.segments.len() != 2 {
+        return None;
+    }
+    let name = path.segments[0].ident.to_string();
+    if !ITEM_NAMESPACES.contains(&name.as_str()) {
+        return None;
+    }
+    builtin_namespaces::namespace(&name)
 }
 
 /// The compile error to emit, if any, and the `Option<Address>` the field's
@@ -215,8 +293,137 @@ pub(super) fn guards(shared: &Shared) -> TokenStream {
     }
 }
 
+/// A reference to a constraint value inside the item check: the declared
+/// account a field name stands for, else the expression as written.
+fn item_value_reference(value: &Expr, shared: &Shared) -> TokenStream {
+    match relational_field_index(value, shared.fields) {
+        Some(index) => quote! { &__accounts[#index] },
+        None => quote! { &(#value) },
+    }
+}
+
+/// The field's `token::`/`mint::` checks on `__item`, in table order, built as
+/// on a declared field: a written token program reaches every namespace that
+/// takes one and is enough to run its check.
+fn namespace_item_checks(shared: &Shared, field: &RemainingField) -> Vec<TokenStream> {
+    let program_index =
+        builtin_namespaces::written_token_program_index_in(&field.constraints, shared.fields);
+    let mut checks = Vec::new();
+    for namespace in NAMESPACES {
+        let written = builtin_namespaces::written_in(&field.constraints, namespace);
+        let program = if namespace.check.written_token_program {
+            program_index.as_ref()
+        } else {
+            None
+        };
+        let triggered = program.is_some()
+            || written
+                .iter()
+                .any(|(key, _)| namespace.check.trigger.iter().any(|t| *key == t));
+        if !triggered {
+            continue;
+        }
+        let program_member: Option<(Ident, Expr)> = match program {
+            Some(Ok(index)) => Some((
+                format_ident!("{}", TOKEN_PROGRAM_KEY),
+                syn::parse_quote! { __accounts[#index] },
+            )),
+            Some(Err(error)) => {
+                checks.push(error.clone());
+                continue;
+            }
+            None => None,
+        };
+        let mut members = written;
+        members.extend(program_member.iter().map(|(key, value)| (key, value)));
+        let path = builtin_namespaces::path_tokens(namespace);
+        let args = args_tokens(&path, &members, |value| item_value_reference(value, shared));
+        let call = constraint_check_tokens(
+            &path,
+            &members,
+            quote! { Check },
+            quote! { __item },
+            quote! { __slot },
+            args,
+        );
+        checks.push(quote! { { #call } });
+    }
+    checks
+}
+
+/// The field's relations on `__item`, checked as on a declared field: the
+/// item's named field must equal the target account's address.
+fn relation_item_checks(shared: &Shared, field: &RemainingField) -> Vec<TokenStream> {
+    let mut checks = Vec::new();
+    for relation in &field.relations {
+        let RelationConfig {
+            field: name,
+            target,
+            custom_error,
+        } = relation;
+        let target_text = quote! { #target }.to_string();
+        let Some(index) = relational_field_index(target, shared.fields) else {
+            let error_msg = format!(
+                "Naclac Error: relation target '{}' on '{}' is not a field of this \
+                 struct.",
+                target_text, field.ident
+            );
+            checks.push(quote! { core::compile_error!(#error_msg); });
+            continue;
+        };
+        if shared.fields[index].is_optional {
+            let error_msg = format!(
+                "Naclac Error: relation target '{}' on '{}' is optional, so an absent \
+                 target has no address. Make it required, or check the relation in the \
+                 handler.",
+                target_text, field.ident
+            );
+            checks.push(quote! { core::compile_error!(#error_msg); });
+            continue;
+        }
+        let error = match custom_error {
+            Some(custom_error) => quote! { #custom_error.into() },
+            None => quote! { naclac_lang::prelude::NaclacError::Unauthorized.err(__slot) },
+        };
+        checks.push(quote! {
+            {
+                let __val = __item.#name;
+                let __target_key = naclac_lang::prelude::ToAddress::address(&__accounts[#index]);
+                if __val != __target_key {
+                    return Err(#error);
+                }
+            }
+        });
+    }
+    checks
+}
+
+/// The `Option<ItemCheck<T>>` given to `Remaining::new`: a function running
+/// the field's namespace checks then its relations on each item `get` and
+/// `iter` read, or `None` when the field has neither.
+fn item_check(shared: &Shared, field: &RemainingField) -> TokenStream {
+    let mut checks = namespace_item_checks(shared, field);
+    checks.extend(relation_item_checks(shared, field));
+    if checks.is_empty() {
+        return quote! { None };
+    }
+    let item_ty = &field.item_ty;
+    quote! {
+        Some(
+            (|__item: &#item_ty,
+              __accounts: &[naclac_lang::prelude::AccountType],
+              __slot: usize|
+             -> naclac_lang::prelude::Result<()> {
+                #(#checks)*
+                Ok(())
+            }) as naclac_lang::prelude::ItemCheck<#item_ty>,
+        )
+    }
+}
+
 /// The statement that builds the `Remaining` field from `remaining` (the
 /// accounts after the declared ones), or nothing for a struct without one.
+/// `accounts` must index the declared accounts by slot.
 pub(super) fn build(shared: &Shared, remaining: &TokenStream) -> TokenStream {
     let Some(field) = shared.remaining else {
         return quote! {};
@@ -233,11 +440,13 @@ pub(super) fn build(shared: &Shared, remaining: &TokenStream) -> TokenStream {
     } = field;
     let declared = shared.fields.len();
     let (owner_error, owner) = owner_tokens(shared, owner);
+    let check = item_check(shared, field);
     quote! {
         #owner_error
         let #ident = unsafe {
             naclac_lang::prelude::Remaining::<#item_ty>::new(
                 program_id,
+                &accounts[..#declared],
                 #remaining,
                 #declared,
                 naclac_lang::prelude::RemainingRules {
@@ -245,8 +454,9 @@ pub(super) fn build(shared: &Shared, remaining: &TokenStream) -> TokenStream {
                     mutable: #mutable,
                     executable: #executable,
                     rent_exempt: #rent_exempt,
+                    owner: #owner,
                 },
-                #owner,
+                #check,
                 &__naclac_rent,
             )?
         };

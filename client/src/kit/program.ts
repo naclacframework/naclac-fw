@@ -156,7 +156,7 @@ export class Program<TIdl extends NaclacIdl = NaclacIdl> {
    */
   addEventListener(
     eventName: string,
-    callback: (event: any, slot: number, signature: string) => void,
+    callback: (event: any, slot: bigint, signature: string) => void,
   ): number {
     const eventDef = this.idl.events?.find((e) => e.name === eventName);
     if (!eventDef) {
@@ -173,7 +173,8 @@ export class Program<TIdl extends NaclacIdl = NaclacIdl> {
       // this program executes via `sendTransaction`.
       const nativeListenerId = this.provider.litesvm.addLogsListener(
         this.idl.address,
-        (_programId: string, logs: string[], signature: string, slot: number) => {
+        (_programId: string, logs: string[], signature: string, slot: bigint, err: string | null) => {
+          if (err) return;
           for (const decoded of decodeLiveEventLogs(
             this.idl.address,
             eventName,

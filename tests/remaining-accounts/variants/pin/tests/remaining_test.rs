@@ -2,6 +2,9 @@ use naclac_client::*;
 use remaining_lab_client::{
     get_vault_a_pda, get_vault_b_pda,
     instructions::{
+        build_check_first_vault_authority, build_check_vault_authority,
+        build_touch_vaults_by_hand, CheckFirstVaultAuthorityAccounts,
+        CheckVaultAuthorityAccounts, TouchVaultsByHandAccounts,
         build_check_executable_rule, build_check_owner_rent_rules, build_check_signer_rule,
         build_init_vault_a, build_init_vault_b, build_take_default, build_take_max,
         build_take_slots, build_touch_strict, build_touch_vaults, CheckExecutableRuleAccounts,
@@ -280,6 +283,37 @@ fn the_largest_list_takes_all_255_entries_and_none_more() {
     assert!(result.is_err(), "256 entries must never succeed");
 }
 
+/// One `Remaining<Account<Vault>>` item costs no more compute than the same
+/// owner check and load written in the handler. Each instruction runs with no
+/// item and with one, so dispatch and fixed costs cancel out.
+#[test]
+fn a_typed_item_costs_no_more_than_the_same_checks_written_by_hand() {
+    let (provider, vault_a, vault_b) = setup();
+    let typed = |rest| {
+        build_touch_vaults(&provider, PROGRAM_ID, TouchVaultsAccounts { first: vault_a, rest })
+            .send_and_confirm()
+            .expect("touch_vaults should succeed")
+            .compute_units_consumed
+    };
+    let by_hand = |rest| {
+        build_touch_vaults_by_hand(
+            &provider,
+            PROGRAM_ID,
+            TouchVaultsByHandAccounts { first: vault_a, rest },
+        )
+        .send_and_confirm()
+        .expect("touch_vaults_by_hand should succeed")
+        .compute_units_consumed
+    };
+
+    let typed_item = typed(vec![meta(vault_b, true)]) - typed(vec![]);
+    let by_hand_item = by_hand(vec![meta(vault_b, true)]) - by_hand(vec![]);
+    assert!(
+        typed_item <= by_hand_item,
+        "one typed item: {typed_item} CU, one item by hand: {by_hand_item} CU"
+    );
+}
+
 /// A list without `mut` keeps the flags the caller gave each account.
 #[test]
 fn a_list_without_mut_keeps_each_accounts_own_flags() {
@@ -402,5 +436,49 @@ fn the_owner_and_rent_rules_pass_the_payer_and_reject_a_vault_and_an_unfunded_ad
         build_check_owner_rent_rules(&provider, PROGRAM_ID, rules(Keypair::new().address()))
             .send_and_confirm(),
         10105,
+    );
+}
+
+/// `vault_a` holds the payer as its authority and `vault_b` the zero address,
+/// so `vault_b` at slot 2 fails the relation: 10000 + 2*100 + Unauthorized(21).
+#[test]
+fn a_relation_passes_matching_items_and_rejects_one_that_differs() {
+    let (provider, vault_a, vault_b) = setup();
+    let accounts = |vaults| CheckVaultAuthorityAccounts {
+        authority: provider.payer.address(),
+        vaults,
+    };
+
+    build_check_vault_authority(&provider, PROGRAM_ID, accounts(vec![meta(vault_a, false)]))
+        .send_and_confirm()
+        .expect("a vault whose authority signed passes the relation");
+
+    let both = vec![meta(vault_a, false), meta(vault_b, false)];
+    assert_custom_code(
+        build_check_vault_authority(&provider, PROGRAM_ID, accounts(both)).send_and_confirm(),
+        10221,
+    );
+}
+
+/// The relation runs on each item the handler reads, at that item's slot:
+/// reading only the first item never checks the second.
+#[test]
+fn a_relation_runs_on_the_items_the_handler_reads() {
+    let (provider, vault_a, vault_b) = setup();
+    let accounts = |vaults| CheckFirstVaultAuthorityAccounts {
+        authority: provider.payer.address(),
+        vaults,
+    };
+
+    let unread_mismatch = vec![meta(vault_a, false), meta(vault_b, false)];
+    build_check_first_vault_authority(&provider, PROGRAM_ID, accounts(unread_mismatch))
+        .send_and_confirm()
+        .expect("the second vault is never read, so its relation never runs");
+
+    let read_mismatch = vec![meta(vault_b, false), meta(vault_a, false)];
+    assert_custom_code(
+        build_check_first_vault_authority(&provider, PROGRAM_ID, accounts(read_mismatch))
+            .send_and_confirm(),
+        10121,
     );
 }

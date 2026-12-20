@@ -700,4 +700,6 @@ if (!nativeBinding) {
 }
 
 module.exports = nativeBinding
+module.exports.FeatureSet = nativeBinding.FeatureSet
 module.exports.LiteSvm = nativeBinding.LiteSvm
+module.exports.SlotHistoryCheck = nativeBinding.SlotHistoryCheck

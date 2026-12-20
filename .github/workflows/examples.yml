@@ -1,9 +1,9 @@
 # Runs every example under examples/ the way the test suites run: naclac check,
 # naclac build, naclac check --test, then the Rust tests and the TypeScript
 # tests, all on litesvm, then profiles each example's compute units into a
-# cu.md artifact. Runs only when something under examples/, client/ or
-# client-rs/, the root Cargo.toml, or this file, changes on `pending`, or by
-# hand.
+# cu.md artifact, and runs the litesvm-node binding's own tests. Runs only when
+# something under examples/, client/, client-rs/ or litesvm-node/, the root
+# Cargo.toml, or this file, changes on `pending`, or by hand.
 
 name: Examples
 
@@ -16,6 +16,7 @@ on:
       - examples/**
       - client/**
       - client-rs/**
+      - litesvm-node/**
       - Cargo.toml
       - .github/workflows/examples.yml
 
@@ -76,6 +77,23 @@ jobs:
             litesvm-node/*.node
           retention-days: 1
           if-no-files-found: error
+
+  litesvm-node-tests:
+    name: litesvm-node tests
+    needs: [ts-packages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ts-packages
+          path: ${{ github.workspace }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node --test tests/
+        working-directory: litesvm-node
 
   example:
     name: example (${{ matrix.example }})

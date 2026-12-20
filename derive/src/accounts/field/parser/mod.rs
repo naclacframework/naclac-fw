@@ -5,6 +5,7 @@
 mod attrs;
 mod validate;
 
+pub(crate) use attrs::{is_reserved_key, parse_relation};
 pub(crate) use validate::has_safety_doc_comment;
 
 use syn::{FieldsNamed, Ident, Type};
