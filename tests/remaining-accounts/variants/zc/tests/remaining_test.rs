@@ -283,6 +283,51 @@ fn the_largest_list_takes_all_255_entries_and_none_more() {
     assert!(result.is_err(), "256 entries must never succeed");
 }
 
+#[test]
+fn report_compute_units() {
+    let (provider, vault_a, vault_b) = setup();
+    let touch = |rest| {
+        build_touch_vaults(&provider, PROGRAM_ID, TouchVaultsAccounts { first: vault_a, rest })
+            .send_and_confirm()
+            .expect("touch_vaults should succeed")
+            .compute_units_consumed
+    };
+    let by_hand = |rest| {
+        build_touch_vaults_by_hand(
+            &provider,
+            PROGRAM_ID,
+            TouchVaultsByHandAccounts { first: vault_a, rest },
+        )
+        .send_and_confirm()
+        .expect("touch_vaults_by_hand should succeed")
+        .compute_units_consumed
+    };
+    let constrained = |count: usize| {
+        build_check_vault_authority(
+            &provider,
+            PROGRAM_ID,
+            CheckVaultAuthorityAccounts {
+                authority: provider.payer.address(),
+                vaults: vec![meta(vault_a, false); count],
+            },
+        )
+        .send_and_confirm()
+        .expect("check_vault_authority should succeed")
+        .compute_units_consumed
+    };
+    panic!(
+        "CU REPORT {}: typed 0={} 1={} | by_hand 0={} 1={} | constrained 0={} 1={} 2={}",
+        env!("CARGO_PKG_NAME"),
+        touch(vec![]),
+        touch(vec![meta(vault_b, true)]),
+        by_hand(vec![]),
+        by_hand(vec![meta(vault_b, true)]),
+        constrained(0),
+        constrained(1),
+        constrained(2),
+    );
+}
+
 /// One `Remaining<Account<Vault>>` item costs no more compute than the same
 /// owner check and load written in the handler. Each instruction runs with no
 /// item and with one, so dispatch and fixed costs cancel out.
