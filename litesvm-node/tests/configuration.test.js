@@ -5,6 +5,7 @@ const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { FeatureSet } = require('..')
 const {
+  RENT,
   TOKEN_PROGRAM,
   base58Encode,
   catchError,
@@ -29,7 +30,7 @@ const BUDGET_FIELDS = [
   'logPubkeyUnits',
   'cpiBytesPerUnit',
   'sysvarBaseCost',
-  'secp256k1RecoverCost',
+  'secp256K1RecoverCost',
   'syscallBaseCost',
   'curve25519EdwardsValidatePointCost',
   'curve25519EdwardsAddCost',
@@ -108,17 +109,17 @@ test('the blockhash check decides whether an unknown blockhash is accepted', () 
   const unknown = base58Encode(Buffer.alloc(32, 7))
   const target = newKeypair().address
   const rejected = catchError(() =>
-    svm.sendTransaction(signedTransfer(payer, target, 1n, unknown).wire),
+    svm.sendTransaction(signedTransfer(payer, target, RENT, unknown).wire),
   )
   assert.match(rejected.message, /[Bb]lockhash/)
   svm.setBlockhashCheck(false)
-  svm.sendTransaction(signedTransfer(payer, target, 2n, unknown).wire)
-  assert.equal(svm.getBalance(target), 2n)
+  svm.sendTransaction(signedTransfer(payer, target, RENT + 1n, unknown).wire)
+  assert.equal(svm.getBalance(target), RENT + 1n)
 })
 
 test('disabling the transaction history lets an identical transaction run again', () => {
   const { svm, payer } = newSvm()
-  const { wire } = transferTo(svm, payer, newKeypair().address, 3n)
+  const { wire } = transferTo(svm, payer, newKeypair().address, RENT)
   svm.sendTransaction(wire)
   assert.match(catchError(() => svm.sendTransaction(wire)).message, /already been processed/)
   svm.setTransactionHistory(0n)
@@ -128,10 +129,10 @@ test('disabling the transaction history lets an identical transaction run again'
 test('a log bytes limit truncates the logs and null removes the limit', () => {
   const { svm, payer } = newSvm()
   svm.setLogBytesLimit(10n)
-  const limited = svm.sendTransaction(transferTo(svm, payer, newKeypair().address, 1n).wire)
+  const limited = svm.sendTransaction(transferTo(svm, payer, newKeypair().address, RENT).wire)
   assert.ok(limited.logs.some((line) => line.toLowerCase().includes('truncated')))
   svm.setLogBytesLimit(null)
-  const unlimited = svm.sendTransaction(transferTo(svm, payer, newKeypair().address, 2n).wire)
+  const unlimited = svm.sendTransaction(transferTo(svm, payer, newKeypair().address, RENT + 1n).wire)
   assert.ok(!unlimited.logs.some((line) => line.toLowerCase().includes('truncated')))
   assert.match(catchError(() => svm.setLogBytesLimit(-1n)).message, /`limit` must not be negative/)
 })
@@ -178,7 +179,7 @@ test('FeatureSet.allEnabled activates every feature and can be installed', () =>
   assert.equal(all.getInactiveFeaturesCount(), 0)
   const { svm, payer } = newSvm()
   svm.setFeatureSet(all)
-  svm.sendTransaction(transferTo(svm, payer, newKeypair().address, 1n).wire)
+  svm.sendTransaction(transferTo(svm, payer, newKeypair().address, RENT).wire)
 })
 
 test('programs that are not valid are rejected, by bytes and by loader', () => {

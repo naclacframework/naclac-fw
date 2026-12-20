@@ -3,7 +3,7 @@
 
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { SYSTEM_PROGRAM, catchError, newKeypair, newSvm, transferTo } = require('./helpers')
+const { RENT, SYSTEM_PROGRAM, catchError, newKeypair, newSvm, transferTo } = require('./helpers')
 
 const U64_MAX = 2n ** 64n - 1n
 
@@ -19,7 +19,7 @@ test('a listener receives the logs, signature, clock slot and a null err on succ
   const { svm, payer } = newSvm()
   svm.warpToSlot(777n)
   const { events } = record(svm)
-  const { wire, signature } = transferTo(svm, payer, newKeypair().address, 10n)
+  const { wire, signature } = transferTo(svm, payer, newKeypair().address, RENT)
   svm.sendTransaction(wire)
   assert.equal(events.length, 1)
   const [programId, logs, seenSignature, slot, err] = events[0]
@@ -47,7 +47,7 @@ test('a listener also receives a failed transaction, with the failure text', () 
 test('a listener for another program is not called', () => {
   const { svm, payer } = newSvm()
   const { events } = record(svm, newKeypair().address)
-  svm.sendTransaction(transferTo(svm, payer, newKeypair().address, 1n).wire)
+  svm.sendTransaction(transferTo(svm, payer, newKeypair().address, RENT).wire)
   assert.equal(events.length, 0)
 })
 
@@ -55,7 +55,7 @@ test('a removed listener is no longer called', () => {
   const { svm, payer } = newSvm()
   const { events, id } = record(svm)
   svm.removeLogsListener(id)
-  svm.sendTransaction(transferTo(svm, payer, newKeypair().address, 1n).wire)
+  svm.sendTransaction(transferTo(svm, payer, newKeypair().address, RENT).wire)
   assert.equal(events.length, 0)
 })
 
@@ -67,11 +67,11 @@ test('a throwing listener does not stop the others, and its exception surfaces a
   })
   const { events } = record(svm)
   const target = newKeypair().address
-  const { wire } = transferTo(svm, payer, target, 55n)
+  const { wire } = transferTo(svm, payer, target, RENT + 55n)
   const error = catchError(() => svm.sendTransaction(wire))
   assert.equal(error.message, 'listener boom')
   assert.equal(events.length, 1)
-  assert.equal(svm.getBalance(target), 55n)
+  assert.equal(svm.getBalance(target), RENT + 55n)
 })
 
 test('a throwing listener on a failed transaction rides along as listenerError', () => {
@@ -96,7 +96,7 @@ test('a listener can remove itself while it runs', () => {
     calls.push('called')
     svm.removeLogsListener(id)
   })
-  svm.sendTransaction(transferTo(svm, payer, newKeypair().address, 1n).wire)
-  svm.sendTransaction(transferTo(svm, payer, newKeypair().address, 2n).wire)
+  svm.sendTransaction(transferTo(svm, payer, newKeypair().address, RENT).wire)
+  svm.sendTransaction(transferTo(svm, payer, newKeypair().address, RENT + 1n).wire)
   assert.deepEqual(calls, ['called'])
 })

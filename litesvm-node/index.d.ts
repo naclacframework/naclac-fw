@@ -239,7 +239,7 @@ export interface ComputeBudget {
   logPubkeyUnits: bigint
   cpiBytesPerUnit: bigint
   sysvarBaseCost: bigint
-  secp256k1RecoverCost: bigint
+  secp256K1RecoverCost: bigint
   syscallBaseCost: bigint
   curve25519EdwardsValidatePointCost: bigint
   curve25519EdwardsAddCost: bigint

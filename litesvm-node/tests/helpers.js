@@ -7,6 +7,7 @@ const { LiteSvm } = require('..')
 const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 const SYSTEM_PROGRAM = '11111111111111111111111111111111'
 const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
+const RENT = 1_000_000n
 
 function base58Encode(bytes) {
   const hex = Buffer.from(bytes).toString('hex')
@@ -110,6 +111,7 @@ function catchError(fn) {
 }
 
 module.exports = {
+  RENT,
   SYSTEM_PROGRAM,
   TOKEN_PROGRAM,
   base58Decode,

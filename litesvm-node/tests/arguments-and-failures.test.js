@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { SYSTEM_PROGRAM, catchError, newKeypair, newSvm, transferTo } = require('./helpers')
+const { RENT, SYSTEM_PROGRAM, catchError, newKeypair, newSvm, transferTo } = require('./helpers')
 
 const U64_MAX = 2n ** 64n - 1n
 
@@ -120,7 +120,7 @@ test('getTransaction on a failed transaction throws the same structured error', 
 
 test('a failure with no custom code has logs but no customProgramErrorCode', () => {
   const { svm, payer } = newSvm()
-  const { wire } = transferTo(svm, payer, newKeypair().address, 1n)
+  const { wire } = transferTo(svm, payer, newKeypair().address, RENT)
   svm.sendTransaction(wire)
   const error = catchError(() => svm.sendTransaction(wire))
   assert.match(error.message, /already been processed/)

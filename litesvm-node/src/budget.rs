@@ -189,7 +189,7 @@ impl ComputeBudget {
             bigint_to_u64: log_pubkey_units => "logPubkeyUnits",
             bigint_to_u64: cpi_bytes_per_unit => "cpiBytesPerUnit",
             bigint_to_u64: sysvar_base_cost => "sysvarBaseCost",
-            bigint_to_u64: secp256k1_recover_cost => "secp256k1RecoverCost",
+            bigint_to_u64: secp256k1_recover_cost => "secp256K1RecoverCost",
             bigint_to_u64: syscall_base_cost => "syscallBaseCost",
             bigint_to_u64: curve25519_edwards_validate_point_cost => "curve25519EdwardsValidatePointCost",
             bigint_to_u64: curve25519_edwards_add_cost => "curve25519EdwardsAddCost",

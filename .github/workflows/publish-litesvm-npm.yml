@@ -44,14 +44,18 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: client/package.json
+
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
           package-manager-cache: false
 
-      - run: yarn install
+      - run: pnpm install
 
-      - run: yarn napi build --platform --release --target ${{ matrix.target }}
+      - run: pnpm exec napi build --platform --release --target ${{ matrix.target }}
 
       - uses: actions/upload-artifact@v7
         with:
@@ -75,6 +79,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: client/package.json
+
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -86,19 +94,19 @@ jobs:
           pattern: litesvm-bindings-*
           merge-multiple: true
 
-      - run: yarn install
+      - run: pnpm install
 
       # A plain project-level .npmrc, not `actions/setup-node`'s
       # `registry-url` input: that mechanism only reliably reaches commands
       # run directly by this workflow, not `napi pre-publish`'s own internal
       # `execSync('npm publish ...')` validation call, which was still
-      # falling back to yarn's default registry regardless. A file in the
+      # falling back to the package manager's default registry. A file in the
       # working directory is what every child process here resolves first.
       - run: echo "registry=https://registry.npmjs.org" > .npmrc
 
-      - run: yarn napi create-npm-dirs --npm-dir ./npm
+      - run: pnpm exec napi create-npm-dirs --npm-dir ./npm
 
-      - run: yarn napi artifacts --output-dir ./artifacts --npm-dir ./npm
+      - run: pnpm exec napi artifacts --output-dir ./artifacts --npm-dir ./npm
 
       # `--skip-optional-publish`: pre-publish's own internal per-package
       # validation call for each optionalDependencies package (the 4
@@ -106,7 +114,7 @@ jobs:
       # doesn't reach and needs real registry auth even for that internal
       # check — our own explicit publish loop below already validates and
       # publishes each of them correctly, so this internal one is redundant.
-      - run: yarn napi pre-publish --npm-dir ./npm --no-gh-release --skip-optional-publish
+      - run: pnpm exec napi pre-publish --npm-dir ./npm --no-gh-release --skip-optional-publish
 
       - name: Publish platform packages (dry-run)
         if: ${{ inputs.dry_run }}
