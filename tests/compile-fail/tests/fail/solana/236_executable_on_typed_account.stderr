@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: Naclac Error: `executable` on this field is already checked by its type (`Program`/`Interface`) or can never pass (`Account`/`InterfaceAccount`). Remove it.
+ --> tests/fail/solana/236_executable_on_typed_account.rs:7:10
+  |
+7 | #[derive(Accounts)]
+  |          ^^^^^^^^ evaluation of `<Foo as naclac_lang::prelude::LoadableAccounts<'a>>::load_and_validate::_` failed here

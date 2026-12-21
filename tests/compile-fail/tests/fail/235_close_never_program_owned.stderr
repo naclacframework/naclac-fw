@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: Naclac Error: `close` on this field can never pass: its type is owned by another program (`Program`, `Interface`, a token account or mint). Remove `close`.
+ --> tests/fail/235_close_never_program_owned.rs:7:10
+  |
+7 | #[derive(Accounts)]
+  |          ^^^^^^^^ evaluation of `Foo::teardown::_` failed here
