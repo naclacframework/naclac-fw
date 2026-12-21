@@ -130,3 +130,4 @@ fn the_maximum_is_accepted_and_one_more_is_rejected() {
         invoke_signed_paired_slice(program, &accounts, &[], &[])
             == Err(ProgramError::InvalidArgument)
     );
+}

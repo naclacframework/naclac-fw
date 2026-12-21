@@ -32,7 +32,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo miri setup
       - name: Tests with leak checking
-        run: cargo miri test -p naclac-core --no-default-features --features ${{ matrix.features }} --lib -- miri:: --skip miri::cpi_accounts
+        run: |
+          cargo miri test -p naclac-core --no-default-features --features ${{ matrix.features }} --lib -- miri:: --skip miri::cpi_accounts
       - name: Tests that build accounts with leaked data
         env:
           MIRIFLAGS: -Zmiri-ignore-leaks

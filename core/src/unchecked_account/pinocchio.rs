@@ -112,3 +112,5 @@ impl UncheckedAccount {
 
     pub fn address(&self) -> Address {
         Address::from_address(self.view.address())
+    }
+}

@@ -97,3 +97,4 @@ fn only_the_first_matching_unchecked_account_is_checked() {
         both(&instruction(&[(1, true)]), &[busy.clone(), free.clone()])
             == Err(ProgramError::AccountBorrowFailed)
     );
+}

@@ -48,3 +48,4 @@ pub const RENT_SYSVAR_ID: Address = unsafe {
     core::mem::transmute(::pinocchio::address::address!(
         "SysvarRent111111111111111111111111111111111"
     ))
+};
