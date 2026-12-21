@@ -22,18 +22,37 @@ pub fn invoke_signed(
             infos.push(handle.info.to_lifetime());
         }
     }
-    sdk::invoke_signed(instruction, &infos, CpiSigner::as_seed_slices(signers))
+    stable::check_writable_borrows(
+        instruction
+            .accounts
+            .iter()
+            .map(|account_meta| (&account_meta.pubkey, account_meta.is_writable)),
+        &infos,
+    )?;
+    sdk::invoke_signed_unchecked(instruction, &infos, CpiSigner::as_seed_slices(signers))
 }
 
-/// [`invoke`] without `RefCell` borrow checks; caller must avoid aliased mutable borrows.
-pub fn invoke_unchecked(
+/// [`invoke`] without the borrow checks.
+///
+/// # Safety
+///
+/// No writable account of the call may have its data or lamports borrowed (a live `Ref` or
+/// `RefMut`) while it runs: nothing here checks it.
+pub unsafe fn invoke_unchecked(
     instruction: &solana_instruction::Instruction,
     account_handles: &[crate::prelude::CpiHandle<'_>],
 ) -> crate::prelude::Result<()> {
-    invoke_signed_unchecked(instruction, account_handles, &[])
+    // SAFETY: the caller upholds this function's contract, which is the callee's.
+    unsafe { invoke_signed_unchecked(instruction, account_handles, &[]) }
 }
 
-pub fn invoke_signed_unchecked(
+/// [`invoke_signed`] without the borrow checks.
+///
+/// # Safety
+///
+/// No writable account of the call may have its data or lamports borrowed (a live `Ref` or
+/// `RefMut`) while it runs: nothing here checks it.
+pub unsafe fn invoke_signed_unchecked(
     instruction: &solana_instruction::Instruction,
     account_handles: &[crate::prelude::CpiHandle<'_>],
     signers: &[CpiSigner<'_, '_>],
@@ -117,7 +136,7 @@ fn invoke_signed_slice(
 ) -> crate::prelude::Result<()> {
     use {
         core::mem::MaybeUninit,
-        stable::{check_borrows, invoke_signed_raw, StableAccountMeta, StableInstruction},
+        stable::{check_writable_borrows, invoke_signed_raw, StableAccountMeta, StableInstruction},
     };
 
     let mut metas = [StableAccountMeta {
@@ -155,7 +174,7 @@ fn invoke_signed_slice(
             info_count,
         )
     };
-    check_borrows(
+    check_writable_borrows(
         metas
             .iter()
             .map(|account_meta| (&account_meta.pubkey, account_meta.is_writable)),

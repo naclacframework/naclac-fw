@@ -33,10 +33,8 @@ fn borrow_checks_match_solana_cpi() {
     let (k1, k2, owner) = (key(1), key(2), key(0xAA));
     let (mut lamports1, mut lamports2) = (10u64, 20u64);
     let (mut data1, mut data2) = ([0u8; 4], [0u8; 4]);
-    let first =
-        AccountInfo::new(&k1, false, true, &mut lamports1, &mut data1, &owner, false);
-    let second =
-        AccountInfo::new(&k2, false, false, &mut lamports2, &mut data2, &owner, false);
+    let first = AccountInfo::new(&k1, false, true, &mut lamports1, &mut data1, &owner, false);
+    let second = AccountInfo::new(&k2, false, false, &mut lamports2, &mut data2, &owner, false);
     let infos = [first.clone(), second.clone()];
 
     assert!(both(&instruction(&[(1, true), (2, false)]), &infos) == Ok(()));
@@ -44,17 +42,13 @@ fn borrow_checks_match_solana_cpi() {
 
     {
         let _shared = first.data.borrow();
-        assert!(
-            both(&instruction(&[(1, true)]), &infos)
-                == Err(ProgramError::AccountBorrowFailed)
-        );
+        assert!(both(&instruction(&[(1, true)]), &infos) == Err(ProgramError::AccountBorrowFailed));
         assert!(both(&instruction(&[(1, false)]), &infos) == Ok(()));
     }
     {
         let _exclusive = first.lamports.borrow_mut();
         assert!(
-            both(&instruction(&[(1, false)]), &infos)
-                == Err(ProgramError::AccountBorrowFailed)
+            both(&instruction(&[(1, false)]), &infos) == Err(ProgramError::AccountBorrowFailed)
         );
     }
     {

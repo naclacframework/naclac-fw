@@ -1,6 +1,9 @@
 //! Cross-program invocation: signer seeds, instruction-data buffers, and
 //! runtime `invoke*` helpers (checked and `_unchecked`). Pinocchio helpers
-//! reject calls exceeding `MAX_CPI_ACCOUNTS`.
+//! reject calls exceeding `MAX_CPI_ACCOUNTS`. On both runtimes the checked
+//! forms reject a writable account that is borrowed and do not check read-only
+//! accounts, as pinocchio's `invoke_signed_with_bounds` does; `sdk` keeps
+//! `solana_cpi`'s check of every account.
 
 mod account_meta;
 mod data_buffer;
@@ -17,7 +20,7 @@ mod solana;
 pub(crate) mod stable;
 
 pub use {
-    account_meta::{AccountMeta, ToAccountMetas, ToUncheckedAccounts},
+    account_meta::AccountMeta,
     data_buffer::CpiDataBuffer,
     heap_buffer::CpiHeapBuffer,
     limits::{cpi_account_count_fits, MAX_CPI_ACCOUNTS},

@@ -33,7 +33,7 @@ fn an_allocation_is_aligned_and_clear_of_the_one_before_it() {
     let heap = unsafe { BumpAllocator::with_fixed_address_range(start, size_of_val(&region)) };
     let odd = unsafe { heap.alloc(layout(3, 1)) } as usize;
     let aligned = unsafe { heap.alloc(layout(8, 8)) } as usize;
-    assert!(aligned % 8 == 0);
+    assert!(aligned.is_multiple_of(8));
     assert!(aligned + 8 <= odd);
 }
 

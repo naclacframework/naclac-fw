@@ -150,15 +150,27 @@ pub fn invoke_signed_pinocchio_paired_array_builtin<const N: usize>(
     Ok(())
 }
 
-/// [`invoke_pinocchio`] without borrow checks; caller must avoid aliased mutable borrows.
-pub fn invoke_pinocchio_unchecked(
+/// [`invoke_pinocchio`] without the borrow checks.
+///
+/// # Safety
+///
+/// No writable account of the call may have its data borrowed while it runs: nothing here
+/// checks it.
+pub unsafe fn invoke_pinocchio_unchecked(
     instruction: &::pinocchio::instruction::InstructionView,
     account_handles: &[crate::prelude::CpiHandle<'_>],
 ) -> crate::prelude::Result<()> {
-    invoke_signed_pinocchio_handles_unchecked(instruction, account_handles, &[])
+    // SAFETY: the caller upholds this function's contract, which is the callee's.
+    unsafe { invoke_signed_pinocchio_handles_unchecked(instruction, account_handles, &[]) }
 }
 
-pub fn invoke_signed_pinocchio_handles_unchecked(
+/// [`invoke_signed_pinocchio_handles`] without the borrow checks.
+///
+/// # Safety
+///
+/// No writable account of the call may have its data borrowed while it runs: nothing here
+/// checks it.
+pub unsafe fn invoke_signed_pinocchio_handles_unchecked(
     instruction: &::pinocchio::instruction::InstructionView,
     account_handles: &[crate::prelude::CpiHandle<'_>],
     signers: &[CpiSigner<'_, '_>],
@@ -214,8 +226,13 @@ pub fn invoke_signed_pinocchio(
     )
 }
 
-/// [`invoke_signed_pinocchio`] without borrow checks; caller must avoid aliased mutable borrows.
-pub fn invoke_signed_pinocchio_unchecked(
+/// [`invoke_signed_pinocchio`] without the borrow checks.
+///
+/// # Safety
+///
+/// No writable account of the call may have its data borrowed while it runs: nothing here
+/// checks it.
+pub unsafe fn invoke_signed_pinocchio_unchecked(
     instruction: &::pinocchio::instruction::InstructionView,
     unchecked_accounts: &[::pinocchio::AccountView],
     signers: &[CpiSigner<'_, '_>],

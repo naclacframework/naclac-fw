@@ -97,10 +97,7 @@ fn encoding_matches_the_sdk_for_the_same_instruction() {
         assert_eq!(bytes_of(mine), bytes_of(theirs));
     }
     let official_data = unsafe {
-        core::slice::from_raw_parts(
-            official.data.addr as *const u8,
-            official.data.len as usize,
-        )
+        core::slice::from_raw_parts(official.data.addr as *const u8, official.data.len as usize)
     };
     assert_eq!(official_data, data);
 }
@@ -133,19 +130,14 @@ fn from_instruction_encodes_like_the_sdk() {
     let meta_bytes = official.accounts.len as usize * size_of::<AccountMeta>();
     let our_metas =
         unsafe { core::slice::from_raw_parts(ours.accounts.addr as *const u8, meta_bytes) };
-    let official_metas = unsafe {
-        core::slice::from_raw_parts(official.accounts.addr as *const u8, meta_bytes)
-    };
+    let official_metas =
+        unsafe { core::slice::from_raw_parts(official.accounts.addr as *const u8, meta_bytes) };
     assert_eq!(our_metas, official_metas);
 
-    let our_data = unsafe {
-        core::slice::from_raw_parts(ours.data.addr as *const u8, ours.data.len as usize)
-    };
+    let our_data =
+        unsafe { core::slice::from_raw_parts(ours.data.addr as *const u8, ours.data.len as usize) };
     let official_data = unsafe {
-        core::slice::from_raw_parts(
-            official.data.addr as *const u8,
-            official.data.len as usize,
-        )
+        core::slice::from_raw_parts(official.data.addr as *const u8, official.data.len as usize)
     };
     assert_eq!(our_data, official_data);
 }

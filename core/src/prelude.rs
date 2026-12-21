@@ -13,10 +13,7 @@ pub use {
             Bumps, Context, EventCpiAccounts, EventCpiAuthority, EventCpiTag, LoadableAccounts,
             ValidationResult,
         },
-        cpi::{
-            self, cpi_account_count_fits, AccountMeta, CpiSigner, SignerSeeds, ToAccountMetas,
-            MAX_CPI_ACCOUNTS,
-        },
+        cpi::{self, cpi_account_count_fits, AccountMeta, CpiSigner, SignerSeeds, MAX_CPI_ACCOUNTS},
         float_probe::{FloatProbe, NotFloat},
         log::{sol_log_compute_units, sol_log_data},
         pda::{
@@ -88,13 +85,13 @@ pub use {
 };
 
 #[cfg(feature = "borsh")]
-pub use borsh::io;
-#[cfg(feature = "borsh")]
 pub use crate::borsh::{self, BorshDeserialize, BorshSerialize};
 #[cfg(feature = "bytemuck")]
 pub use crate::bytemuck::{self, Pod, Zeroable};
 #[cfg(feature = "wincode")]
 pub use crate::{wincode, wincode_config};
+#[cfg(feature = "borsh")]
+pub use borsh::io;
 #[cfg(feature = "wincode")]
 pub use wincode_derive::{SchemaRead, SchemaWrite};
 

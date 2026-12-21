@@ -1,4 +1,4 @@
-//! `AccountMeta` and the traits that turn an accounts struct into the metas and handles of a CPI.
+//! `AccountMeta`: an account address with its signer and writable flags.
 
 #[derive(Clone, Debug)]
 pub struct AccountMeta {
@@ -22,12 +22,4 @@ impl AccountMeta {
             is_writable: false,
         }
     }
-}
-
-pub trait ToAccountMetas {
-    fn to_account_metas(&self) -> crate::prelude::Vec<AccountMeta>;
-}
-
-pub trait ToUncheckedAccounts {
-    fn to_unchecked_accounts(&self) -> crate::prelude::Vec<crate::prelude::UncheckedAccount>;
 }

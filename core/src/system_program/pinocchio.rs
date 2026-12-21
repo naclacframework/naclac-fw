@@ -1,8 +1,12 @@
 //! The System Program CPIs of the pinocchio runtime.
 
-use crate::{
-    cpi::CpiSigner,
-    prelude::{CpiHandle, CpiHandleMut, Result},
+use {
+    super::create_plan::CreatePlan,
+    crate::{
+        cpi::CpiSigner,
+        prelude::{CpiHandle, CpiHandleMut, Result},
+    },
+    ::pinocchio::instruction::InstructionAccount,
 };
 
 pub use ::pinocchio_system::ID;
@@ -40,8 +44,12 @@ pub fn transfer_signed(
 
 /// Plain `CreateAccount` with no borrow check: fails with `AccountAlreadyInUse` if `to` already
 /// holds lamports. See `create_account_checked_raw` for the checked, prefund-aware form.
+///
+/// # Safety
+///
+/// Neither account may have its data borrowed while the call runs: nothing here checks it.
 #[inline(always)]
-fn create_account_unchecked_raw(
+unsafe fn create_account_unchecked_raw(
     from: &::pinocchio::AccountView,
     to: &::pinocchio::AccountView,
     lamports: u64,
@@ -49,39 +57,32 @@ fn create_account_unchecked_raw(
     owner: &crate::prelude::Address,
     signer_seeds: &[::pinocchio::cpi::Signer],
 ) -> Result<()> {
-    let ix_accounts = [
-        ::pinocchio::instruction::InstructionAccount::writable_signer(from.address()),
-        ::pinocchio::instruction::InstructionAccount::writable_signer(to.address()),
-    ];
-    let mut ix_data = [0u8; 52];
-    ix_data[0..4].copy_from_slice(&0u32.to_le_bytes());
-    ix_data[4..12].copy_from_slice(&lamports.to_le_bytes());
-    ix_data[12..20].copy_from_slice(&space.to_le_bytes());
-    ix_data[20..52].copy_from_slice(owner.as_ref());
+    let plan = CreatePlan::plain(lamports);
+    let (order, _) = plan.accounts(from, to);
+    let ix_accounts = order.map(|account| InstructionAccount::writable_signer(account.address()));
+    let ix_data = plan.data(space, crate::addr::address_bytes(owner));
+    let cpi_accounts = order.map(::pinocchio::cpi::CpiAccount::from);
 
-    let instruction = ::pinocchio::instruction::InstructionView {
-        program_id: &ID,
-        accounts: &ix_accounts,
-        data: &ix_data,
-    };
-
-    let cpi_accounts = [
-        ::pinocchio::cpi::CpiAccount::from(from),
-        ::pinocchio::cpi::CpiAccount::from(to),
-    ];
-
-    // SAFETY: Bypasses Pinocchio's runtime check, safe as caller validates borrows
+    // SAFETY: the caller guarantees that neither account is borrowed.
     unsafe {
-        ::pinocchio::cpi::invoke_signed_unchecked(&instruction, &cpi_accounts, signer_seeds);
+        ::pinocchio::cpi::invoke_signed_unchecked(
+            &::pinocchio::instruction::InstructionView {
+                program_id: &ID,
+                accounts: &ix_accounts,
+                data: &ix_data,
+            },
+            &cpi_accounts,
+            signer_seeds,
+        );
     }
 
     Ok(())
 }
 
-/// Checked creation: sends `CreateAccount` (0, `[from, to]`, `lamports`) when empty or
-/// `CreateAccountAllowPrefund` (13, `[to]` or `[to, from]` for shortfall). Must match
-/// `pinocchio_system::instructions::{CreateAccount, CreateAccountAllowPrefund}` byte-for-byte.
-/// Fails with `AccountBorrowFailed` if any passed account's data is borrowed.
+/// Checked, prefund-aware creation: the instruction [`CreatePlan::new`] picks for `to`'s current
+/// lamports, built as `pinocchio_system::instructions::{CreateAccount, CreateAccountAllowPrefund}`
+/// build it. Fails with `AccountBorrowFailed`, without invoking, if any account it passes is
+/// borrowed.
 #[inline(always)]
 fn create_account_checked_raw(
     from: &::pinocchio::AccountView,
@@ -91,52 +92,25 @@ fn create_account_checked_raw(
     owner: &crate::prelude::Address,
     signer_seeds: &[::pinocchio::cpi::Signer],
 ) -> Result<()> {
-    let (from, to) = (*from, *to);
-    let current = to.lamports();
-    let (discriminant, amount, first, second, account_count): (u32, u64, _, _, usize) =
-        if current == 0 {
-            if from.is_borrowed() | to.is_borrowed() {
-                return Err(crate::prelude::ProgramError::AccountBorrowFailed);
-            }
-            (0, lamports, from, to, 2)
-        } else {
-            let shortfall = lamports.saturating_sub(current);
-            if shortfall == 0 {
-                if to.is_borrowed() {
-                    return Err(crate::prelude::ProgramError::AccountBorrowFailed);
-                }
-                (13, 0, to, from, 1)
-            } else {
-                if to.is_borrowed() | from.is_borrowed() {
-                    return Err(crate::prelude::ProgramError::AccountBorrowFailed);
-                }
-                (13, shortfall, to, from, 2)
-            }
-        };
+    let plan = CreatePlan::new(to.lamports(), lamports);
+    let (order, count) = plan.accounts(from, to);
+    if order[..count].iter().any(|account| account.is_borrowed()) {
+        return Err(crate::prelude::ProgramError::AccountBorrowFailed);
+    }
 
-    let ix_accounts = [
-        ::pinocchio::instruction::InstructionAccount::writable_signer(first.address()),
-        ::pinocchio::instruction::InstructionAccount::writable_signer(second.address()),
-    ];
-    let mut ix_data = [0u8; 52];
-    ix_data[0..4].copy_from_slice(&discriminant.to_le_bytes());
-    ix_data[4..12].copy_from_slice(&amount.to_le_bytes());
-    ix_data[12..20].copy_from_slice(&space.to_le_bytes());
-    ix_data[20..52].copy_from_slice(owner.as_ref());
-    let cpi_accounts = [
-        ::pinocchio::cpi::CpiAccount::from(&first),
-        ::pinocchio::cpi::CpiAccount::from(&second),
-    ];
+    let ix_accounts = order.map(|account| InstructionAccount::writable_signer(account.address()));
+    let ix_data = plan.data(space, crate::addr::address_bytes(owner));
+    let cpi_accounts = order.map(::pinocchio::cpi::CpiAccount::from);
 
-    // SAFETY: `account_count` is 1 or 2, within both arrays, and borrows were checked above.
+    // SAFETY: every account passed was checked above to be unborrowed.
     unsafe {
         ::pinocchio::cpi::invoke_signed_unchecked(
             &::pinocchio::instruction::InstructionView {
                 program_id: &ID,
-                accounts: core::slice::from_raw_parts(ix_accounts.as_ptr(), account_count),
+                accounts: &ix_accounts[..count],
                 data: &ix_data,
             },
-            core::slice::from_raw_parts(cpi_accounts.as_ptr(), account_count),
+            &cpi_accounts[..count],
             signer_seeds,
         );
     }
@@ -144,18 +118,29 @@ fn create_account_checked_raw(
     Ok(())
 }
 
-pub fn create_account_unchecked(
+/// [`create_account_signed_unchecked`] with no signers.
+///
+/// # Safety
+///
+/// Neither account may have its data borrowed while the call runs: nothing here checks it.
+pub unsafe fn create_account_unchecked(
     from: CpiHandleMut<'_>,
     to: CpiHandleMut<'_>,
-    _program: CpiHandle<'_>,
+    program: CpiHandle<'_>,
     lamports: u64,
     space: u64,
     owner: &crate::prelude::Address,
 ) -> Result<()> {
-    create_account_signed_unchecked(from, to, _program, lamports, space, owner, &[])
+    // SAFETY: the caller upholds this function's contract, which is the callee's.
+    unsafe { create_account_signed_unchecked(from, to, program, lamports, space, owner, &[]) }
 }
 
-pub fn create_account_signed_unchecked(
+/// Plain `CreateAccount` with no borrow check and no prefund handling.
+///
+/// # Safety
+///
+/// Neither account may have its data borrowed while the call runs: nothing here checks it.
+pub unsafe fn create_account_signed_unchecked(
     from: CpiHandleMut<'_>,
     to: CpiHandleMut<'_>,
     _program: CpiHandle<'_>,
@@ -164,14 +149,17 @@ pub fn create_account_signed_unchecked(
     owner: &crate::prelude::Address,
     signers: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    create_account_unchecked_raw(
-        &from.info.view,
-        &to.info.view,
-        lamports,
-        space,
-        owner,
-        CpiSigner::as_pinocchio(signers),
-    )
+    // SAFETY: the caller upholds this function's contract, which is the callee's.
+    unsafe {
+        create_account_unchecked_raw(
+            &from.info.view,
+            &to.info.view,
+            lamports,
+            space,
+            owner,
+            CpiSigner::as_pinocchio(signers),
+        )
+    }
 }
 
 pub fn create_account(
@@ -223,8 +211,12 @@ pub fn create_account_checked_for_init(
     )
 }
 
-/// Plain `CreateAccount` for `init_unchecked`; skips prefund and borrow checks.
-pub fn create_account_unchecked_for_init(
+/// Plain `CreateAccount` for `init_unchecked`: no prefund handling and no borrow check.
+///
+/// # Safety
+///
+/// Neither account may have its data borrowed while the call runs: nothing here checks it.
+pub unsafe fn create_account_unchecked_for_init(
     from: &::pinocchio::AccountView,
     to: &::pinocchio::AccountView,
     lamports: u64,
@@ -232,14 +224,17 @@ pub fn create_account_unchecked_for_init(
     owner: &crate::prelude::Address,
     signers: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    create_account_unchecked_raw(
-        from,
-        to,
-        lamports,
-        space,
-        owner,
-        CpiSigner::as_pinocchio(signers),
-    )
+    // SAFETY: the caller upholds this function's contract, which is the callee's.
+    unsafe {
+        create_account_unchecked_raw(
+            from,
+            to,
+            lamports,
+            space,
+            owner,
+            CpiSigner::as_pinocchio(signers),
+        )
+    }
 }
 
 #[cfg(test)]

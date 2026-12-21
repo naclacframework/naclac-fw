@@ -1,3 +1,5 @@
+//! `Account<T>` (owner-checked typed account) for the wincode layout.
+
 use {
     crate::{
         prelude::{Address, NaclacError, Result, UncheckedAccount},

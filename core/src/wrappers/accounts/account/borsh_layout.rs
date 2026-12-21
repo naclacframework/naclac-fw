@@ -1,3 +1,5 @@
+//! `Account<T>` (owner-checked typed account) for the borsh layout.
+
 use {
     crate::{
         prelude::{

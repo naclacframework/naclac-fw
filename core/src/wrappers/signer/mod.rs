@@ -7,8 +7,7 @@ mod solana;
 
 use crate::prelude::{Result, UncheckedAccount};
 
-#[derive(Clone)]
-#[cfg_attr(feature = "pinocchio", derive(Copy))]
+#[derive(Clone, Copy)]
 pub struct Signer {
     #[cfg(not(feature = "pinocchio"))]
     pub info: UncheckedAccount,

@@ -44,16 +44,33 @@ impl PluginInit<'_> {
                 }
             }
         };
-        let create_call_solana = if field.is_init_unchecked {
-            quote! { naclac_lang::prelude::system_program::create_account_signed_unchecked }
-        } else {
-            quote! { naclac_lang::prelude::system_program::create_account_signed }
-        };
-        let create_call_pinocchio = if field.is_init_unchecked {
-            quote! { naclac_lang::prelude::system_program::create_account_unchecked_for_init }
-        } else {
-            quote! { naclac_lang::prelude::system_program::create_account_checked_for_init }
-        };
+        let create_call_solana = super::create_call(
+            field,
+            quote! { naclac_lang::prelude::system_program::create_account_signed },
+            quote! { naclac_lang::prelude::system_program::create_account_signed_unchecked },
+            quote! {
+                naclac_lang::prelude::CpiHandleMut { info: __payer_info.clone(), _phantom: core::marker::PhantomData },
+                naclac_lang::prelude::CpiHandleMut { info: info.clone(), _phantom: core::marker::PhantomData },
+                naclac_lang::prelude::CpiHandle { info: __sys_info.clone(), _phantom: core::marker::PhantomData },
+                lamports,
+                __space as u64,
+                &__owner,
+                create_signer_seeds,
+            },
+        );
+        let create_call_pinocchio = super::create_call(
+            field,
+            quote! { naclac_lang::prelude::system_program::create_account_checked_for_init },
+            quote! { naclac_lang::prelude::system_program::create_account_unchecked_for_init },
+            quote! {
+                &__payer_info.view,
+                &info.view,
+                __lamports,
+                __space as u64,
+                &__owner,
+                create_signer_seeds,
+            },
+        );
 
         let mark_created = super::mark_created(field);
         quote! {
@@ -76,27 +93,12 @@ impl PluginInit<'_> {
                 #[cfg(feature = "solana")]
                 {
                     let lamports = __naclac_rent.minimum_balance(__space)?;
-                    #create_call_solana(
-                        naclac_lang::prelude::CpiHandleMut { info: __payer_info.clone(), _phantom: core::marker::PhantomData },
-                        naclac_lang::prelude::CpiHandleMut { info: info.clone(), _phantom: core::marker::PhantomData },
-                        naclac_lang::prelude::CpiHandle { info: __sys_info.clone(), _phantom: core::marker::PhantomData },
-                        lamports,
-                        __space as u64,
-                        &__owner,
-                        create_signer_seeds,
-                    )?;
+                    #create_call_solana
                 }
                 #[cfg(not(feature = "solana"))]
                 {
                     let __lamports = __naclac_rent.minimum_balance(__space)?;
-                    #create_call_pinocchio(
-                        &__payer_info.view,
-                        &info.view,
-                        __lamports,
-                        __space as u64,
-                        &__owner,
-                        create_signer_seeds,
-                    )?;
+                    #create_call_pinocchio
                 }
 
                 #init::initialize(info, #idx, &__init_args, __signer_seeds)?;

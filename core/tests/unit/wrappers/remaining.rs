@@ -95,8 +95,7 @@ fn an_owner_names_the_first_account_owned_by_someone_else() {
         account_with(false, false, false, 8),
     ];
     assert!(
-        first_failure(&views, rules(), Some(owner))
-            == Some(NaclacError::ConstraintOwner.err(4))
+        first_failure(&views, rules(), Some(owner)) == Some(NaclacError::ConstraintOwner.err(4))
     );
 }
 

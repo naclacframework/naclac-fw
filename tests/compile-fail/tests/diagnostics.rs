@@ -284,6 +284,6 @@ fn borsh_on_the_pinocchio_runtime_is_rejected() {
 fn both_runtimes_together_are_rejected() {
     assert_build_error(
         "solana,pinocchio",
-        "naclac-lang: the `solana` and `pinocchio` runtimes are mutually exclusive",
+        "Naclac Error: the `solana` and `pinocchio` runtimes are mutually exclusive",
     );
 }

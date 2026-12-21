@@ -1,3 +1,5 @@
+//! `InterfaceAccount<T>` (typed account accepting any of several owners) for the borsh layout.
+
 use {
     crate::{
         prelude::{
@@ -60,7 +62,8 @@ impl<
 
     /// Re-checks owner and re-deserializes `self.info` (call after a CPI that may modify it).
     pub fn reload(&mut self) -> Result<()> {
-        super::owner_check::check_interface_owner::<T>(&self.info).map_err(|e| e.err(self.index))?;
+        super::owner_check::check_interface_owner::<T>(&self.info)
+            .map_err(|e| e.err(self.index))?;
         let raw = self.info.try_borrow_data()?;
         let disc_len = T::DISCRIMINATOR.len();
         if raw.len() < disc_len {

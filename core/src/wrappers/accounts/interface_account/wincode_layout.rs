@@ -1,3 +1,5 @@
+//! `InterfaceAccount<T>` (typed account accepting any of several owners) for the wincode layout.
+
 use {
     crate::{
         prelude::{Address, NaclacError, Result, UncheckedAccount},

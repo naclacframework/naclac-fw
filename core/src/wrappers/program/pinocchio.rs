@@ -10,15 +10,6 @@ use {
     core::ops::Deref,
 };
 
-impl<T> Clone for Program<T> {
-    #[inline(always)]
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T> Copy for Program<T> {}
-
 impl<T: Clone> Program<T> {
     pub fn try_from(
         info: &UncheckedAccount,

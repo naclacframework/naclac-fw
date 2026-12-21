@@ -40,8 +40,6 @@ fn a_signer_has_the_runtime_layout() {
     #[cfg(not(feature = "pinocchio"))]
     {
         assert!(core::mem::size_of::<CpiSigner<'_, '_>>() == core::mem::size_of::<&[&[u8]]>());
-        assert!(
-            core::mem::align_of::<CpiSigner<'_, '_>>() == core::mem::align_of::<&[&[u8]]>()
-        );
+        assert!(core::mem::align_of::<CpiSigner<'_, '_>>() == core::mem::align_of::<&[&[u8]]>());
     }
 }

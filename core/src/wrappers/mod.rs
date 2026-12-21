@@ -20,6 +20,8 @@ pub use naclac_pod::{
     Opt, PodError, PodValidate, Unaligned, ZcCodec, ZcEnum, ZcEnumKind, ZcField, ZcStorage,
     ZcString, ZcVec, ZcVecIter,
 };
+#[cfg(feature = "pinocchio")]
+pub use traits::ToRuntimeView;
 pub use {
     accounts::*,
     cpi_handle::*,
@@ -29,9 +31,7 @@ pub use {
     serialized_bounds::{MaxLen1, MaxLen2, MaxLen3, SerializedBounds},
     signer::*,
     traits::{
-        AsRefByteSlice, Discriminator, Id, Ids, NaclacAccount, Owner, ToAddress, ToUncheckedAccount,
-        ToUncheckedAccounts, ValidateInterfaceLayout,
+        AsRefByteSlice, Discriminator, Id, Ids, NaclacAccount, Owner, ToAddress,
+        ToUncheckedAccount, ToUncheckedAccounts, ValidateInterfaceLayout,
     },
 };
-#[cfg(feature = "pinocchio")]
-pub use traits::ToRuntimeView;

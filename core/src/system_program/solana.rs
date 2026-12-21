@@ -1,16 +1,18 @@
 //! The System Program CPIs of the solana runtime.
 
-use crate::{
-    cpi::{
-        stable::{invoke_signed_raw, StableAccountMeta, StableInstruction},
-        CpiAccount, CpiSigner,
+use {
+    super::create_plan::CreatePlan,
+    crate::{
+        cpi::{
+            stable::{invoke_signed_raw, StableAccountMeta, StableInstruction},
+            CpiAccount, CpiSigner,
+        },
+        prelude::{CpiHandle, CpiHandleMut, Result},
     },
-    prelude::{CpiHandle, CpiHandleMut, Result},
 };
 
 pub const ID: solana_address::Address = solana_address::Address::new_from_array([
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ]);
 
 pub fn transfer(from: CpiHandleMut<'_>, to: CpiHandleMut<'_>, lamports: u64) -> Result<()> {
@@ -48,7 +50,13 @@ fn transfer_data(lamports: u64) -> [u8; 12] {
     data
 }
 
-pub fn create_account_unchecked(
+/// [`create_account_signed_unchecked`] with no signers.
+///
+/// # Safety
+///
+/// Neither account may have its data or lamports borrowed (a live `Ref` or `RefMut`) while the
+/// call runs: nothing here checks it.
+pub unsafe fn create_account_unchecked(
     from: CpiHandleMut<'_>,
     to: CpiHandleMut<'_>,
     program: CpiHandle<'_>,
@@ -56,12 +64,19 @@ pub fn create_account_unchecked(
     space: u64,
     owner: &solana_address::Address,
 ) -> Result<()> {
-    create_account_signed_unchecked(from, to, program, lamports, space, owner, &[])
+    // SAFETY: the caller upholds this function's contract, which is the callee's.
+    unsafe { create_account_signed_unchecked(from, to, program, lamports, space, owner, &[]) }
 }
 
-/// Plain `CreateAccount` with no prefund handling: fails with `AccountAlreadyInUse` if `to`
-/// already holds lamports. See `create_account_signed` for the checked, prefund-aware form.
-pub fn create_account_signed_unchecked(
+/// Plain `CreateAccount` with no borrow checks and no prefund handling: fails with
+/// `AccountAlreadyInUse` if `to` already holds lamports. See `create_account_signed` for the
+/// checked, prefund-aware form.
+///
+/// # Safety
+///
+/// Neither account may have its data or lamports borrowed (a live `Ref` or `RefMut`) while the
+/// call runs: nothing here checks it.
+pub unsafe fn create_account_signed_unchecked(
     from: CpiHandleMut<'_>,
     to: CpiHandleMut<'_>,
     program: CpiHandle<'_>,
@@ -75,27 +90,17 @@ pub fn create_account_signed_unchecked(
         return Err(crate::error::NaclacError::ProgramIdMismatch.into());
     }
 
-    let stable_accounts = [
-        StableAccountMeta {
-            pubkey: from.info.address(),
-            is_signer: true,
-            is_writable: true,
-        },
-        StableAccountMeta {
-            pubkey: to.info.address(),
-            is_signer: true,
-            is_writable: true,
-        },
-    ];
+    let plan = CreatePlan::plain(lamports);
+    let (order, _) = plan.accounts(&from.info, &to.info);
+    let accounts = order.map(|info| StableAccountMeta {
+        pubkey: info.address(),
+        is_signer: true,
+        is_writable: true,
+    });
+    let ix_data = plan.data(space, owner.as_array());
+    let instruction = StableInstruction::new(ID, &accounts, &ix_data);
 
-    let mut ix_data = [0u8; 52];
-    ix_data[0..4].copy_from_slice(&0u32.to_le_bytes());
-    ix_data[4..12].copy_from_slice(&lamports.to_le_bytes());
-    ix_data[12..20].copy_from_slice(&space.to_le_bytes());
-    ix_data[20..52].copy_from_slice(owner.as_ref());
-
-    let stable_ix = StableInstruction::new(ID, &stable_accounts, &ix_data);
-
+    // SAFETY: the infos live only for this call, and the handles keep the accounts alive.
     let unchecked_accounts = unsafe {
         [
             from.info.to_lifetime(),
@@ -105,7 +110,7 @@ pub fn create_account_signed_unchecked(
     };
 
     invoke_signed_raw(
-        &stable_ix,
+        &instruction,
         &unchecked_accounts,
         CpiSigner::as_seed_slices(signers),
     )
@@ -122,10 +127,9 @@ pub fn create_account(
     create_account_signed(from, to, program, lamports, space, owner, &[])
 }
 
-/// Checked creation: sends `CreateAccount` (0, `[from, to]`, `lamports`) when empty or
-/// `CreateAccountAllowPrefund` (13, `[to, from]`, saturating shortfall). Must match
-/// `solana_system_interface::instruction::SystemInstruction` byte-for-byte. Fails with
-/// `AccountBorrowFailed` if either account's lamports or data is borrowed.
+/// Checked, prefund-aware creation: the instruction [`CreatePlan::new`] picks for `to`'s current
+/// lamports. Fails with `AccountBorrowFailed`, without invoking, if any account it passes has its
+/// data or lamports borrowed.
 pub fn create_account_signed(
     from: CpiHandleMut<'_>,
     to: CpiHandleMut<'_>,
@@ -140,18 +144,10 @@ pub fn create_account_signed(
         .lamports
         .try_borrow()
         .map_err(|_| crate::prelude::ProgramError::AccountBorrowFailed)?;
-    let (discriminant, amount, first, second) = if current == 0 {
-        (0u32, lamports, &from.info, &to.info)
-    } else {
-        (
-            13u32,
-            lamports.saturating_sub(current),
-            &to.info,
-            &from.info,
-        )
-    };
+    let plan = CreatePlan::new(current, lamports);
+    let (order, count) = plan.accounts(&from.info, &to.info);
 
-    for info in [first, second] {
+    for info in &order[..count] {
         drop(
             info.lamports
                 .try_borrow_mut()
@@ -164,41 +160,24 @@ pub fn create_account_signed(
         );
     }
 
-    let accounts = [
-        StableAccountMeta {
-            pubkey: first.address(),
-            is_signer: true,
-            is_writable: true,
-        },
-        StableAccountMeta {
-            pubkey: second.address(),
-            is_signer: true,
-            is_writable: true,
-        },
-    ];
-    let mut ix_data = [0u8; 52];
-    ix_data[0..4].copy_from_slice(&discriminant.to_le_bytes());
-    ix_data[4..12].copy_from_slice(&amount.to_le_bytes());
-    ix_data[12..20].copy_from_slice(&space.to_le_bytes());
-    ix_data[20..52].copy_from_slice(owner.as_ref());
-    let instruction = StableInstruction::new(ID, &accounts, &ix_data);
+    let accounts = order.map(|info| StableAccountMeta {
+        pubkey: info.address(),
+        is_signer: true,
+        is_writable: true,
+    });
+    let ix_data = plan.data(space, owner.as_array());
+    let instruction = StableInstruction::new(ID, &accounts[..count], &ix_data);
 
-    // SAFETY: bitwise aliases of `first`/`second` as `AccountInfo`, matching
+    // SAFETY: bitwise aliases of the passed accounts as `AccountInfo`, matching
     // `UncheckedAccountData`'s layout. `ManuallyDrop` leaves `Rc` counts unchanged, and neither
     // alias escapes this call.
-    let infos = core::mem::ManuallyDrop::new(unsafe {
-        [
-            core::ptr::read(
-                first.data_ref() as *const crate::prelude::UncheckedAccountData
-                    as *const solana_account_info::AccountInfo<'static>,
-            ),
-            core::ptr::read(
-                second.data_ref() as *const crate::prelude::UncheckedAccountData
-                    as *const solana_account_info::AccountInfo<'static>,
-            ),
-        ]
-    });
-    invoke_signed_raw(&instruction, &*infos, CpiSigner::as_seed_slices(signers))
+    let infos = core::mem::ManuallyDrop::new(order.map(|info| unsafe {
+        core::ptr::read(
+            info.data_ref() as *const crate::prelude::UncheckedAccountData
+                as *const solana_account_info::AccountInfo<'static>,
+        )
+    }));
+    invoke_signed_raw(&instruction, &infos[..count], CpiSigner::as_seed_slices(signers))
 }
 
 #[cfg(test)]

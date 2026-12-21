@@ -34,6 +34,19 @@ pub(crate) fn program_marker_ident(ty: &Type) -> Option<String> {
     None
 }
 
+fn create_call(
+    field: &ParsedField,
+    checked: TokenStream,
+    unchecked: TokenStream,
+    args: TokenStream,
+) -> TokenStream {
+    if field.is_init_unchecked {
+        quote! { unsafe { #unchecked(#args) }?; }
+    } else {
+        quote! { #checked(#args)?; }
+    }
+}
+
 fn mark_created(field: &ParsedField) -> TokenStream {
     match crate::accounts::field::checks::created_flag(field) {
         Some(flag) => quote! { #flag = true; },

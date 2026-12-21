@@ -2,9 +2,7 @@
 
 use {
     super::*,
-    crate::prelude::{
-        Address, CpiHandle, ProgramError, UncheckedAccount, UncheckedAccountData,
-    },
+    crate::prelude::{Address, CpiHandle, ProgramError, UncheckedAccount, UncheckedAccountData},
     alloc::{boxed::Box, rc::Rc, vec},
     core::{cell::RefCell, marker::PhantomData},
     solana_instruction::{AccountMeta, Instruction},
@@ -74,8 +72,12 @@ fn the_borrow_checks_are_the_ones_invoke_signed_makes() {
         assert!(check().is_err());
     }
     {
-        let _exclusive = to.info.lamports.borrow_mut();
+        let _exclusive = from.info.lamports.borrow_mut();
         assert!(check().is_err());
+    }
+    {
+        let _exclusive = to.info.lamports.borrow_mut();
+        assert!(check() == Ok(()));
     }
     {
         let _shared = to.info.data.borrow();
@@ -123,8 +125,7 @@ fn the_maximum_is_accepted_and_one_more_is_rejected() {
     let program = handle(0xEE);
     let accounts = [account(handle(1), true); MAX_PAIRED_ACCOUNTS + 1];
     assert!(
-        invoke_signed_paired_slice(program, &accounts[..MAX_PAIRED_ACCOUNTS], &[], &[])
-            == Ok(())
+        invoke_signed_paired_slice(program, &accounts[..MAX_PAIRED_ACCOUNTS], &[], &[]) == Ok(())
     );
     assert!(
         invoke_signed_paired_slice(program, &accounts, &[], &[])

@@ -39,7 +39,6 @@ macro_rules! impl_naclac_pod {
         )*
     };
 }
-pub use impl_naclac_pod;
 
 impl<T: NaclacPod> NaclacPod for Option<T> {
     #[inline(always)]

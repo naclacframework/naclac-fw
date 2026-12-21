@@ -344,7 +344,7 @@ pub unsafe fn skip_accounts(input: *mut u8, num_accounts: usize) -> *mut u8 {
 pub unsafe fn parse_ix_context(
     input: *mut u8,
     num_accounts: usize,
-) -> Result<(&'static pinocchio::Address, &'static [u8]), pinocchio::error::ProgramError> {
+) -> (&'static pinocchio::Address, &'static [u8]) {
     let mut ptr = skip_accounts(input, num_accounts);
 
     let ix_data_len = *(ptr as *const u64) as usize;
@@ -355,7 +355,7 @@ pub unsafe fn parse_ix_context(
 
     let program_id: &'static pinocchio::Address = &*(ptr as *const pinocchio::Address);
 
-    Ok((program_id, ix_data))
+    (program_id, ix_data)
 }
 
 #[cfg(test)]

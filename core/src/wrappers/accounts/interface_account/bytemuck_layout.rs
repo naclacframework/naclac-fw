@@ -1,3 +1,5 @@
+//! `InterfaceAccount<T>` (typed account accepting any of several owners) for the zero-copy bytemuck layout.
+
 use {
     crate::{
         prelude::{Address, NaclacError, Owner, UncheckedAccount},
@@ -22,7 +24,6 @@ pub struct InterfaceAccount<T: NaclacZeroCopy> {
 unsafe impl<T: NaclacZeroCopy + Send> Send for InterfaceAccount<T> {}
 unsafe impl<T: NaclacZeroCopy + Sync> Sync for InterfaceAccount<T> {}
 
-#[cfg(feature = "pinocchio")]
 impl<T: NaclacZeroCopy> Clone for InterfaceAccount<T> {
     #[inline(always)]
     fn clone(&self) -> Self {
@@ -30,20 +31,6 @@ impl<T: NaclacZeroCopy> Clone for InterfaceAccount<T> {
     }
 }
 
-#[cfg(not(feature = "pinocchio"))]
-impl<T: NaclacZeroCopy> Clone for InterfaceAccount<T> {
-    #[inline(always)]
-    fn clone(&self) -> Self {
-        Self {
-            info: self.info,
-            header_ptr: self.header_ptr,
-            index: self.index,
-            _phantom: PhantomData,
-        }
-    }
-}
-
-#[cfg(feature = "pinocchio")]
 impl<T: NaclacZeroCopy> Copy for InterfaceAccount<T> {}
 
 impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> InterfaceAccount<T> {
@@ -54,13 +41,20 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> InterfaceAcco
 
         #[cfg(not(feature = "pinocchio"))]
         {
-            let data = info.try_borrow_data()?;
-            let _: &T =
-                T::load(&data).map_err(|_| NaclacError::InvalidAccountDiscriminator.err(index))?;
-            T::check_stored(&data)?;
-            T::validate_interface_layout(&data[disc_len..]).map_err(|e| e.err(index))?;
-            // SAFETY: as in `Account<T>::try_from`; runtime keeps account data unmoved.
-            header_ptr = unsafe { (data.as_ptr() as *mut u8).add(disc_len) as *mut T };
+            {
+                let data = info.try_borrow_data()?;
+                if T::load(&data).is_err() {
+                    return Err(NaclacError::InvalidAccountDiscriminator.err(index));
+                }
+                T::check_stored(&data)?;
+                T::validate_interface_layout(&data[disc_len..]).map_err(|e| e.err(index))?;
+            }
+            // SAFETY: the borrow check above passed and its guard is gone, so no reference to the
+            // data is live. The pointer comes from the account's own `&mut [u8]` through
+            // `addr_of_mut!`, which creates no reference, so writes through it are allowed. It
+            // stays valid for the instruction: the runtime does not move account data during one.
+            let base = unsafe { core::ptr::addr_of_mut!(**info.data.as_ptr()) } as *mut u8;
+            header_ptr = unsafe { base.add(disc_len) } as *mut T;
         }
 
         #[cfg(feature = "pinocchio")]

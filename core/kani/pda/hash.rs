@@ -61,6 +61,9 @@ fn prove_set_bump_changes_only_the_bump_entry() {
     assert!(inputs.len() == 4);
     assert!(core::ptr::eq(inputs[0].as_ptr(), s0.as_ptr()));
     assert!(inputs[1].len() == 1 && inputs[1][0] == second);
-    assert!(core::ptr::eq(inputs[2].as_ptr(), program_id.as_ref().as_ptr()));
+    assert!(core::ptr::eq(
+        inputs[2].as_ptr(),
+        program_id.as_ref().as_ptr()
+    ));
     assert!(inputs[3].len() == b"ProgramDerivedAddress".len());
 }

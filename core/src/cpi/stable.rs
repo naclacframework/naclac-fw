@@ -97,6 +97,18 @@ pub(crate) fn check_borrows<'a>(
     Ok(())
 }
 
+/// [`check_borrows`] for the writable accounts only, the check pinocchio's
+/// `invoke_signed_with_bounds` makes. A CPI cannot change a read-only account, so a borrow of one
+/// held across the call aliases nothing. `cpi::sdk::invoke_signed` keeps the full check, as
+/// `solana_cpi` does.
+#[inline(always)]
+pub(crate) fn check_writable_borrows<'a>(
+    accounts: impl Iterator<Item = (&'a solana_address::Address, bool)>,
+    unchecked_accounts: &[AccountInfo<'_>],
+) -> solana_program_error::ProgramResult {
+    check_borrows(accounts.filter(|(_, is_writable)| *is_writable), unchecked_accounts)
+}
+
 /// Invokes via `sol_invoke_signed_rust` without borrow checks; uses
 /// `solana_define_syscall` because SBPF v3 requires syscall stubs.
 #[inline(always)]

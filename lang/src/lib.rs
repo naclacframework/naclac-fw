@@ -2,7 +2,7 @@
 
 #[cfg(all(feature = "solana", feature = "pinocchio"))]
 compile_error!(
-    "naclac-lang: the `solana` and `pinocchio` runtimes are mutually exclusive. `pinocchio` is \
+    "Naclac Error: the `solana` and `pinocchio` runtimes are mutually exclusive. `pinocchio` is \
      the default; a program that selects `solana` must set `default-features = false` on its \
      `naclac-lang` dependency."
 );
@@ -40,7 +40,9 @@ macro_rules! __naclac_nostd_panic {
 }
 
 #[cfg(all(feature = "token", not(any(feature = "solana", feature = "pinocchio"))))]
-compile_error!("the `token` feature requires `solana` or `pinocchio` to also be enabled");
+compile_error!(
+    "Naclac Error: the `token` feature requires `solana` or `pinocchio` to also be enabled."
+);
 
 #[cfg(feature = "token")]
 pub use naclac_token::{associated_token, constraints as token_constraints, token};
@@ -49,13 +51,15 @@ pub use naclac_token::{associated_token, constraints as token_constraints, token
     feature = "metadata",
     not(any(feature = "solana", feature = "pinocchio"))
 ))]
-compile_error!("the `metadata` feature requires `solana` or `pinocchio` to also be enabled");
+compile_error!(
+    "Naclac Error: the `metadata` feature requires `solana` or `pinocchio` to also be enabled."
+);
 
 #[cfg(feature = "metadata")]
 pub use naclac_metadata as metadata;
 
 /// Re-exported so `naclac-derive`' generated `idl-build` code
-/// (`naclac_lang::naclac_idl::...`) resolves in the calling program crate —
+/// (`naclac_lang::naclac_idl::...`) resolves in the calling program crate:
 /// a proc-macro's own dependencies (naclac-derive') are never visible to the
 /// code it generates, only this crate's are.
 #[cfg(feature = "idl-build")]

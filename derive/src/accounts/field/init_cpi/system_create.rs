@@ -62,16 +62,33 @@ pub(super) fn tokens(ctx: &InitCtx) -> TokenStream {
     } else {
         quote! {}
     };
-    let create_call_solana = if field.is_init_unchecked {
-        quote! { naclac_lang::prelude::system_program::create_account_signed_unchecked }
-    } else {
-        quote! { naclac_lang::prelude::system_program::create_account_signed }
-    };
-    let create_call_pinocchio = if field.is_init_unchecked {
-        quote! { naclac_lang::prelude::system_program::create_account_unchecked_for_init }
-    } else {
-        quote! { naclac_lang::prelude::system_program::create_account_checked_for_init }
-    };
+    let create_call_solana = super::create_call(
+        field,
+        quote! { naclac_lang::prelude::system_program::create_account_signed },
+        quote! { naclac_lang::prelude::system_program::create_account_signed_unchecked },
+        quote! {
+            naclac_lang::prelude::CpiHandleMut { info: __payer_info_wrapper, _phantom: core::marker::PhantomData },
+            naclac_lang::prelude::CpiHandleMut { info: info.clone(), _phantom: core::marker::PhantomData },
+            naclac_lang::prelude::CpiHandle { info: __sys_info.clone(), _phantom: core::marker::PhantomData },
+            lamports,
+            (#space_tokens) as u64,
+            program_id,
+            create_signer_seeds,
+        },
+    );
+    let create_call_pinocchio = super::create_call(
+        field,
+        quote! { naclac_lang::prelude::system_program::create_account_checked_for_init },
+        quote! { naclac_lang::prelude::system_program::create_account_unchecked_for_init },
+        quote! {
+            &__payer_info.view,
+            &info.view,
+            __lamports,
+            __space as u64,
+            program_id,
+            create_signer_seeds,
+        },
+    );
 
     quote! {
         let __disc_len: usize =
@@ -125,15 +142,7 @@ pub(super) fn tokens(ctx: &InitCtx) -> TokenStream {
                 let __payer_info_wrapper = naclac_lang::prelude::ToUncheckedAccount::to_unchecked_account(#payer_ref);
 
                 if info.data_is_empty()? {
-                    #create_call_solana(
-                        naclac_lang::prelude::CpiHandleMut { info: __payer_info_wrapper, _phantom: core::marker::PhantomData },
-                        naclac_lang::prelude::CpiHandleMut { info: info.clone(), _phantom: core::marker::PhantomData },
-                        naclac_lang::prelude::CpiHandle { info: __sys_info.clone(), _phantom: core::marker::PhantomData },
-                        lamports,
-                        (#space_tokens) as u64,
-                        program_id,
-                        create_signer_seeds,
-                    )?;
+                    #create_call_solana
                 } else {
                     #owner_check
                 }
@@ -160,14 +169,7 @@ pub(super) fn tokens(ctx: &InitCtx) -> TokenStream {
                 if info.data_is_empty()? {
                     let __space = (#space_tokens) as usize;
                     let __lamports = __naclac_rent.minimum_balance(__space)?;
-                    #create_call_pinocchio(
-                        &__payer_info.view,
-                        &info.view,
-                        __lamports,
-                        __space as u64,
-                        program_id,
-                        create_signer_seeds,
-                    )?;
+                    #create_call_pinocchio
                 } else {
                     #owner_check
                 }

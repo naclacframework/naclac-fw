@@ -1,3 +1,5 @@
+//! `Account<T>` (owner-checked typed account) for the zero-copy bytemuck layout.
+
 use {
     crate::{
         prelude::{Address, NaclacError, UncheckedAccount},
@@ -21,7 +23,6 @@ pub struct Account<T: NaclacZeroCopy> {
 unsafe impl<T: NaclacZeroCopy + Send> Send for Account<T> {}
 unsafe impl<T: NaclacZeroCopy + Sync> Sync for Account<T> {}
 
-#[cfg(feature = "pinocchio")]
 impl<T: NaclacZeroCopy> Clone for Account<T> {
     #[inline(always)]
     fn clone(&self) -> Self {
@@ -29,19 +30,6 @@ impl<T: NaclacZeroCopy> Clone for Account<T> {
     }
 }
 
-#[cfg(not(feature = "pinocchio"))]
-impl<T: NaclacZeroCopy> Clone for Account<T> {
-    #[inline(always)]
-    fn clone(&self) -> Self {
-        Self {
-            info: self.info,
-            header_ptr: self.header_ptr,
-            _phantom: PhantomData,
-        }
-    }
-}
-
-#[cfg(feature = "pinocchio")]
 impl<T: NaclacZeroCopy> Copy for Account<T> {}
 
 impl<T: NaclacZeroCopy> Account<T> {
@@ -54,13 +42,19 @@ impl<T: NaclacZeroCopy> Account<T> {
 
         #[cfg(not(feature = "pinocchio"))]
         {
-            let data = info.try_borrow_data()?;
-            let _: &T =
-                T::load(&data).map_err(|_| NaclacError::InvalidAccountDiscriminator.err(index))?;
-            T::check_stored(&data)?;
-            // SAFETY: runtime keeps account data unmoved for the instruction. Note: derived from a
-            // shared borrow and cast to `*mut` for `DerefMut`, violating Rust aliasing rules.
-            header_ptr = unsafe { (data.as_ptr() as *mut u8).add(disc_len) as *mut T };
+            {
+                let data = info.try_borrow_data()?;
+                if T::load(&data).is_err() {
+                    return Err(NaclacError::InvalidAccountDiscriminator.err(index));
+                }
+                T::check_stored(&data)?;
+            }
+            // SAFETY: the borrow check above passed and its guard is gone, so no reference to the
+            // data is live. The pointer comes from the account's own `&mut [u8]` through
+            // `addr_of_mut!`, which creates no reference, so writes through it are allowed. It
+            // stays valid for the instruction: the runtime does not move account data during one.
+            let base = unsafe { core::ptr::addr_of_mut!(**info.data.as_ptr()) } as *mut u8;
+            header_ptr = unsafe { base.add(disc_len) } as *mut T;
         }
 
         #[cfg(feature = "pinocchio")]

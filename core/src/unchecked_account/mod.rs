@@ -17,8 +17,7 @@ pub type AccountType = UncheckedAccount;
 pub fn next_unchecked_account<'a, I: Iterator<Item = &'a UncheckedAccount>>(
     iter: &mut I,
 ) -> core::result::Result<&'a UncheckedAccount, ProgramError> {
-    iter.next()
-        .ok_or(NaclacError::NotEnoughAccountKeys.err(0))
+    iter.next().ok_or(NaclacError::NotEnoughAccountKeys.err(0))
 }
 
 #[cfg(test)]

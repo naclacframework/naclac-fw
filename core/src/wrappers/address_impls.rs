@@ -1,6 +1,8 @@
 //! `ToAddress` and `AsRefByteSlice` for the plain types a seed or an address argument is
 //! written with.
 
+#[cfg(feature = "pinocchio")]
+use crate::prelude::PinocchioAddress;
 use {
     super::{AsRefByteSlice, ToAddress},
     crate::prelude::Address,

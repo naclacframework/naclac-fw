@@ -18,13 +18,7 @@ enum Record {
     Duplicate(u8),
 }
 
-fn account(
-    key: u8,
-    signer: bool,
-    writable: bool,
-    lamports: u64,
-    data: &'static [u8],
-) -> Record {
+fn account(key: u8, signer: bool, writable: bool, lamports: u64, data: &'static [u8]) -> Record {
     Record::Account {
         key,
         owner: 0xA0u8.wrapping_add(key),
@@ -171,8 +165,7 @@ fn by_pointer_comparison(
     let (mut involved, mut repeating) = (Vec::new(), Vec::new());
     for i in 0..accounts.len() {
         for j in 0..i {
-            if core::ptr::eq(accounts[i].key, accounts[j].key) && accounts[i].key != program_id
-            {
+            if core::ptr::eq(accounts[i].key, accounts[j].key) && accounts[i].key != program_id {
                 for slot in [i, j] {
                     if !involved.contains(&slot) {
                         involved.push(slot);

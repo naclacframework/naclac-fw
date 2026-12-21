@@ -11,7 +11,6 @@ use crate::{
     wrappers::Ids,
 };
 
-#[derive(Clone)]
 pub struct Interface<T: Clone = ()> {
     #[cfg(not(feature = "pinocchio"))]
     pub info: UncheckedAccount,
@@ -19,6 +18,15 @@ pub struct Interface<T: Clone = ()> {
     pub view: ::pinocchio::AccountView,
     pub _phantom: core::marker::PhantomData<T>,
 }
+
+impl<T: Clone> Clone for Interface<T> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: Clone> Copy for Interface<T> {}
 
 #[derive(Clone, Copy)]
 pub struct TokenInterface;
