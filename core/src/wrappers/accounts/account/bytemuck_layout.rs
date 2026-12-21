@@ -1,0 +1,201 @@
+use {
+    crate::{
+        prelude::{Address, NaclacError, UncheckedAccount},
+        wrappers::{accounts::NaclacZeroCopy, Owner, ToUncheckedAccount},
+    },
+    core::{
+        marker::PhantomData,
+        ops::{Deref, DerefMut},
+    },
+};
+
+/// Zero-copy account; validates discriminator and size once and holds a data pointer.
+pub struct Account<T: NaclacZeroCopy> {
+    pub info: UncheckedAccount,
+    /// Points `disc_len` bytes into account data (runtime does not move it during an instruction).
+    header_ptr: *mut T,
+    pub _phantom: PhantomData<T>,
+}
+
+// SAFETY: Solana SBF is single-threaded, so `header_ptr` cannot race across threads.
+unsafe impl<T: NaclacZeroCopy + Send> Send for Account<T> {}
+unsafe impl<T: NaclacZeroCopy + Sync> Sync for Account<T> {}
+
+#[cfg(feature = "pinocchio")]
+impl<T: NaclacZeroCopy> Clone for Account<T> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+#[cfg(not(feature = "pinocchio"))]
+impl<T: NaclacZeroCopy> Clone for Account<T> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        Self {
+            info: self.info,
+            header_ptr: self.header_ptr,
+            _phantom: PhantomData,
+        }
+    }
+}
+
+#[cfg(feature = "pinocchio")]
+impl<T: NaclacZeroCopy> Copy for Account<T> {}
+
+impl<T: NaclacZeroCopy> Account<T> {
+    /// Validates discriminator and size once; callers must check owner unless
+    /// `T::validate_account` does.
+    pub fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
+        T::validate_account(info, index)?;
+        let header_ptr: *mut T;
+        let disc_len = T::DISCRIMINATOR.len();
+
+        #[cfg(not(feature = "pinocchio"))]
+        {
+            let data = info.try_borrow_data()?;
+            let _: &T =
+                T::load(&data).map_err(|_| NaclacError::InvalidAccountDiscriminator.err(index))?;
+            T::check_stored(&data)?;
+            // SAFETY: runtime keeps account data unmoved for the instruction. Note: derived from a
+            // shared borrow and cast to `*mut` for `DerefMut`, violating Rust aliasing rules.
+            header_ptr = unsafe { (data.as_ptr() as *mut u8).add(disc_len) as *mut T };
+        }
+
+        #[cfg(feature = "pinocchio")]
+        {
+            let data = info.data();
+            let _: &T =
+                T::load(data).map_err(|_| NaclacError::InvalidAccountDiscriminator.err(index))?;
+            T::check_stored(data)?;
+            // SAFETY: runtime keeps `data_ptr()` unmoved for the instruction.
+            header_ptr = unsafe { info.view.data_ptr().add(disc_len) as *mut T };
+        }
+
+        Ok(Self {
+            info: *info,
+            header_ptr,
+            _phantom: PhantomData,
+        })
+    }
+
+    /// Same as `try_from` because mutability does not prove the account's type.
+    #[inline(always)]
+    pub fn try_from_mut(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
+        Self::try_from(info, index)
+    }
+}
+
+impl<T: NaclacZeroCopy> Deref for Account<T> {
+    type Target = T;
+
+    #[inline(always)]
+    fn deref(&self) -> &T {
+        // SAFETY: validated in `try_from`; account data stays unmoved for the instruction.
+        unsafe { &*self.header_ptr }
+    }
+}
+
+impl<T: NaclacZeroCopy> DerefMut for Account<T> {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: as in `Deref`; `load_and_validate` enforces writability before construction.
+        unsafe { &mut *self.header_ptr }
+    }
+}
+
+impl<T: NaclacZeroCopy> ToUncheckedAccount for Account<T> {
+    #[inline(always)]
+    fn to_unchecked_account(&self) -> UncheckedAccount {
+        self.info
+    }
+}
+
+#[cfg(not(feature = "pinocchio"))]
+impl<T: NaclacZeroCopy> crate::wrappers::ToUncheckedAccounts for Account<T> {
+    fn to_unchecked_accounts(&self) -> crate::prelude::Vec<UncheckedAccount> {
+        crate::prelude::vec![self.info]
+    }
+}
+
+impl<T: NaclacZeroCopy> Owner for Account<T> {
+    #[inline(always)]
+    fn program_owner(&self) -> Address {
+        crate::prelude::Owner::program_owner(&self.info)
+    }
+}
+
+impl<T: NaclacZeroCopy> crate::wrappers::ToAddress for Account<T> {
+    #[inline(always)]
+    fn address(&self) -> Address {
+        self.info.address()
+    }
+}
+
+impl<T: NaclacZeroCopy> Account<T> {
+    pub fn sub_lamports(&self, amount: u64) -> crate::prelude::Result<()> {
+        self.info.sub_lamports(amount)
+    }
+
+    pub fn add_lamports(&self, amount: u64) -> crate::prelude::Result<()> {
+        self.info.add_lamports(amount)
+    }
+
+    pub fn address(&self) -> Address {
+        self.info.address()
+    }
+}
+
+impl<'a, T: NaclacZeroCopy> crate::wrappers::cpi_handle::ToCpiHandle<'a> for Account<T> {
+    #[inline(always)]
+    fn to_cpi_handle(&'a self) -> crate::wrappers::cpi_handle::CpiHandle<'a> {
+        crate::wrappers::cpi_handle::ToCpiHandle::to_cpi_handle(&self.info)
+    }
+}
+
+impl<'a, T: NaclacZeroCopy> crate::wrappers::cpi_handle::ToCpiHandleMut<'a> for Account<T> {
+    #[inline(always)]
+    fn to_cpi_handle_mut(&'a mut self) -> crate::wrappers::cpi_handle::CpiHandleMut<'a> {
+        crate::wrappers::cpi_handle::ToCpiHandleMut::to_cpi_handle_mut(&mut self.info)
+    }
+}
+
+impl<T: NaclacZeroCopy> crate::wrappers::AsRefByteSlice for Account<T> {
+    fn as_ref_byte_slice(&self) -> &[u8] {
+        #[cfg(feature = "pinocchio")]
+        {
+            self.info.view.address().as_ref()
+        }
+        #[cfg(not(feature = "pinocchio"))]
+        {
+            self.info.key.as_ref()
+        }
+    }
+}
+
+impl<T: NaclacZeroCopy> crate::wrappers::NaclacAccount for Account<T> {
+    const PROGRAM_OWNED: bool = <T as crate::wrappers::Discriminator>::PROGRAM_OWNED;
+    const OWNER_VALIDATED: bool = true;
+    const CARRIES_DATA: bool = true;
+
+    #[inline(always)]
+    fn stored_bump(&self) -> Option<u8> {
+        <T as crate::wrappers::Discriminator>::stored_bump(self)
+    }
+
+    #[inline(always)]
+    fn store_bump(&mut self, bump: u8) {
+        <T as crate::wrappers::Discriminator>::store_bump(self, bump)
+    }
+
+    #[inline(always)]
+    fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
+        Self::try_from(info, index)
+    }
+
+    #[inline(always)]
+    fn try_from_mut(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
+        Self::try_from_mut(info, index)
+    }
+}

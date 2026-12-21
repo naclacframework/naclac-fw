@@ -1,13 +1,9 @@
-//! # Borsh Event Emission
-//!
-//! Handles event logging for standard Solana programs using heap-allocated `Vec`s
-//! and Borsh serialization.
+//! Logs a Borsh-encoded event on the Solana runtime.
 
 use crate::prelude::borsh::{self, BorshSerialize};
 
-/// Logs `discriminator` followed by the Borsh encoding of `event` as a single
-/// data field, using one allocation of exactly that size. Borsh gives no
-/// compile-time size for a type, so every Borsh event is framed on the heap.
+/// Logs `discriminator ++ borsh(event)` as one field in a single heap allocation
+/// (Borsh has no compile-time size).
 pub fn emit<T: BorshSerialize>(event: &T, discriminator: &[u8]) {
     let payload_len = borsh::object_length(event).unwrap_or_else(|_| {
         panic!("event serialization is infallible for all currently-supported field types")

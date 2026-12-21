@@ -1,0 +1,36 @@
+//! Unit tests for `src/pda/search.rs`. The functions that call the curve syscall cannot run on
+//! a host, so these cover the ones that only hash.
+
+use {
+    super::{derive_program_address, find_bump_for_address},
+    crate::prelude::Address,
+};
+
+const PROGRAM: Address = Address::new_from_array([7u8; 32]);
+
+#[test]
+fn derive_program_address_matches_the_sdk_at_the_canonical_bump() {
+    let seeds: [&[u8]; 2] = [b"vault", &[1, 2, 3]];
+    let (expected, bump) = Address::find_program_address(&seeds, &PROGRAM);
+    assert!(derive_program_address(&seeds, bump, &PROGRAM) == expected);
+}
+
+#[test]
+fn find_bump_for_address_returns_the_canonical_bump_of_a_pda() {
+    let seeds: [&[u8]; 2] = [b"vault", &[1, 2, 3]];
+    let (expected, bump) = Address::find_program_address(&seeds, &PROGRAM);
+    assert!(find_bump_for_address(&seeds, &PROGRAM, &expected) == Some(bump));
+}
+
+#[test]
+fn find_bump_for_address_returns_none_for_an_address_the_seeds_do_not_derive() {
+    let seeds: [&[u8]; 1] = [b"vault"];
+    let other = Address::new_from_array([9u8; 32]);
+    assert!(find_bump_for_address(&seeds, &PROGRAM, &other).is_none());
+}
+
+#[test]
+fn find_bump_for_address_works_with_no_seeds() {
+    let (expected, bump) = Address::find_program_address(&[], &PROGRAM);
+    assert!(find_bump_for_address(&[], &PROGRAM, &expected) == Some(bump));
+}

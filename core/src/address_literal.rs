@@ -1,8 +1,5 @@
-//! Compile-time validation of a program address written as a base58 string,
-//! used by `declare_id!`. The decoder behind `address!` accepts strings that
-//! are not the canonical encoding of 32 bytes (a string of 41 `1`s decodes to
-//! the all-zero address), so the address a program declares is checked here
-//! as well. Evaluated only in a `const` item: it costs nothing at runtime.
+//! Compile-time canonical base58 check for 32-byte program addresses used by
+//! `declare_id!` (the decoder behind `address!` accepts non-canonical strings).
 
 const ALPHABET: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
@@ -17,10 +14,8 @@ const fn digit_of(character: u8) -> u8 {
     panic!("`declare_id!`: the address contains a character that is not base58");
 }
 
-/// Panics unless `address` is the canonical base58 encoding of exactly 32
-/// bytes: every character is base58, the value fits in 32 bytes, and the
-/// number of leading `1` characters equals the number of leading zero bytes
-/// (which also fixes the byte count at 32).
+/// Panics unless `address` is canonical 32-byte base58 (matching leading `1`s
+/// and leading zero bytes).
 pub const fn assert_program_address(address: &str) {
     let characters = address.as_bytes();
     // `value[0]` stays zero unless the number needs more than 32 bytes.
@@ -62,48 +57,5 @@ pub const fn assert_program_address(address: &str) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::assert_program_address;
-
-    #[test]
-    fn real_addresses_are_accepted() {
-        for address in [
-            "11111111111111111111111111111111",
-            "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-            "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
-            "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
-        ] {
-            assert_program_address(address);
-        }
-    }
-
-    #[test]
-    #[should_panic(expected = "not the canonical base58 encoding")]
-    fn too_many_leading_ones_are_rejected() {
-        assert_program_address("11111111111111111111111111111111111111111");
-    }
-
-    #[test]
-    #[should_panic(expected = "not the canonical base58 encoding")]
-    fn a_value_shorter_than_32_bytes_is_rejected() {
-        assert_program_address("2");
-    }
-
-    #[test]
-    #[should_panic(expected = "not the canonical base58 encoding")]
-    fn an_empty_address_is_rejected() {
-        assert_program_address("");
-    }
-
-    #[test]
-    #[should_panic(expected = "longer than 32 bytes")]
-    fn a_value_over_32_bytes_is_rejected() {
-        assert_program_address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DAzzz");
-    }
-
-    #[test]
-    #[should_panic(expected = "not base58")]
-    fn a_character_outside_base58_is_rejected() {
-        assert_program_address("0okenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
-    }
-}
+#[path = "../tests/unit/address_literal.rs"]
+mod tests;

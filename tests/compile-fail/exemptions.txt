@@ -30,11 +30,11 @@ the type `{name}` has the name naclac's IDL gives an `Opt<T>` || covered-by test
 a typed `seeds` is called as `Type::seeds(..)`. || reason unreachable: parse_pda_seeds builds a typed seeds call only when the callee is a path of two or more segments (is_seeds_function in derive/src/accounts/field/parser/attrs.rs), so the callee is always a path expression.
 a seed path must have at least one segment. || reason unreachable: a path expression the parser accepts always has at least one segment, so segments.last() cannot be None.
 the IDL account `{}` has no discriminator. || reason unreachable: an account registers its type and its discriminator together, and only when it has a discriminator (derive/src/account/idl_build.rs), so every struct in the account types has one.
-naclac-core: select a runtime || covered-by tests/compile-fail/tests/diagnostics.rs::a_build_with_no_runtime_is_rejected
-naclac-core: the `borsh` and `wincode` features are mutually exclusive || covered-by tests/compile-fail/tests/diagnostics.rs::borsh_and_wincode_together_are_rejected
-naclac-core: the `bytemuck` and `borsh` features are mutually exclusive || covered-by tests/compile-fail/tests/diagnostics.rs::bytemuck_and_borsh_together_are_rejected
-naclac-core: the `bytemuck` and `wincode` features are mutually exclusive || covered-by tests/compile-fail/tests/diagnostics.rs::bytemuck_and_wincode_together_are_rejected
-naclac-core: the `borsh` feature is not available with the `pinocchio` runtime || covered-by tests/compile-fail/tests/diagnostics.rs::borsh_on_the_pinocchio_runtime_is_rejected
+no runtime is enabled. || covered-by tests/compile-fail/tests/diagnostics.rs::a_build_with_no_runtime_is_rejected
+the `borsh` and `wincode` features are mutually exclusive || covered-by tests/compile-fail/tests/diagnostics.rs::borsh_and_wincode_together_are_rejected
+the `bytemuck` and `borsh` features are mutually exclusive || covered-by tests/compile-fail/tests/diagnostics.rs::bytemuck_and_borsh_together_are_rejected
+the `bytemuck` and `wincode` features are mutually exclusive || covered-by tests/compile-fail/tests/diagnostics.rs::bytemuck_and_wincode_together_are_rejected
+the `borsh` feature is not available with the `pinocchio` runtime || covered-by tests/compile-fail/tests/diagnostics.rs::borsh_on_the_pinocchio_runtime_is_rejected
 naclac-lang: the `solana` and `pinocchio` runtimes are mutually exclusive || covered-by tests/compile-fail/tests/diagnostics.rs::both_runtimes_together_are_rejected
 the `token` feature requires `solana` or `pinocchio` to also be enabled || reason unreachable: naclac-core is a dependency of naclac-lang and rejects a build with no runtime first, and naclac-token is a workspace dependency with default-features = false, so it supplies none either; naclac-lang is never compiled in that case (checked in CI: building with only `token` stops in naclac-core).
 the `metadata` feature requires `solana` or `pinocchio` to also be enabled || reason unreachable: the same as the `token` check, since naclac-metadata is also a workspace dependency with default-features = false and naclac-core rejects the build first.
@@ -48,5 +48,7 @@ no address check is emitted for this field, so its type must check the program i
 `&[u8]` argument '{name}' takes the rest of the instruction || covered-by derive/tests/unit/program/handler/args.rs::a_slice_argument_that_is_not_last_is_a_compile_error
 the `Remaining` field must be named. || reason unreachable: #[derive(Accounts)] rejects tuple structs first (derive/src/accounts/mod.rs), so every field, the `Remaining` one included, has an ident.
 the program's account lookup array is smaller than this instruction's accounts struct needs. || reason unreachable: the array is sized by `max_lookup_slots` over every handler's accounts struct, so it always fits each one.
-this Accounts struct declares so many accounts that its `Remaining` field has no room. || covered-by core/src/cursor.rs::a_remaining_field_after_255_declared_accounts_has_no_room
+this Accounts struct declares so many accounts that its `Remaining` field has no room. || covered-by core/tests/unit/cursor/slots.rs::a_remaining_field_after_255_declared_accounts_has_no_room
 naclac-syn's default #[error_code] offset differs from USER_ERROR_BASE. || reason reached only when naclac-syn's DEFAULT_ERROR_OFFSET and naclac-lang's USER_ERROR_BASE disagree, which no user input can cause.
+`emit_cpi!` needs the handler's accounts struct to carry `#[event_cpi]` || covered-by tests/compile-fail/tests/diagnostics.rs::emit_cpi_without_event_cpi_names_the_missing_attribute
+`{Self}` has no known maximum serialized size || covered-by tests/compile-fail/tests/diagnostics.rs::a_struct_without_defined_type_has_no_known_maximum_size

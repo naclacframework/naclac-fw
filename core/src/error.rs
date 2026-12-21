@@ -1,18 +1,12 @@
-//! # Naclac Error Framework
-//!
-//! Provides the core error enumeration used throughout the Naclac framework.
-//! These errors are automatically mapped to native `ProgramError::Custom` codes
-//! `FRAMEWORK_ERROR_BASE + account_index * 100 + error_type`.
+//! The framework error enum and the `ProgramError::Custom` code each variant maps to:
+//! `FRAMEWORK_ERROR_BASE + account_index * 100 + variant`.
 
 use crate::prelude::ProgramError;
 
-/// First code `#[error_code]` assigns to a user error variant.
+/// User error range start (`#[error_code]`).
 pub const USER_ERROR_BASE: u32 = 6000;
 
-/// Base of every framework error code. Every user error code
-/// (`USER_ERROR_BASE + discriminant`) must stay below this, or a user error
-/// becomes indistinguishable from a framework error; `#[error_code]`
-/// enforces that at compile time.
+/// Framework error base; `#[error_code]` keeps user codes strictly below this.
 pub const FRAMEWORK_ERROR_BASE: u32 = 10_000;
 
 #[cfg_attr(feature = "debug-mode", derive(Debug))]
@@ -57,15 +51,11 @@ pub enum NaclacError {
     ConstraintMintFreezeAuthority = 39,
 }
 
-/// Largest account index a framework error code can name. The runtime
-/// allows at most 255 accounts per instruction, and `naclac-client` decodes
-/// indices up to this value.
+/// Max account index encoded in error codes; matches `naclac-client`.
 pub const MAX_ERROR_ACCOUNT_INDEX: usize = 255;
 
 impl NaclacError {
-    /// `FRAMEWORK_ERROR_BASE + index * 100 + error_type`, with `index`
-    /// clamped to [`MAX_ERROR_ACCOUNT_INDEX`] so the arithmetic cannot
-    /// overflow.
+    /// Clamps `index` to [`MAX_ERROR_ACCOUNT_INDEX`] so the code cannot overflow.
     pub const fn to_code(self, index: usize) -> u32 {
         let index = if index > MAX_ERROR_ACCOUNT_INDEX {
             MAX_ERROR_ACCOUNT_INDEX
@@ -97,27 +87,5 @@ impl From<NaclacError> for ProgramError {
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-    use super::*;
-
-    /// Proves `to_code` never panics for any `index`, and that its result
-    /// is the documented formula on the clamped index and always lies
-    /// inside the range `naclac-client` decodes as a framework error.
-    #[kani::proof]
-    fn prove_to_code_is_total_and_in_decoder_range() {
-        let index: usize = kani::any();
-        let error: NaclacError = if kani::any() {
-            NaclacError::ConstraintMut
-        } else {
-            NaclacError::TooManyAccountEntries
-        };
-        let code = error.to_code(index);
-        let clamped = if index > MAX_ERROR_ACCOUNT_INDEX {
-            MAX_ERROR_ACCOUNT_INDEX
-        } else {
-            index
-        };
-        assert_eq!(code, 10_000 + (clamped as u32) * 100 + (error as u32));
-        assert!(code >= FRAMEWORK_ERROR_BASE && code < FRAMEWORK_ERROR_BASE + 256 * 100);
-    }
-}
+#[path = "../kani/error.rs"]
+mod kani_proofs;

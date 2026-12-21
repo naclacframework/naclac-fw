@@ -1,18 +1,17 @@
-//! # Compile-time Borrow-Checked CPI Handles
-//!
-//! Provides the `CpiHandle` and `CpiHandleMut` wrapper types which enforce
-//! Solana account lifetimes and Rust's aliasing rules at compile-time during CPIs.
+//! `CpiHandle` and `CpiHandleMut`: an account passed to a CPI, carrying a shared or an
+//! exclusive borrow of it so the compiler enforces the runtime's aliasing rules.
 
-use {crate::prelude::UncheckedAccount, core::marker::PhantomData};
+use {
+    crate::{prelude::UncheckedAccount, wrappers::ToAddress},
+    core::marker::PhantomData,
+};
 
-/// An immutable CPI handle representing a shared borrow of an account.
 #[repr(transparent)]
 pub struct CpiHandle<'a> {
     pub info: UncheckedAccount,
     pub _phantom: PhantomData<&'a ()>,
 }
 
-/// A mutable CPI handle representing an exclusive borrow of an account.
 #[repr(transparent)]
 pub struct CpiHandleMut<'a> {
     pub info: UncheckedAccount,
@@ -38,12 +37,10 @@ impl<'a> Clone for CpiHandle<'a> {
 
 impl<'a> Copy for CpiHandle<'a> {}
 
-/// Trait implemented by wrappers that can be converted into an immutable CPI handle.
 pub trait ToCpiHandle<'a> {
     fn to_cpi_handle(&'a self) -> CpiHandle<'a>;
 }
 
-/// Trait implemented by wrappers that can be converted into a mutable CPI handle.
 pub trait ToCpiHandleMut<'a> {
     fn to_cpi_handle_mut(&'a mut self) -> CpiHandleMut<'a>;
 }
@@ -68,18 +65,16 @@ impl<'a> ToCpiHandleMut<'a> for UncheckedAccount {
     }
 }
 
-use crate::{prelude::Address, wrappers::ToAddress};
-
 impl<'a> ToAddress for CpiHandle<'a> {
     #[inline(always)]
-    fn address(&self) -> Address {
+    fn address(&self) -> crate::prelude::Address {
         self.info.address()
     }
 }
 
 impl<'a> ToAddress for CpiHandleMut<'a> {
     #[inline(always)]
-    fn address(&self) -> Address {
+    fn address(&self) -> crate::prelude::Address {
         self.info.address()
     }
 }

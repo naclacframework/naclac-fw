@@ -1,0 +1,39 @@
+# Runs the Miri tests of naclac-core (the `miri::` test modules, which exercise its unsafe code).
+# Started by hand only, never on push: one job per runtime and layout, all started together.
+# A job that runs past 20 minutes is cancelled and treated as a problem to fix.
+
+name: Miri
+
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  miri:
+    name: miri (${{ matrix.features }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        features:
+          - solana,bytemuck
+          - solana,borsh
+          - solana,wincode
+          - pinocchio,bytemuck
+          - pinocchio,wincode
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo miri setup
+      - name: Tests with leak checking
+        run: cargo miri test -p naclac-core --no-default-features --features ${{ matrix.features }} --lib -- miri:: --skip miri::cpi_accounts
+      - name: Tests that build accounts with leaked data
+        env:
+          MIRIFLAGS: -Zmiri-ignore-leaks
+        run: cargo miri test -p naclac-core --no-default-features --features ${{ matrix.features }} --lib -- miri::cpi_accounts

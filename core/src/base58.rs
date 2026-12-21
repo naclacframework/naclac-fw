@@ -1,20 +1,10 @@
-//! Base58 encoding for on-chain use — the text encoding Solana addresses are
-//! conventionally displayed in. Backed by `five8`, the same no-alloc,
-//! `no_std` encoder Solana's own `solana-address`/`solana-hash`/
-//! `solana-keypair`/`solana-signature` crates use internally.
+//! Base58 text encoding of 32-byte addresses, backed by `five8`.
 
-/// Encodes `bytes` as base58 into `out`, returning the number of bytes
-/// written (base58 output length varies with input value, up to 44).
+/// Encodes `bytes` as base58 into `out`; returns byte count written (at most 44).
 pub fn encode_32(bytes: &[u8; 32], out: &mut [u8; 44]) -> u8 {
     five8::encode_32(bytes, out)
 }
 
-/// `encode_32`, returning an owned `String` — `idl-build`-only;
-/// `naclac_core::prelude::Address` has no `Display`
-/// impl of its own (unlike `solana_address::Address`), so this is
-/// the actual conversion path for anything printing an address as text —
-/// the same encoder every on-chain-visible address representation
-/// ultimately uses.
 #[cfg(feature = "idl-build")]
 pub fn encode_32_to_string(bytes: &[u8; 32]) -> alloc::string::String {
     let mut buf = [0u8; 44];
@@ -25,11 +15,6 @@ pub fn encode_32_to_string(bytes: &[u8; 32]) -> alloc::string::String {
     )
 }
 
-/// `encode_32_to_string` for any address type reachable only via
-/// `AsRef<[u8]>` — the one accessor `prelude::Address` (pinocchio backend,
-/// public `.0`) and `solana_address::Address` (solana backend, private
-/// inner field) both actually implement, so idl-build codegen never needs
-/// to know which backend produced the value it's encoding.
 #[cfg(feature = "idl-build")]
 pub fn encode_address_to_string<A: AsRef<[u8]>>(addr: &A) -> alloc::string::String {
     let bytes: [u8; 32] = addr

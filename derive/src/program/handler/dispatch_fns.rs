@@ -71,9 +71,7 @@ pub(super) fn dispatch_items(
                     instruction_data,
                 )
             }?;
-            let ctx = unsafe {
-                naclac_lang::prelude::Context::new(program_id, &mut accounts, bumps)
-            };
+            let ctx = naclac_lang::prelude::Context::new(program_id, &mut accounts, bumps);
             let __result = #mod_name::#func_name(ctx #arg_injections);
             #set_return_data_pinocchio
             if __result.is_ok() {
@@ -98,13 +96,11 @@ pub(super) fn dispatch_items(
                 instruction_data,
                 __duplicates,
             )?;
-            let ctx = unsafe {
-                naclac_lang::prelude::Context::new(
-                    program_id,
-                    #ctx_struct::as_mut_payload(&mut accounts),
-                    bumps,
-                )
-            };
+            let ctx = naclac_lang::prelude::Context::new(
+                program_id,
+                #ctx_struct::as_mut_payload(&mut accounts),
+                bumps,
+            );
             let __result = #mod_name::#func_name(ctx #arg_injections);
             #set_return_data_solana
             if __result.is_ok() {

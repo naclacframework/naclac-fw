@@ -1,0 +1,45 @@
+//! Cross-program invocation: signer seeds, instruction-data buffers, and
+//! runtime `invoke*` helpers (checked and `_unchecked`). Pinocchio helpers
+//! reject calls exceeding `MAX_CPI_ACCOUNTS`.
+
+mod account_meta;
+mod data_buffer;
+mod heap_buffer;
+mod limits;
+#[cfg(feature = "pinocchio")]
+mod pinocchio;
+#[cfg(not(feature = "pinocchio"))]
+pub mod sdk;
+mod signer;
+#[cfg(not(feature = "pinocchio"))]
+mod solana;
+#[cfg(not(feature = "pinocchio"))]
+pub(crate) mod stable;
+
+pub use {
+    account_meta::{AccountMeta, ToAccountMetas, ToUncheckedAccounts},
+    data_buffer::CpiDataBuffer,
+    heap_buffer::CpiHeapBuffer,
+    limits::{cpi_account_count_fits, MAX_CPI_ACCOUNTS},
+    signer::{CpiSigner, SignerSeeds},
+};
+
+#[cfg(feature = "wincode")]
+pub use heap_buffer::{wincode_cpi_data, wincode_cpi_data_with_tail};
+
+#[cfg(feature = "pinocchio")]
+pub use self::pinocchio::{
+    invoke_pinocchio, invoke_pinocchio_unchecked, invoke_signed_pinocchio,
+    invoke_signed_pinocchio_handles, invoke_signed_pinocchio_handles_unchecked,
+    invoke_signed_pinocchio_paired, invoke_signed_pinocchio_paired_array,
+    invoke_signed_pinocchio_paired_array_builtin, invoke_signed_pinocchio_unchecked,
+};
+
+#[cfg(not(feature = "pinocchio"))]
+pub use solana::{
+    invoke, invoke_signed, invoke_signed_paired, invoke_signed_paired_slice,
+    invoke_signed_unchecked, invoke_unchecked, CpiAccount, MAX_PAIRED_ACCOUNTS,
+};
+
+#[cfg(not(feature = "pinocchio"))]
+pub(crate) use solana::invoke_signed_builtin_slice;

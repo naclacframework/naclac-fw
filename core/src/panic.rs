@@ -1,19 +1,12 @@
-//! Panic support a program binary installs on the Solana target. Which of the
-//! two applies depends on whether `std` is anywhere in the program's build:
-//! with `std`, std's own panic handler runs and calls the program's
-//! `custom_panic` hook; with no `std` at all, the program must define the
-//! `#[panic_handler]` itself, and defining one alongside `std` fails to
-//! compile. `#[program]` picks between them.
+//! Solana-target panic support: `custom_panic` when `std` is linked, or
+//! `#[panic_handler]` plus `abort` when pure `no_std`. Chosen by `#[program]`.
 
 #[doc(hidden)]
 pub use solana_define_syscall::definitions::{
     abort as __abort, sol_log_ as __log, sol_panic_ as __panic,
 };
 
-/// Defines the `custom_panic` hook std's panic handler calls on the Solana
-/// target: logs the panic message when it is a plain string, then reports the
-/// panic location and aborts. For a program whose build includes `std`.
-/// Omitted when the program crate enables its own `custom-panic` feature.
+/// `custom_panic` hook for builds linking `std`; skipped under `custom-panic`.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __naclac_panic_hook {
@@ -38,10 +31,8 @@ macro_rules! __naclac_panic_hook {
     };
 }
 
-/// Defines the `abort` symbol that compiler-generated abort paths call on a
-/// static-syscalls Solana target, as the platform's `std` does when it is
-/// linked. On other targets the loader resolves `abort` as a syscall, so
-/// defining it there would make the call recurse; this then expands to nothing.
+/// `abort` symbol for `static-syscalls` targets; omitted elsewhere to avoid
+/// recursing into the loader's syscall resolution.
 #[cfg(target_feature = "static-syscalls")]
 #[doc(hidden)]
 #[macro_export]
@@ -61,11 +52,7 @@ macro_rules! __naclac_abort_symbol {
     () => {};
 }
 
-/// Defines the program's `#[panic_handler]` on the Solana target: logs the
-/// panic message when it is a plain string, then reports the panic location
-/// and aborts. Also defines the `abort` symbol (`__naclac_abort_symbol!`). For
-/// a program with no `std` anywhere in its build. Omitted when the program
-/// crate enables its own `custom-panic` feature.
+/// `#[panic_handler]` and `abort` for pure `no_std` builds; skipped under `custom-panic`.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __naclac_panic_handler {

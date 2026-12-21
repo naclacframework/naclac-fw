@@ -1,0 +1,70 @@
+//! Unit tests for `src/cursor/duplicates.rs`.
+
+use {
+    super::DuplicateSlots,
+    crate::{cursor::mut_mask_set_bit, error::NaclacError},
+};
+
+fn mask_of(slots: &[usize]) -> [u64; 4] {
+    slots
+        .iter()
+        .fold([0u64; 4], |mask, &slot| mut_mask_set_bit(mask, slot))
+}
+
+fn repeat(later: u8, earlier: u8) -> DuplicateSlots {
+    let mut duplicates = DuplicateSlots::default();
+    duplicates.record(later, earlier);
+    duplicates
+}
+
+#[test]
+fn a_repeat_on_a_marked_slot_of_read_only_accounts_is_accepted() {
+    assert!(repeat(3, 1)
+        .check(&mask_of(&[0]), &mask_of(&[0, 1, 2]))
+        .is_ok());
+}
+
+#[test]
+fn a_repeat_on_an_unmarked_slot_is_reported_at_the_later_slot() {
+    let result = repeat(3, 1).check(&mask_of(&[0]), &mask_of(&[0, 1, 2, 3]));
+    assert!(result == Err(NaclacError::ConstraintDuplicateAccount.err(3)));
+}
+
+#[test]
+fn only_the_later_slot_needs_a_marker() {
+    assert!(repeat(3, 1).check(&[0u64; 4], &mask_of(&[1])).is_ok());
+}
+
+#[test]
+fn a_mutable_slot_wins_over_an_unmarked_repeat_on_either_side() {
+    let unique = mask_of(&[0, 1, 2, 3]);
+    let result = repeat(3, 1).check(&mask_of(&[1]), &unique);
+    assert!(result == Err(NaclacError::ConstraintDuplicateMutableAccount.err(1)));
+    let result = repeat(3, 1).check(&mask_of(&[3]), &unique);
+    assert!(result == Err(NaclacError::ConstraintDuplicateMutableAccount.err(3)));
+}
+
+#[test]
+fn forgetting_every_slot_of_a_repeat_empties_the_record() {
+    let mut duplicates = repeat(3, 1);
+    assert!(duplicates.involves(1) && duplicates.involves(3) && !duplicates.is_empty());
+    duplicates.forget(1);
+    duplicates.forget(3);
+    assert!(duplicates.is_empty());
+    assert!(duplicates
+        .check(&mask_of(&[1, 3]), &mask_of(&[1, 3]))
+        .is_ok());
+}
+
+#[test]
+fn a_trailing_repeat_of_a_read_only_slot_is_accepted() {
+    assert!(repeat(9, 1)
+        .check(&mask_of(&[0]), &mask_of(&[0, 1, 2]))
+        .is_ok());
+}
+
+#[test]
+fn a_trailing_repeat_of_a_mutable_slot_is_rejected() {
+    let result = repeat(9, 0).check(&mask_of(&[0]), &mask_of(&[0, 1, 2]));
+    assert!(result == Err(NaclacError::ConstraintDuplicateMutableAccount.err(0)));
+}

@@ -1,16 +1,5 @@
-//! Project-wide `wincode` serialization configuration.
-//!
-//! wincode's crate-root `serialize`/`deserialize` functions are hardcoded to
-//! its bincode-compatible `DefaultConfig` (4-byte enum tags, 8-byte sequence
-//! lengths). naclac's other two backends don't use those widths: Borsh uses
-//! a 1-byte enum tag and a 4-byte sequence length, and the zero-copy backend
-//! defaults every `#[defined_type]` enum to a 1-byte (`#[repr(u8)]`)
-//! discriminant. `Config` matches that existing convention instead of
-//! wincode's bincode-compatible default, so every naclac call site
-//! (`naclac-core`, `naclac-derive`-generated code) must go through the
-//! `wincode::config::*` functions with this value rather than the
-//! `DefaultConfig`-bound crate-root functions, or the two config surfaces
-//! will silently disagree on wire format.
+//! Shared `wincode` config (1-byte tag, 4-byte length). Every call site must
+//! pass `CONFIG` to `wincode::config::*`, not crate-root `DefaultConfig` helpers.
 
 #[cfg(feature = "wincode")]
 pub type Config = wincode::config::Configuration<

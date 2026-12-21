@@ -245,7 +245,7 @@ fn assert_build_error(features: &str, expected: &str) {
 
 #[test]
 fn a_build_with_no_runtime_is_rejected() {
-    assert_build_error("", "naclac-core: select a runtime");
+    assert_build_error("", "no runtime is enabled");
 }
 
 #[test]

@@ -1,0 +1,45 @@
+# Runs the Kani proofs of naclac-core. Started by hand only, never on push: one job per
+# source file's proofs, all started together, so each file's result shows separately.
+# A job that runs past 20 minutes is cancelled and treated as a problem to fix.
+
+name: Kani
+
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  proofs:
+    name: proofs (${{ matrix.file }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - file: cpi
+            harness: "cpi::"
+            features: "solana,bytemuck"
+          - file: cursor
+            harness: "cursor::"
+            features: "solana,bytemuck"
+          - file: error
+            harness: "error::"
+            features: "solana,bytemuck"
+          - file: event
+            harness: "event::"
+            features: "solana,bytemuck"
+          - file: pda
+            harness: "pda::"
+            features: "solana,bytemuck"
+          - file: wrappers
+            harness: "wrappers::"
+            features: "solana,bytemuck"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: model-checking/kani-github-action@v1
+        with:
+          working-directory: core
+          args: --no-default-features --features ${{ matrix.features }} --harness ${{ matrix.harness }}
