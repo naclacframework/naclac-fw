@@ -5,6 +5,7 @@
 mod borsh_layout;
 #[cfg(feature = "bytemuck")]
 mod bytemuck_layout;
+#[cfg(any(feature = "borsh", feature = "bytemuck", feature = "wincode"))]
 mod owner_check;
 #[cfg(feature = "wincode")]
 mod wincode_layout;

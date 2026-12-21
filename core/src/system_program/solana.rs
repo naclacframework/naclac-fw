@@ -177,7 +177,11 @@ pub fn create_account_signed(
                 as *const solana_account_info::AccountInfo<'static>,
         )
     }));
-    invoke_signed_raw(&instruction, &infos[..count], CpiSigner::as_seed_slices(signers))
+    invoke_signed_raw(
+        &instruction,
+        &infos[..count],
+        CpiSigner::as_seed_slices(signers),
+    )
 }
 
 #[cfg(test)]

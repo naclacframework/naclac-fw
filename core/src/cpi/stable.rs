@@ -106,7 +106,10 @@ pub(crate) fn check_writable_borrows<'a>(
     accounts: impl Iterator<Item = (&'a solana_address::Address, bool)>,
     unchecked_accounts: &[AccountInfo<'_>],
 ) -> solana_program_error::ProgramResult {
-    check_borrows(accounts.filter(|(_, is_writable)| *is_writable), unchecked_accounts)
+    check_borrows(
+        accounts.filter(|(_, is_writable)| *is_writable),
+        unchecked_accounts,
+    )
 }
 
 /// Invokes via `sol_invoke_signed_rust` without borrow checks; uses
