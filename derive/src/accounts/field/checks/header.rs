@@ -2,10 +2,8 @@
 
 use {crate::accounts::field::parser::ParsedField, proc_macro2::TokenStream, quote::quote};
 
-/// The checks for the flags written on `field`. On pinocchio the signer,
-/// writable and executable checks are enforced by `load_and_validate`'s
-/// declared-account walk before any loader runs, so only the other backends
-/// emit them here.
+/// Signer/writable/executable checks are solana-only because pinocchio enforces
+/// them during the declared-account walk. `rent_exempt` runs on both runtimes.
 pub(super) fn header_checks(field: &ParsedField) -> Vec<TokenStream> {
     let idx = field.index;
     let mut checks = Vec::new();
@@ -34,7 +32,16 @@ pub(super) fn header_checks(field: &ParsedField) -> Vec<TokenStream> {
     }
 
     if field.is_executable {
+        let ty = &field.ty;
+        let msg = "Naclac Error: `executable` on this field is already checked by its type \
+                   (`Program`/`Interface`) or can never pass (`Account`/`InterfaceAccount`). \
+                   Remove it.";
         checks.push(quote! {
+            const _: () = assert!(
+                !(<#ty as naclac_lang::prelude::NaclacAccount>::CHECKS_PROGRAM_ID
+                    || <#ty as naclac_lang::prelude::NaclacAccount>::OWNER_VALIDATED),
+                #msg
+            );
             #[cfg(feature = "solana")]
             {
                 if !info.executable {

@@ -4,8 +4,7 @@
 
 use proc_macro2::TokenStream;
 
-/// The first field-type error in `original_data` (the data as the user wrote
-/// it, before any padding or bounds rewriting), if any.
+/// First field-type error in the unmodified `original_data`, if any.
 pub(super) fn field_error(original_data: &syn::Data) -> Option<syn::Error> {
     let declared_fields: Vec<&syn::Field> = match original_data {
         syn::Data::Struct(data) => data.fields.iter().collect(),
@@ -30,10 +29,8 @@ pub(super) fn field_error(original_data: &syn::Data) -> Option<syn::Error> {
     )
 }
 
-/// A compile error, gated to the Borsh and Wincode cfgs, when an enum declares
-/// an integer repr other than `u8` or has a discriminant outside `0..=255`;
-/// empty otherwise. Both layouts store the tag in one byte, and the IDL records
-/// the declared repr, so any other repr would describe a tag the bytes lack.
+/// Errors (gated to Borsh/Wincode) if an enum uses a non-`u8` repr or a
+/// discriminant outside `0..=255`, since both layouts store a one-byte tag.
 pub(super) fn one_byte_tag_conflict(
     ident: &syn::Ident,
     attrs: &[syn::Attribute],

@@ -3,8 +3,7 @@
 
 use {crate::accounts::field::parser::ParsedField, proc_macro2::TokenStream, quote::quote};
 
-/// The index of the struct field `expr` names as a bare identifier, if it is
-/// one. Both constraints use it to detect a cross-field reference.
+/// Index of the struct field `expr` names as a bare identifier, if any.
 pub(crate) fn relational_field_index(
     expr: &syn::Expr,
     all_fields: &[ParsedField],
@@ -17,9 +16,8 @@ pub(crate) fn relational_field_index(
     None
 }
 
-/// The check for `address = ...`. A written address is always compared. An
-/// address the parser implied for a `Program`/`Interface` field gets a
-/// compile-time assertion instead, that its type checks the program id itself.
+/// Compares written `address = ...`; implied `Program`/`Interface` addresses
+/// assert `CHECKS_PROGRAM_ID` instead.
 pub(super) fn address_checks(field: &ParsedField, all_fields: &[ParsedField]) -> Vec<TokenStream> {
     let idx = field.index;
     let mut checks = Vec::new();
@@ -88,11 +86,8 @@ fn owner_mismatch(idx: usize, expected: TokenStream) -> TokenStream {
     }
 }
 
-/// The check for `owner = ...`: against another field, a base58 literal
-/// (decoded here into a byte array), or an arbitrary expression. With no
-/// `owner` written and no `init`, a program-owned account type gets the
-/// default check that this program owns it, as its `try_from` only verifies the
-/// discriminator, which any program can write into an account it owns.
+/// Checks `owner = ...` (field, base58 literal, or expr). Without `owner` or
+/// `init`, `PROGRAM_OWNED` types default to checking ownership by `program_id`.
 pub(super) fn owner_checks(field: &ParsedField, all_fields: &[ParsedField]) -> Vec<TokenStream> {
     let idx = field.index;
     let mut checks = Vec::new();

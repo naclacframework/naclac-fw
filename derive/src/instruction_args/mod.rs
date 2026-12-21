@@ -1,8 +1,6 @@
-//! `#[instruction_args]`: groups instruction arguments into one struct. A
-//! fixed-size struct is a `repr(C, packed)` `Pod` in the zero-copy
-//! representation; a struct with a dynamic field is read field by field
-//! through `NaclacArgs`. Borsh and Wincode derive their own encodings behind
-//! `cfg_attr`s the calling crate's compiler resolves.
+//! `#[instruction_args]`: groups instruction arguments into one struct
+//! (`repr(C, packed)` `Pod` or `NaclacArgs` in `bytemuck`; derived encodings
+//! behind `cfg_attr` in `borsh`/`wincode`).
 
 use {
     crate::{
@@ -21,8 +19,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     }
     let mut input = syn::parse_macro_input!(item as syn::DeriveInput);
 
-    // `#[allow_heap]` is not a real attribute, so it is removed from the
-    // emitted struct.
+    // Strip synthetic `#[allow_heap]` attribute before emitting the struct.
     let mut allow_heap_fields = std::collections::HashSet::<String>::new();
     if let syn::Data::Struct(data_struct) = &mut input.data {
         if let syn::Fields::Named(fields_named) = &mut data_struct.fields {
@@ -92,9 +89,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         (false, false) => quote::quote! { #[derive(Clone, Copy)] },
     };
 
-    // The zero-copy representation generates `Default` for a fixed-field
-    // struct, so a user-written derive would conflict. Borsh and Wincode
-    // generate none, so the error is gated to the zero-copy cfg.
+    // Zero-copy generates `Default` only for fixed-field structs.
     let mut default_derive_error = quote::quote! {};
     if !has_dynamic_field {
         if let Some(attr) = derive_attr_listing(&input.attrs, "Default") {
@@ -107,10 +102,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             default_derive_error = quote::quote! { #zero_copy_cfg #error };
         }
     }
-    // `ZcVec<T>`/`ZcString` are views into the instruction's byte buffer with
-    // no bytes of their own, so a struct holding one can never derive Borsh or
-    // Wincode; the derive is replaced by a purpose-built error that only fires
-    // when the calling crate selects that layout.
+    // `ZcVec`/`ZcString` borrow instruction bytes and cannot derive Borsh/Wincode.
     let zc_field = named_fields.iter().find(|(_, ty)| {
         matches!(
             type_classify::classify_dynamic(ty),
@@ -118,10 +110,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         )
     });
 
-    // Borsh must be the real field-by-field encoding (the actual `borsh`
-    // derives), never a `size_of::<Self>()` copy: a copy includes `repr(C)`
-    // padding and diverges from the client's tightly packed Borsh encoding,
-    // which only shows up on-chain as `InvalidInstructionData`.
+    // Borsh must derive field-by-field encoding so `repr(C)` padding never enters wire bytes.
     let (borsh_derive_attr, borsh_error) = if let Some((field_name, _)) = zc_field {
         let msg = format!(
             "Naclac Error: field '{}' is ZcVec/ZcString, which Borsh can't encode. Use Vec<T> \
@@ -161,9 +150,6 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             quote::quote! {},
         )
     };
-    // The struct is usable as an instruction argument type, which
-    // `#[program]`'s idl-build assembler resolves like any other defined type,
-    // so it needs a `NaclacIdlBuild` impl too.
     let syn::Data::Struct(declared_struct) = &declared_input.data else {
         unreachable!("checked above: input is a struct")
     };
@@ -232,8 +218,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         return expanded.into();
     }
 
-    // Zero-copy only: Borsh dispatch in `program/handler/args.rs` reads this
-    // argument with `BorshDeserialize::deserialize`, never `NaclacArgs`.
+    // Zero-copy only; Borsh/Wincode dispatch deserialize directly.
     let naclac_args_impl = {
         let field_names: Vec<&syn::Ident> = named_fields.iter().map(|(name, _)| *name).collect();
         let field_reads: Vec<proc_macro2::TokenStream> = named_fields

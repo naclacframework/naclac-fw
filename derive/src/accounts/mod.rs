@@ -1,9 +1,6 @@
-//! `#[derive(Accounts)]`: validates and loads an instruction's accounts.
-//!
-//! `expand_derive_accounts` parses the struct, then builds the layout-dependent
-//! pieces once per layout (`variant`) and the shared pieces (`bumps`,
-//! `loadable`, `pinocchio`, `teardown`, `account_metas`) and assembles them.
-//! `idl_build` adds the `idl-build` output.
+//! `#[derive(Accounts)]`: parses an Accounts struct and assembles per-layout
+//! variants plus shared `Bumps`, `LoadableAccounts`, pinocchio loader,
+//! `teardown`, `account_metas`, and optional `idl-build` output.
 
 mod account_metas;
 mod bumps;
@@ -37,9 +34,6 @@ use {
     variant::{Variant, Variants},
 };
 
-/// What the per-concern generators share: the struct, its parsed fields, its
-/// `Remaining` field if any, its `Bumps` companion and the relational checks
-/// run once all fields are loaded.
 struct Shared<'a> {
     struct_name: &'a syn::Ident,
     generics: &'a syn::Generics,
@@ -50,7 +44,6 @@ struct Shared<'a> {
 }
 
 impl Shared<'_> {
-    /// The field names, used to build `Self { .. }` from the loaded locals.
     fn struct_instantiation(&self) -> Vec<TokenStream2> {
         self.fields
             .iter()
@@ -63,14 +56,8 @@ impl Shared<'_> {
 
 const PUBKEY_DEPRECATED: &str = "Naclac Error: 'Pubkey' is deprecated in Solana v3; use 'Address'.";
 
-/// Entrypoint for `#[derive(Accounts)]` expansion.
-///
-/// Cargo gives a proc macro no reliable way to see which features the calling
-/// crate activated, so the layout cannot be chosen here: everything that
-/// depends on it is generated for each layout and emitted behind that layout's
-/// own `#[cfg(...)]`, resolved by the calling crate's compiler. The layout is
-/// the feature the crate enables (`bytemuck`, `borsh` or `wincode`),
-/// independent of the runtime (`solana` or `pinocchio`).
+/// Expands `#[derive(Accounts)]`, emitting each layout behind
+/// `#[cfg(feature = "...")]` for the calling crate's compiler to select.
 pub fn expand_derive_accounts(item: TokenStream) -> TokenStream {
     let ast = parse_macro_input!(item as DeriveInput);
     let struct_name = &ast.ident;

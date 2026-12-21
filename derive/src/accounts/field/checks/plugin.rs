@@ -8,10 +8,7 @@ use {
     quote::quote,
 };
 
-/// Code for a field's `namespace::key = value` constraints, one group per
-/// namespace. It sits after every core check of the field, so a constraint
-/// only ever adds a check. The tokens keep the user's own spans so a mistake
-/// points at the key.
+/// Emits post-core-check calls for each non-builtin `namespace::key` group.
 pub(super) fn generate_plugin_checks(
     field: &ParsedField,
     all_fields: &[ParsedField],
@@ -40,16 +37,9 @@ pub(super) fn generate_plugin_checks(
     quote! { #(#blocks)* }
 }
 
-/// One namespace's constraint on `field`: the namespace's `RULES` evaluated
-/// while compiling (nothing is left in the program), then `Constraint::check`
-/// on the loaded field with `Some(value)` for each key written and the
-/// namespace's `Args` default for the rest, its error mapped to the field's
-/// index. Each value goes through `ConstraintValue`, so its conversion is
-/// decided by the type of the key's setter (`#[constraint_args]`). `Args` is
-/// built as `<Args as Default>::default().key(value)..`, values in the order
-/// written and evaluated in the surrounding function, so `?` in a value
-/// works; the fully qualified `Default` cannot be captured by a key named
-/// `default`.
+/// Evaluates `namespace::RULES` at compile time and calls `Constraint::check`
+/// using `<Args as Default>::default()` (qualified so a `default` key cannot
+/// shadow it). Values convert via `ConstraintValue` in written order.
 pub(crate) fn plugin_call_tokens(
     namespace: &TokenStream,
     members: &[(&Ident, &syn::Expr)],
@@ -74,9 +64,6 @@ pub(crate) fn plugin_call_tokens(
     )
 }
 
-/// One namespace's `RULES` evaluated while compiling for the keys in
-/// `members`, then its `Constraint::check` on `account` (a reference to the
-/// checked account) with `args`, its error given `index`.
 pub(crate) fn constraint_check_tokens(
     namespace: &TokenStream,
     members: &[(&Ident, &syn::Expr)],
@@ -99,9 +86,6 @@ pub(crate) fn constraint_check_tokens(
     }
 }
 
-/// A namespace's `Args` built from `members`:
-/// `<Args as Default>::default().key(value)..`, values in the order written,
-/// each converted by `ConstraintValue` to the type its setter takes.
 pub(crate) fn plugin_args_tokens(
     namespace: &TokenStream,
     members: &[(&Ident, &syn::Expr)],
@@ -142,10 +126,7 @@ fn value_reference(expr: &syn::Expr, all_fields: &[ParsedField]) -> TokenStream 
     quote! { &(#expr) }
 }
 
-/// A reference to the field named `ident`, from which its address can be
-/// read: the raw `accounts[idx]` slot for an account wrapper or `UncheckedAccount`
-/// (valid wherever the field is declared), else the field's loaded local.
-/// `None` when no field has that name.
+/// Uses the raw `accounts[idx]` slot for wrappers/`UncheckedAccount`, else the loaded local.
 fn field_reference(ident: &Ident, all_fields: &[ParsedField]) -> Option<TokenStream> {
     let pos = all_fields.iter().position(|f| &f.ident == ident)?;
     let target_field = &all_fields[pos];

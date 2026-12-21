@@ -1,7 +1,5 @@
-//! Enforcement of a field's `#[account(...)]` constraints in two phases:
-//! `generate_security_checks` runs as each account is loaded (flags, address,
-//! owner, PDA seeds, namespace constraints), `generate_relational_checks` runs
-//! once every account of the struct is loaded. One file per kind of check.
+//! Two-phase constraint checks: `generate_security_checks` runs during field
+//! loading, and `generate_relational_checks` runs after all fields load.
 
 mod address_owner;
 mod header;
@@ -26,10 +24,7 @@ pub(crate) use {
     seeds::{mentions_any_name, seed_binding_tokens, typed_seeds_call},
 };
 
-/// The names an Accounts struct's seeds can use that have no value until a
-/// transaction arrives: its account fields, its `#[instruction(..)]`
-/// arguments and `program_id`. A seed naming none of them is computed by the
-/// compiler.
+/// Names unavailable at compile time (fields, `#[instruction(..)]` args, `program_id`).
 pub(crate) fn runtime_names(
     fields: &[ParsedField],
     instruction_args: &[syn::Ident],
@@ -42,11 +37,8 @@ pub(crate) fn runtime_names(
         .collect()
 }
 
-/// The checks that run as `field`'s account is loaded: `(metadata_checks,
-/// constraint_checks)`. The metadata checks run before the account is loaded
-/// and the constraint checks after. The tokens carry spans pointing at the
-/// attribute that produced them. `runtime_names` is `runtime_names(..)` of
-/// the struct.
+/// Returns `(metadata_checks, constraint_checks)` spanned to the triggering
+/// attribute (pre-load and post-load respectively).
 pub fn generate_security_checks(
     field: &ParsedField,
     all_fields: &[ParsedField],

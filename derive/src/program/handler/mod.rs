@@ -17,28 +17,21 @@ use {
     syn::{Item, ItemFn},
 };
 
-/// What every handler's expansion needs from the program as a whole.
 pub(super) struct ProgramCtx<'a> {
     pub(super) mod_name: &'a syn::Ident,
     pub(super) ix_disc_len: usize,
-    /// The resolved discriminator of every public handler, by name.
     pub(super) ix_disc_by_name: &'a HashMap<String, Vec<u8>>,
 }
 
-/// What the handlers contribute to the program, in handler order.
 #[derive(Default)]
 pub(super) struct Collected {
-    /// Items added to the program module: the dispatch functions.
     pub(super) items: Vec<Item>,
-    /// Each dispatch arm as `(pattern, body)`; `body` evaluates to a
-    /// `ProgramResult` and may `return` one early.
     pub(super) dispatch_arms: Vec<(TokenStream, TokenStream)>,
     pub(super) idl_build_ixs: Vec<IdlBuildIx>,
     pub(super) event_cpi_ctx_structs: Vec<syn::Path>,
 }
 
-/// Expands the public handler `func`: `new_func` (a copy of `func`) gets its
-/// signature rewritten, and the dispatch code is appended to `out`.
+/// Rewrites `new_func`'s signature and appends its dispatch code to `out`.
 pub(super) fn expand(
     func: &ItemFn,
     new_func: &mut ItemFn,

@@ -401,9 +401,11 @@ pub struct Counter {
     let math_rs = r#"use naclac_lang::prelude::*;
 use crate::state::counter::Counter;
 
-#[system]
 pub fn process_increment(counter: &mut Counter) -> Result<u64> {
-    counter.count += 1;
+    counter.count = counter
+        .count
+        .checked_add(1)
+        .ok_or(NaclacError::ArithmeticOverflow)?;
     Ok(counter.count)
 }
 "#;

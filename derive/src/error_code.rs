@@ -1,8 +1,5 @@
-//! # Error Code Macro Logic
-//!
-//! Handles the expansion of the `#[error_code]` macro. It transforms an enum of custom errors
-//! into native Solana `ProgramError`s whose code is the enum's `offset` (6000 unless set with
-//! `#[error_code(offset = N)]`) plus the variant's discriminant.
+//! `#[error_code]`: converts an error enum into `ProgramError` codes starting
+//! at `offset` (default 6000) plus each variant's discriminant.
 
 use {
     naclac_syn::discriminator::unreadable_discriminant_error,
@@ -11,11 +8,8 @@ use {
     syn::{parse_macro_input, ItemEnum},
 };
 
-/// Builds `impl #name { pub fn __naclac_idl_errors() -> Vec<IdlError> }` —
-/// each variant's `code` is `offset` plus its *real* Rust discriminant (via
-/// the shared `naclac_syn::discriminator::variant_discriminants`), so
-/// it matches what the `From<#name> for ProgramError` impl puts on-chain.
-/// Each variant's doc comment (if any) becomes its `msg`.
+/// Registers each variant as an `IdlError` using its real Rust discriminant
+/// so IDL codes match `From<#name> for ProgramError`.
 #[cfg(feature = "idl-build")]
 fn idl_build_errors_impl(
     name: &syn::Ident,
@@ -73,11 +67,8 @@ fn idl_build_errors_impl(
     quote! {}
 }
 
-/// Compile-time assertions that every variant's on-chain code
-/// (`offset + discriminant`) lies in the user range: at or above
-/// `USER_ERROR_BASE` and below `FRAMEWORK_ERROR_BASE`, where naclac's own
-/// framework errors begin. Also pins `naclac_syn`'s default offset to
-/// `USER_ERROR_BASE`.
+/// Asserts that `offset + discriminant` stays inside `[USER_ERROR_BASE,
+/// FRAMEWORK_ERROR_BASE)` and pins `naclac_syn`'s default offset to match.
 fn user_code_range_asserts(
     name: &syn::Ident,
     variants: &syn::punctuated::Punctuated<syn::Variant, syn::Token![,]>,
@@ -106,7 +97,7 @@ fn user_code_range_asserts(
     quote! {
         const _: () = ::core::assert!(
             #default_offset == naclac_lang::error::USER_ERROR_BASE,
-            "naclac-syn's default #[error_code] offset differs from USER_ERROR_BASE"
+            "Naclac Error: naclac-syn's default #[error_code] offset differs from USER_ERROR_BASE."
         );
         const _: () = ::core::assert!(
             #offset >= naclac_lang::error::USER_ERROR_BASE
@@ -139,10 +130,6 @@ fn msg_attribute_error(
         })
 }
 
-/// Expands the `#[error_code]` / `#[error_code(offset = N)]` macro.
-///
-/// Implements `From<YourError> for ProgramError` (code `offset + discriminant`)
-/// and `Display`.
 pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let offset = match naclac_syn::idl_items::error_code_offset_tokens(attr.into()) {
         Ok(offset) => offset,

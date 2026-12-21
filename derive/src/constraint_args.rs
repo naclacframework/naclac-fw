@@ -9,10 +9,8 @@ use {
     syn::{GenericArgument, ItemStruct, PathArguments, Type},
 };
 
-/// Keeps the struct unchanged and adds, for each field `key: Option<T>`, an
-/// `#[inline(always)] fn key(self, value: T) -> Self` that sets it to
-/// `Some(value)`. Every field must be a named `Option<..>`, since a key that
-/// is not written must have an empty default.
+/// Generates `#[inline(always)]` setters for each `Option<T>` field. Every
+/// field must be a named `Option<..>` so omitted keys stay `None`.
 pub fn expand(
     attr: proc_macro::TokenStream,
     item: proc_macro::TokenStream,
@@ -68,7 +66,6 @@ fn setters(input: &ItemStruct) -> syn::Result<TokenStream> {
     })
 }
 
-/// The `T` of a field written `Option<T>` (or `core::option::Option<T>`).
 fn option_inner(ty: &Type) -> Option<&Type> {
     let Type::Path(path) = ty else {
         return None;

@@ -1,8 +1,6 @@
-//! The two per-instruction dispatch functions: `__dispatch_<handler>` for the
-//! pinocchio runtime (reads the raw entrypoint input) and for the solana
-//! runtime (receives pre-built `UncheckedAccount`s). Each deserializes the
-//! arguments, loads and validates the accounts, calls the handler, stores its
-//! return data and runs `teardown` on success.
+//! Per-instruction `__dispatch_<handler>` functions for pinocchio and solana:
+//! decode args, load/validate accounts, call the handler, set return data, and
+//! run `teardown` on `Ok`.
 
 use {
     super::{args::ArgsCode, signature::HandlerSignature, ProgramCtx},
@@ -28,7 +26,6 @@ pub(super) fn dispatch_items(
     let arg_names = &sig.arg_names;
     let mut items: Vec<Item> = Vec::new();
 
-    // Args are now local variables — reference directly (no __args.name)
     let arg_injections = arg_names.iter().map(|name| {
         if slice_arg_names.contains(name) {
             quote! { , &instruction_data[#slice_start..] }
@@ -47,9 +44,6 @@ pub(super) fn dispatch_items(
     let set_return_data_solana =
         set_return_data_tokens(return_ty, quote! { naclac_lang::cpi::sdk::set_return_data });
 
-    // Pinocchio path: load_and_validate walks the raw entrypoint input.
-    // `__lookup` is the program-wide array, at least as large as this
-    // instruction's accounts struct needs.
     items.push(syn::parse_quote! {
         #[cfg(not(feature = "solana"))]
         pub(crate) fn #dispatch_func_name<const __NACLAC_LOOKUP: usize>(
@@ -67,9 +61,7 @@ pub(super) fn dispatch_items(
                 )
             };
             #args_deserialization
-            // SAFETY: `__input`/`__num_accounts` come straight from the
-            // runtime entrypoint (see `process_instruction`), and `__lookup`
-            // holds at least `LOOKUP_SLOTS` slots (asserted above).
+            // SAFETY: runtime entrypoint pointers and `__lookup` length asserted above.
             let (mut accounts, bumps) = unsafe {
                 #ctx_struct::load_and_validate::<#ix_disc_len>(
                     program_id,
@@ -91,7 +83,6 @@ pub(super) fn dispatch_items(
         }
     });
 
-    // Standard Solana path: takes pre-built &[UncheckedAccount].
     items.push(syn::parse_quote! {
         #[cfg(feature = "solana")]
         pub(crate) fn #dispatch_func_name(

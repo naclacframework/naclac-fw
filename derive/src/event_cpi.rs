@@ -1,10 +1,6 @@
-//! `#[event_cpi]` — auto-injects the two accounts a self-CPI event emission
-//! needs (`event_authority`, `program`) into an `Accounts` struct's real,
-//! compiler-visible field list.
-//!
-//! Must run as an attribute macro applied *above* `#[derive(Accounts)]`: an
-//! attribute macro may rewrite the item it is attached to, while a derive
-//! macro can only add impls alongside the struct as written and never fields.
+//! `#[event_cpi]`: injects `event_authority` and `program` into an `Accounts`
+//! struct. Must be an attribute macro above `#[derive(Accounts)]`, because
+//! derive macros cannot add fields.
 
 use {proc_macro::TokenStream, quote::quote, syn::parse_macro_input};
 
@@ -24,11 +20,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into();
     };
 
-    // When `#[event_cpi]` is written below `#[derive(Accounts)]`, the derive
-    // has already consumed the struct before this attribute sees it (so it
-    // is missing here) and would generate code for the struct *without* the
-    // injected fields — surfacing as unrelated "no field"/"missing fields"
-    // errors far from the real mistake.
+    // Must appear above `#[derive(Accounts)]`, which consumes the struct first.
     if !naclac_syn::parser::derives(&item_struct.attrs, "Accounts") {
         return syn::Error::new_spanned(
             &item_struct.ident,
@@ -59,9 +51,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         Vec::new()
     };
 
-    // Consumed by `#[derive(Accounts)]` (a registered derive helper) to emit
-    // `EventCpiAccounts::NEEDS_EVENT_CPI = true`; must come after the derive
-    // attribute in `attrs` for rustc to accept it as that derive's helper.
+    // Must follow `#[derive(Accounts)]` so rustc accepts it as a derive helper.
     let expanded = quote! {
         #(#attrs)*
         #[__naclac_event_cpi]
@@ -80,8 +70,6 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             #(#remaining_field,)*
         }
 
-        // What `emit_cpi!` reaches the injected fields through; a struct
-        // without `#[event_cpi]` has no such impl.
         impl #impl_generics naclac_lang::prelude::EventCpiAuthority for #ident #ty_generics #where_clause {
             fn event_authority(&self) -> &naclac_lang::prelude::UncheckedAccount {
                 &self.event_authority

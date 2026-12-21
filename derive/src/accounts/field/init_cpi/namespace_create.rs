@@ -55,8 +55,6 @@ pub(super) fn tokens(ctx: &InitCtx, namespace: &Namespace, create: &Create) -> T
 
     let idx = field.index;
 
-    // `init_if_needed` creates idempotently (a no-op if the account
-    // already exists) instead of failing on an existing account.
     let existence_check = if field.is_init_if_needed {
         quote! {}
     } else {

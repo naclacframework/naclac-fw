@@ -29,8 +29,6 @@ pub(super) fn save_logic(
         let field_name = &field.ident;
         if field.is_mut {
             if field.is_optional {
-                // A present optional account still needs its mutations saved;
-                // only an absent one has nothing to save.
                 statements.push(quote! {
                     #cfg
                     if let Some(__inner) = &self.#field_name {
@@ -48,16 +46,8 @@ pub(super) fn save_logic(
     statements
 }
 
-/// The statements writing a PDA's computed bump back into the account's own
-/// data through `NaclacAccount::store_bump`, gated by `cfg`, so later reads of
-/// that account, including from a different instruction that has no access to
-/// this call's `Bumps`, see it.
-///
-/// A field qualifies when it is mutable and has seeds with an automatic bump,
-/// whatever its type: `store_bump` does nothing for an account type that
-/// stores no bump. The write-back does not depend on whether the PDA was
-/// precomputed at compile time: that only means the program knows the bump,
-/// not that the account's data holds it.
+/// Writes computed auto-bumps back into mutable PDA accounts (even when
+/// precomputed at compile time, since the account bytes still lack the bump).
 pub(super) fn mut_bump_writeback(
     fields: &[parser::ParsedField],
     cfg: &TokenStream,
@@ -70,8 +60,6 @@ pub(super) fn mut_bump_writeback(
             && matches!(field.pda_bump, Some(parser::PdaBump::Auto))
         {
             if field.is_optional {
-                // Write back only when the sentinel gate loaded the account
-                // and produced its bump.
                 statements.push(quote! {
                     #cfg
                     if let (Some(__acc), Some(__b)) = (self.#name.as_mut(), bumps.#name) {
@@ -89,8 +77,6 @@ pub(super) fn mut_bump_writeback(
     statements
 }
 
-/// `pub fn teardown(&mut self, program_id, bumps)`, which splices every
-/// layout's write-back and save statements together.
 pub(super) fn teardown_fn(
     fields: &[parser::ParsedField],
     bumps: &Bumps,

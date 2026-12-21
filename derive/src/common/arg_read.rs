@@ -13,15 +13,10 @@ use {
     syn::{Ident, Type},
 };
 
-/// One `let #name = { .. };` statement reading a value of type `ty` from the
-/// `&[u8]` expression `data` at the `usize` place `offset` (`__ix_offset` or
-/// `*offset`), and advancing `offset` past it, so a `#[cfg]` before it gates
-/// the whole read. A fixed-size type is read through `NaclacArgs`; a
-/// `ZcVec`/`ZcString`/`Vec`/`String` is a little-endian `u32` byte length and
-/// the bytes, except `Vec<Vec<u8>>`/`Vec<String>`, whose `u32` is an element
-/// count with each element length-prefixed. Short data, a length past the end
-/// and a value that fails validation are `InvalidInstructionData`. A heap
-/// `Vec`/`String` warns unless `heap_allowed`.
+/// Reads a value of `ty` from `data` at `offset` and advances `offset`.
+/// `ZcVec`/`ZcString`/`Vec`/`String` are `u32` byte-length prefixed (except
+/// `Vec<Vec<u8>>`/`Vec<String>`, which prefix element count). Warns on heap
+/// `Vec`/`String` unless `heap_allowed`.
 pub(crate) fn zero_copy_read(
     name: &Ident,
     ty: &Type,

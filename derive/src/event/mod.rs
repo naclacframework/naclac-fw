@@ -1,10 +1,5 @@
-//! # Event Macro Logic
-//!
-//! Handles the expansion of the `#[event]` macro, generating efficient event logging logic.
-//! It resolves the discriminator at compile time (8 bytes derived from the name, or the
-//! 1 to 8 bytes given by `#[event(discriminator = ..)]`) and emits events using either
-//! highly optimized zero-copy slicing (`bytemuck`) or standard Borsh / Wincode
-//! serialization.
+//! `#[event]`: resolves the discriminator (default 8-byte hash or 1 to 8 bytes
+//! from `discriminator = ..`) and emits per-layout event emission impls.
 
 mod idl_build;
 
@@ -75,9 +70,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     );
     let disc_tokens = quote! { &[#(#disc_bytes),*] };
 
-    // Every layout is emitted, each behind its own `#[cfg(...)]` that the calling
-    // crate's compiler resolves, so the crate must declare its layout feature as
-    // `naclac-lang` does.
+    // Emits all layouts behind `#[cfg(feature = "...")]` for the caller to pick one.
     let zero_copy_cfg = crate::common::cfg_gates::zero_copy();
     let borsh_cfg = crate::common::cfg_gates::borsh();
     let wincode_cfg = crate::common::cfg_gates::wincode();
@@ -116,9 +109,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let layout_checks =
         crate::pod_struct_checks::generate(struct_name, &ast.fields, &zero_copy_cfg);
 
-    // The event is `#[repr(C, packed)]`: its in-memory bytes are its wire
-    // bytes, so `emit` writes the discriminator and then the struct as it is,
-    // and `emit_cpi!` sends the same bytes.
+    // `#[repr(C, packed)]` makes in-memory bytes match the wire layout for `emit` and `emit_cpi!`.
     let expanded = quote! {
         #zero_copy_cfg
         #debug

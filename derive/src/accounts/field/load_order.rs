@@ -1,8 +1,5 @@
-//! The order in which `#[derive(Accounts)]` loads and validates its fields.
-//! A field whose load-time constraints name another field of the struct is
-//! loaded after that field, so the generated code can refer to its already
-//! validated local whatever the declaration order. Account slots, the IDL and
-//! error codes keep using declaration order.
+//! Field loading order for `#[derive(Accounts)]`: places fields referenced
+//! by load-time constraints first. Slots, IDL, and error codes keep declaration order.
 
 use {
     crate::accounts::field::parser::{ParsedField, PdaBump},
@@ -25,9 +22,7 @@ impl<'ast> Visit<'ast> for PathIdents<'_> {
     }
 }
 
-/// The constraint expressions evaluated while `field` itself is being loaded.
-/// Relations (`field = target`), `close` and realloc are evaluated after
-/// every field has loaded, so they never constrain the load order.
+/// Load-time expressions only; relations, `close`, and `realloc` run post-load.
 fn load_time_exprs(field: &ParsedField) -> Vec<&syn::Expr> {
     let mut exprs: Vec<&syn::Expr> = Vec::new();
     if let Some(seeds) = &field.pda_seed {
@@ -52,11 +47,7 @@ fn load_time_exprs(field: &ParsedField) -> Vec<&syn::Expr> {
     exprs
 }
 
-/// Indexes into `fields` in the order their loaders must run: each field
-/// after every other field its load-time constraint expressions name, and
-/// otherwise in declaration order. A name that merely matches a field adds an
-/// ordering constraint and never changes what is checked. Fails when those
-/// references form a cycle, which no load order can satisfy.
+/// Returns field indices in dependency-safe load order, or errors on a cycle.
 pub fn load_order(fields: &[ParsedField]) -> Result<Vec<usize>, syn::Error> {
     let names: Vec<String> = fields.iter().map(|f| f.ident.to_string()).collect();
     let deps: Vec<Vec<usize>> = fields

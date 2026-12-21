@@ -1,8 +1,6 @@
-//! Code generated for the `init` / `init_if_needed` constraint: the CPI that
-//! creates a field's account. `generate_init_cpi` validates the field, then
-//! hands over to the constraint namespace that creates it
-//! (`namespace_create`, `plugin_init`) or, with none, to the plain system
-//! program `create_account` path (`system_create`).
+//! `init`/`init_if_needed` account-creation codegen. Routes to the creating
+//! constraint namespace (`namespace_create`, `plugin_init`) or plain system
+//! program creation (`system_create`).
 
 mod namespace_create;
 mod plugin_init;
@@ -19,9 +17,7 @@ use {
     syn::Type,
 };
 
-/// Returns the marker ident (e.g. `System`, `Token`, `Token2022`,
-/// `AssociatedToken`, `TokenInterface`) for a field typed `Program<Marker>`
-/// or `Interface<Marker>`, or `None` for any other type.
+/// Marker ident (`System`, `Token`, etc.) for `Program<M>`/`Interface<M>`.
 pub(crate) fn program_marker_ident(ty: &Type) -> Option<String> {
     if let Type::Path(type_path) = ty {
         let segment = type_path.path.segments.last()?;
@@ -38,8 +34,6 @@ pub(crate) fn program_marker_ident(ty: &Type) -> Option<String> {
     None
 }
 
-/// `<flag> = true;` for a field whose `created_flag` exists, placed where its
-/// account is created; empty otherwise.
 fn mark_created(field: &ParsedField) -> TokenStream {
     match crate::accounts::field::checks::created_flag(field) {
         Some(flag) => quote! { #flag = true; },
@@ -47,8 +41,7 @@ fn mark_created(field: &ParsedField) -> TokenStream {
     }
 }
 
-/// A reference to the account `expr` names: its raw slot in `accounts` when it is
-/// a field of the struct, else the expression as written.
+/// Raw `accounts[pos]` reference when `expr` names a struct field, else `&#expr`.
 fn get_account_reference(expr: &syn::Expr, all_fields: &[ParsedField]) -> TokenStream {
     if let syn::Expr::Path(expr_path) = expr {
         if let Some(ident) = expr_path.path.get_ident() {
@@ -60,9 +53,6 @@ fn get_account_reference(expr: &syn::Expr, all_fields: &[ParsedField]) -> TokenS
     quote! { &#expr }
 }
 
-/// What every way of creating an account needs: the field, the struct's other
-/// fields, the `init` options, the payer, the PDA signer seeds and the index of
-/// the system program account.
 struct InitCtx<'a> {
     field: &'a ParsedField,
     all_fields: &'a [ParsedField],
@@ -74,7 +64,6 @@ struct InitCtx<'a> {
     system_program_idx: usize,
 }
 
-/// The field `payer` names when it is a bare field name.
 fn payer_field<'a>(payer: &syn::Expr, all_fields: &'a [ParsedField]) -> Option<&'a ParsedField> {
     let syn::Expr::Path(path) = payer else {
         return None;
@@ -83,12 +72,7 @@ fn payer_field<'a>(payer: &syn::Expr, all_fields: &'a [ParsedField]) -> Option<&
     all_fields.iter().find(|f| &f.ident == ident)
 }
 
-/// Generates the creation logic for `#[account(init, ...)]` and
-/// `#[account(init_if_needed, ...)]`, empty for a field with neither.
-///
-/// It delegates to `pinocchio_system` or the standard Solana program
-/// depending on the active compilation target, handles space calculation and
-/// the lamport transfer, and injects the zero-copy discriminator.
+/// Emits creation logic for `init`/`init_if_needed`/`init_unchecked` fields.
 pub fn generate_init_cpi(field: &ParsedField, all_fields: &[ParsedField]) -> TokenStream {
     let init_config = match &field.init_config {
         Some(config) => config,
@@ -102,8 +86,7 @@ pub fn generate_init_cpi(field: &ParsedField, all_fields: &[ParsedField]) -> Tok
             .to_compile_error();
     }
 
-    // The payer is resolved by raw index into the accounts slice, not by a
-    // typed local, so it can be declared anywhere in the struct.
+    // Resolved by raw index so `payer` can be declared anywhere in the struct.
     let payer_ref = get_account_reference(&init_config.payer, all_fields);
     let payer_field = payer_field(&init_config.payer, all_fields);
     let signer_seeds_logic = signer_seeds::signer_seeds_tokens(field);

@@ -8,10 +8,7 @@ use {
     syn::{Ident, Type},
 };
 
-/// True if any doc-comment line on this field (once desugared from `///`/`#[doc = "..."]`
-/// and trimmed of leading whitespace) starts with `SAFETY:`. Used to require an explicit,
-/// human-written justification on every `UncheckedAccount` field — mirroring the
-/// `// SAFETY:` convention this codebase already uses for `unsafe` blocks.
+/// True if any doc-comment line on the field starts with `SAFETY:`.
 pub(crate) fn has_safety_doc_comment(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|attr| {
         if !attr.path().is_ident("doc") {
@@ -31,17 +28,12 @@ pub(crate) fn has_safety_doc_comment(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
-/// The most seeds a `seeds = [...]` list may hold. The bump is one more, and
-/// with it a PDA takes at most `naclac_lang`'s `MAX_PDA_SEEDS` (16), the
-/// runtime's limit for `create_program_address`.
+/// Leaves one slot for the bump under `MAX_PDA_SEEDS` (16).
 const MAX_LIST_SEEDS: usize = 15;
 
-/// The longest single PDA seed, in bytes.
 const MAX_PDA_SEED_LEN: usize = 32;
 
-/// Rejects a `seeds = [...]` list with more than `MAX_LIST_SEEDS` entries or a
-/// literal entry (`b"..."` or `"..."`) longer than `MAX_PDA_SEED_LEN` bytes.
-/// Non-literal entries can't be measured at expansion time and are not checked.
+/// Rejects `seeds = [...]` lists over `MAX_LIST_SEEDS` or literal seeds over 32 bytes.
 fn check_seed_limits(seed_array: &syn::ExprArray) -> syn::Result<()> {
     if seed_array.elems.len() > MAX_LIST_SEEDS {
         return Err(syn::Error::new_spanned(
@@ -145,8 +137,6 @@ pub(super) fn finish(
         }
     }
 
-    // The three creation modes are mutually exclusive: combining them leaves
-    // unclear which existence check and which CreateAccount CPI applies.
     if [is_init, is_init_if_needed, is_init_unchecked]
         .iter()
         .filter(|b| **b)
@@ -160,9 +150,6 @@ pub(super) fn finish(
         ));
     }
 
-    // A creation mode and `payer =` must appear together: `payer` alone would
-    // run a creation CPI on a field left non-mutable, and a creation mode alone
-    // would generate no creation logic.
     match (
         is_init || is_init_if_needed || is_init_unchecked,
         init_payer,
@@ -215,8 +202,6 @@ pub(super) fn finish(
              `UncheckedAccount`. On a typed account use `realloc = <expr>`.",
         ));
     }
-    // `grow_only` only means something with `any_of`, where the size is
-    // discriminator-driven; it is rejected elsewhere rather than ignored.
     if let Some(path) = &realloc_grow_only_path {
         if !matches!(realloc_space_variant, Some(ReallocSpace::AnyOf(_))) {
             return Err(syn::Error::new_spanned(
@@ -226,9 +211,6 @@ pub(super) fn finish(
             ));
         }
     }
-    // `realloc` needs an explicit `realloc::payer`: there is no safe default,
-    // as a wrong guess would move lamports through an account the author never
-    // named.
     match (realloc_space_variant, realloc_payer) {
         (Some(space), Some(payer)) => {
             realloc = Some(ReallocConfig {
@@ -247,9 +229,7 @@ pub(super) fn finish(
         (None, _) => {}
     }
 
-    // The creation CPI always signs as the executing program, so
-    // `seeds::program` with a creation mode either can never satisfy the
-    // signature or is redundant; it is rejected at compile time.
+    // Creation always signs as this program, so `seeds::program` cannot be combined.
     if (is_init || is_init_if_needed || is_init_unchecked) && pda_program.is_some() {
         return Err(syn::Error::new_spanned(
             &ident,

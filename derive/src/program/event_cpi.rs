@@ -11,21 +11,14 @@ use {
 };
 
 pub(super) struct EventCpi {
-    /// The reserved dispatch tag, which also lands in `__NACLAC_EVENT_DISPATCH_TAG`.
     pub(super) event_tag_bytes: Vec<u8>,
-    /// Items added to the program module.
     pub(super) items: Vec<Item>,
-    /// The `(pattern, body)` dispatch arm for the event tag.
     pub(super) dispatch_arm: (TokenStream, TokenStream),
-    /// The `__naclac_receive_event_cpi` functions, at crate-root scope.
     pub(super) receive_fns: TokenStream,
 }
 
-/// Builds the event-CPI receive code. It is live only when some handler's
-/// accounts struct carries `#[event_cpi]`, decided by a const-evaluated OR over
-/// `EventCpiAccounts::NEEDS_EVENT_CPI`. The tag takes part in dispatch like a
-/// real discriminator of the same width, so a handler using the same bytes is a
-/// compile error in a program that uses `#[event_cpi]`.
+/// Emits event-CPI receive code, enabled by const OR over
+/// `EventCpiAccounts::NEEDS_EVENT_CPI`. Any handler sharing the tag conflicts.
 pub(super) fn expand(ctx: &ProgramCtx, event_cpi_ctx_structs: &[syn::Path]) -> EventCpi {
     let ix_disc_len = ctx.ix_disc_len;
     let mod_name = ctx.mod_name;
@@ -92,8 +85,6 @@ pub(super) fn expand(ctx: &ProgramCtx, event_cpi_ctx_structs: &[syn::Path]) -> E
         const __NACLAC_EVENT_AUTHORITY: (naclac_lang::prelude::Address, u8) =
             naclac_lang::prelude::find_program_address_const(&[b"__event_authority"], &crate::ID);
 
-        /// Handles an `emit_cpi!` self-invocation: succeeds only when the
-        /// first account is the program's event authority PDA and signed.
         #[cfg(not(feature = "solana"))]
         #[inline(always)]
         fn __naclac_receive_event_cpi(input: *mut u8, num_accounts: usize) -> naclac_lang::prelude::ProgramResult {
@@ -101,9 +92,7 @@ pub(super) fn expand(ctx: &ProgramCtx, event_cpi_ctx_structs: &[syn::Path]) -> E
                 if num_accounts == 0 {
                     return Err(naclac_lang::prelude::NaclacError::NotEnoughAccountKeys.err(0));
                 }
-                // SAFETY: at least one account is present, it starts right after
-                // the 8-byte account count, and the first serialized account is
-                // never a duplicate entry.
+                // SAFETY: `num_accounts > 0`; first entry starts at `input + 8`, never dup.
                 let __ea = unsafe {
                     naclac_lang::pinocchio::AccountView::new_unchecked(
                         input.add(8) as *mut naclac_lang::pinocchio::account::RuntimeAccount,
@@ -119,8 +108,6 @@ pub(super) fn expand(ctx: &ProgramCtx, event_cpi_ctx_structs: &[syn::Path]) -> E
             }
         }
 
-        /// Handles an `emit_cpi!` self-invocation: succeeds only when the
-        /// first account is the program's event authority PDA and signed.
         #[cfg(feature = "solana")]
         #[inline(always)]
         fn __naclac_receive_event_cpi(accounts: &[naclac_lang::prelude::AccountType]) -> naclac_lang::prelude::Result {

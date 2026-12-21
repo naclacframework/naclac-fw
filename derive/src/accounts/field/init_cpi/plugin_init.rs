@@ -8,8 +8,6 @@ use {
     quote::quote,
 };
 
-/// What `generate_init_cpi` needs to create a field's account through a
-/// constraint namespace that implements `AccountConstraintInit`.
 pub(super) struct PluginInit<'a> {
     pub(super) namespace: TokenStream,
     pub(super) members: &'a [(&'a Ident, &'a syn::Expr)],
@@ -20,12 +18,8 @@ pub(super) struct PluginInit<'a> {
 }
 
 impl PluginInit<'_> {
-    /// Creates `field`'s account when it is empty (an `init` field must be
-    /// empty, an `init_if_needed` one is left as it is otherwise): the
-    /// namespace's `owner` and `space` decide what the system program creates,
-    /// funded by the payer and signed with the field's own PDA seeds, then
-    /// its `initialize` writes the initial state. Errors from the programs
-    /// called keep their own codes; `owner` errors carry the field's index.
+    /// Creates `field`'s account if empty via `AccountConstraintInit`.
+    /// `owner` errors map to the field's index; CPI errors keep their codes.
     pub(super) fn tokens(&self, field: &ParsedField, all_fields: &[ParsedField]) -> TokenStream {
         let PluginInit {
             namespace,

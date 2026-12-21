@@ -1,14 +1,8 @@
-//! The `idl-build` assembler of `#[program]`: collects what each instruction
-//! declares, and what every `#[account]`, `#[event]`, `#[error_code]` and
-//! `#[constant]` registered, into one `pub fn __naclac_print_idl()` (called by
-//! the program's `idl-build` `[[bin]]`). Without the `idl-build` feature only
-//! an empty stub exists.
+//! `idl-build` assembler for `#[program]`: emits `pub fn __naclac_print_idl()`
+//! under `#[cfg(feature = "idl-build")]`, and an empty stub otherwise.
 
 use quote::quote;
 
-/// One instruction's worth of data the main `#[program]` loop already extracts
-/// for dispatch codegen, captured a second time (owned, cloned) for the
-/// idl-build assembler built after that loop finishes.
 #[cfg(feature = "idl-build")]
 pub(super) struct IdlBuildIx {
     pub(super) name: syn::Ident,
@@ -20,20 +14,9 @@ pub(super) struct IdlBuildIx {
     pub(super) return_ty: Option<syn::Type>,
 }
 
-/// Builds the whole `idl-build` assembler: a plain `pub fn __naclac_print_idl()`
-/// at crate-root scope, called directly by the program's `[[bin]]` entry point.
-///
-/// The accounts, events, errors and constants come from
-/// `naclac_idl::registry::collect()`, which every item's own macro expansion
-/// feeds. Each instruction contributes its accounts
-/// (`__naclac_idl_accounts()`, with seed field types patched in from the
-/// collected account types; see `idl/src/idl_build_accounts.rs`), its args and
-/// return type, whose defined types are chased through `NaclacIdlType`, and
-/// the named constants its PDA seeds use. The address comes from `crate::ID`.
-///
-/// It exists only under `#[cfg(feature = "idl-build")]`, with an empty stub
-/// otherwise; a runtime check of `CARGO_FEATURE_IDL_BUILD` would not work, as
-/// a proc macro's process does not receive `CARGO_FEATURE_*` variables.
+/// Emits `pub fn __naclac_print_idl()` collecting `naclac_idl::registry`
+/// entries, instruction accounts/args/returns, and seed constants. Gated with
+/// `#[cfg(feature = "idl-build")]` because proc macros lack `CARGO_FEATURE_*`.
 #[cfg(feature = "idl-build")]
 pub(super) fn build_idl_assembler(ixs: &[IdlBuildIx]) -> proc_macro2::TokenStream {
     let idl = quote! { naclac_lang::naclac_idl };

@@ -1,7 +1,0 @@
-error: Naclac Error: can't parse invariant `result <=`; it must be a Rust boolean expression using `result` and the function's parameters.
- --> tests/fail/11_system_bad_invariant_expr.rs:6:1
-  |
-6 | #[system(invariant = "result <=")]
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  |
-  = note: this error originates in the attribute macro `system` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -4,12 +4,8 @@
 
 use {crate::accounts::field::parser, quote::quote};
 
-/// Builds `impl #struct_name { pub fn __naclac_idl_accounts() -> Vec<IdlAccountBuild> }`.
-///
-/// An account seed's subfield type and a spliced-constant seed's value are
-/// left for later resolution, by `#[program]`'s assembler and by the calling
-/// crate's compiler at `idl-build` runtime respectively. Emits nothing
-/// without the `idl-build` feature.
+/// Emits `__naclac_idl_accounts()` under `idl-build`. Account seed subfield
+/// types resolve in `#[program]`; constant seeds resolve at `idl-build` runtime.
 #[cfg(feature = "idl-build")]
 pub(crate) fn idl_build_accounts_impl(
     struct_name: &syn::Ident,

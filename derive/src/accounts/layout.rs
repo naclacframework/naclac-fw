@@ -1,7 +1,4 @@
-//! The account-data layouts an Accounts struct is expanded for. Every layout
-//! is generated side by side, each behind its own `#[cfg(feature = ...)]` that
-//! the calling crate's compiler resolves, since a proc macro cannot see the
-//! caller's features.
+//! Account-data layout variants emitted behind `#[cfg(feature = ...)]`.
 
 use {crate::common::cfg_gates, proc_macro2::TokenStream};
 
@@ -13,7 +10,6 @@ pub(super) enum Layout {
 }
 
 impl Layout {
-    /// The `#[cfg(...)]` attribute that enables this layout's generated items.
     pub(super) fn cfg(self) -> TokenStream {
         match self {
             Layout::ZeroCopy => cfg_gates::zero_copy(),

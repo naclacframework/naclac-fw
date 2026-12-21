@@ -1,15 +1,8 @@
-//! # Instruction Account Closure Logic
-//!
-//! Generates the cleanup logic for accounts marked with `#[account(close = destination)]`.
-//! Handles transferring lamports to the destination account, truncating the target's data
-//! to zero length, and reassigning ownership back to the System Program.
+//! Account closure codegen for `#[account(close = destination)]`: transfers
+//! lamports, resizes data to zero, and reassigns ownership to System Program.
 
 use {crate::accounts::field::parser::ParsedField, proc_macro2::TokenStream, quote::quote};
 
-/// Generates account closure logic for `#[account(close = ...)]` constraints.
-///
-/// Implements safe lamport transfer and data wiping across both standard SBF
-/// (`RefCell` borrowing) and Pinocchio (direct unsafe pointer manipulation) environments.
 pub fn generate_close_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
     let mut closes = Vec::new();
 
@@ -25,6 +18,19 @@ pub fn generate_close_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
                 });
                 continue;
             }
+
+            let ty = &field.ty;
+            let never_owned_msg = "Naclac Error: `close` on this field can never pass: its type \
+                                   is owned by another program (`Program`, `Interface`, a token \
+                                   account or mint). Remove `close`.";
+            closes.push(quote! {
+                const _: () = assert!(
+                    !(<#ty as naclac_lang::prelude::NaclacAccount>::CHECKS_PROGRAM_ID
+                        || (<#ty as naclac_lang::prelude::NaclacAccount>::OWNER_VALIDATED
+                            && !<#ty as naclac_lang::prelude::NaclacAccount>::PROGRAM_OWNED)),
+                    #never_owned_msg
+                );
+            });
 
             let target_ident = &field.ident;
             let target_info =
@@ -63,7 +69,6 @@ pub fn generate_close_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
                         return Err(naclac_lang::prelude::NaclacError::ConstraintOwner.err(#idx));
                     }
 
-                    // In Pinocchio, we use safe wrapper methods to transfer lamports.
                     let target_lamports = target_info.lamports()?;
                     dest_info.add_lamports(target_lamports)?;
                     target_info.sub_lamports(target_lamports)?;
@@ -76,9 +81,6 @@ pub fn generate_close_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
                 }
             };
 
-            // An absent optional target has nothing to close — skip entirely.
-            // A present one goes through exactly the same close logic a
-            // required field would, via `__target` bound to the inner value.
             if field.is_optional {
                 closes.push(quote! {
                     if let Some(__target) = &self.#target_ident {

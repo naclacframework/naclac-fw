@@ -8,14 +8,8 @@ use {
     syn::{FnArg, Ident, ItemFn, Pat, Type},
 };
 
-/// Rewrites the handler's parameters in place and returns the arguments marked
-/// `#[allow_heap]`, which skip the heap-collection warning. The marker is
-/// stripped here, as it is not an attribute rustc knows.
-///
-/// `ZcVec<T>`/`ZcString` are re-qualified to their prelude paths (only the
-/// spelling changes; a written limit, as in `ZcVec<u64, 8>`, is kept), and a
-/// `Context<T>` parameter, possibly behind a
-/// reference and with lifetimes, becomes plain `Context<T>`.
+/// Strips `#[allow_heap]`, qualifies `ZcVec`/`ZcString` prelude paths (keeping
+/// caps), and normalizes `Context<T>`. Returns arguments marked `#[allow_heap]`.
 pub(super) fn rewrite_signature(new_func: &mut ItemFn) -> syn::Result<HashSet<Ident>> {
     let mut heap_allowed_args: HashSet<Ident> = HashSet::new();
     for arg in &mut new_func.sig.inputs {
@@ -31,10 +25,6 @@ pub(super) fn rewrite_signature(new_func: &mut ItemFn) -> syn::Result<HashSet<Id
                 }
             }
 
-            // Re-qualify a bare `ZcVec<T>`/`ZcString` to its fully-qualified
-            // prelude path. Always safe regardless of representation —
-            // this only changes spelling, never the type the signature
-            // resolves to.
             let ty = &pat_type.ty;
             if type_classify::is_exactly(ty, "ZcVec")
                 && type_classify::first_generic_type(ty).is_none()
@@ -86,8 +76,7 @@ pub(super) fn rewrite_signature(new_func: &mut ItemFn) -> syn::Result<HashSet<Id
                             }
                         }
 
-                        // Standardize the parameter type to Context<T>
-                        // avoiding &mut references to prevent type mismatches in CPI wrappers.
+                        // Strip references so CPI wrappers see plain `Context<T>`.
                         *pat_type.ty = syn::parse_quote! { #inner_ty };
                     }
                 }
@@ -97,15 +86,12 @@ pub(super) fn rewrite_signature(new_func: &mut ItemFn) -> syn::Result<HashSet<Id
     Ok(heap_allowed_args)
 }
 
-/// What a handler's signature declares: its accounts struct and the
-/// instruction arguments, in declaration order.
 pub(super) struct HandlerSignature<'a> {
     pub(super) ctx_struct: syn::Path,
     pub(super) arg_names: Vec<&'a Ident>,
     pub(super) arg_types: Vec<&'a Type>,
 }
 
-/// Reads the accounts struct and arguments off `func`'s parameters.
 pub(super) fn parse_signature(func: &ItemFn) -> syn::Result<HandlerSignature<'_>> {
     let mut context_struct_name = None;
     let mut arg_names = Vec::new();
@@ -160,10 +146,8 @@ pub(super) fn parse_signature(func: &ItemFn) -> syn::Result<HandlerSignature<'_>
     })
 }
 
-/// A helper function to traverse the AST and extract the underlying accounts struct
-/// from `Context<MyAccounts>` or `&mut Context<MyAccounts>`.
+/// Extracts the accounts struct path from `Context<T>` or `&mut Context<T>`.
 fn extract_context_struct(ty: &Type) -> Option<syn::Path> {
-    // Support both `Context<T>` and `&mut Context<T>`
     let ty_path = match ty {
         Type::Path(p) => Some(p),
         Type::Reference(r) => {
@@ -181,10 +165,8 @@ fn extract_context_struct(ty: &Type) -> Option<syn::Path> {
             if segment.ident == "Context" {
                 if let syn::PathArguments::AngleBracketed(args) = &segment.arguments {
                     for arg in &args.args {
-                        // Ignore lifetimes, find the actual Type
                         if let syn::GenericArgument::Type(Type::Path(inner_path)) = arg {
                             let mut path = inner_path.path.clone();
-                            // Strip any generic arguments (like <'info>) to avoid syntax errors when used in expressions
                             if let Some(last_segment) = path.segments.last_mut() {
                                 last_segment.arguments = syn::PathArguments::None;
                             }

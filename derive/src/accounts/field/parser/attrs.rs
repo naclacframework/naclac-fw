@@ -7,13 +7,9 @@ use {
     syn::Ident,
 };
 
-/// Namespaces of the derive's own constraints. A path that starts with one of
-/// these, or with a builtin namespace, but is not one of its keys is a
-/// mistake, never a plugin constraint.
+/// Derive-owned namespaces; unknown keys under these error instead of matching plugins.
 const CORE_NAMESPACES: [&str; 2] = ["realloc", "seeds"];
 
-/// The `seeds = ..` value: a list `[..]`, or a call of a path ending in
-/// `seeds`, like `PoolState::seeds(a, b)`. Anything else is an error.
 fn parse_pda_seeds(expr: syn::Expr) -> syn::Result<PdaSeeds> {
     match expr {
         syn::Expr::Array(array) => Ok(PdaSeeds::List(array)),
@@ -26,7 +22,6 @@ fn parse_pda_seeds(expr: syn::Expr) -> syn::Result<PdaSeeds> {
     }
 }
 
-/// True for a path of at least two segments whose last is `seeds`.
 fn is_seeds_function(func: &syn::Expr) -> bool {
     let syn::Expr::Path(path) = func else {
         return false;
@@ -65,8 +60,7 @@ const RESERVED_KEYS: [&str; 19] = [
     "extra_accounts",
 ];
 
-/// Whether `path` is one of the derive's own keys, so it is never read as a
-/// relation or a plugin constraint.
+/// True for derive-owned keys so they are never treated as relations or plugins.
 pub(crate) fn is_reserved_key(path: &syn::Path) -> bool {
     if let Some(ident) = path.get_ident() {
         return RESERVED_KEYS.iter().any(|key| ident == key);
@@ -81,8 +75,7 @@ pub(crate) fn is_reserved_key(path: &syn::Path) -> bool {
     first.ident == "seeds" && path.segments[1].ident == "program"
 }
 
-/// Reads the relation `name = target` or `name = target @ Error` written with
-/// the key `path`, which is not one of the derive's own keys.
+/// Parses `name = target` or `name = target @ Error`.
 pub(crate) fn parse_relation(
     path: &syn::Path,
     meta: &syn::meta::ParseNestedMeta,
@@ -102,17 +95,12 @@ pub(crate) fn parse_relation(
     }
     let value = meta.value()?;
 
-    // Manually parse tokens until we hit a comma or the end of the attribute
     let mut tokens = proc_macro2::TokenStream::new();
     while !value.is_empty() && !value.peek(syn::Token![,]) {
         tokens.extend(core::iter::once(value.parse::<proc_macro2::TokenTree>()?));
     }
 
-    // Split at a top-level `@` (Naclac's `field = target @ CustomError`
-    // syntax) by walking the real token tree, not by stringifying and
-    // slicing text — a stringified round-trip can corrupt re-parsing of
-    // complex expressions and can't distinguish a separator `@` from one
-    // appearing inside a legitimate sub-expression.
+    // Split on top-level `@` tokens directly instead of stringifying.
     let mut target_tokens = proc_macro2::TokenStream::new();
     let mut error_tokens: Option<proc_macro2::TokenStream> = None;
     for tt in tokens {
@@ -141,8 +129,6 @@ pub(crate) fn parse_relation(
     })
 }
 
-/// Every key a field's `#[account(...)]` attributes can set, exactly as
-/// written.
 pub(super) struct RawAttrs {
     pub(super) is_signer: bool,
     pub(super) is_mut: bool,

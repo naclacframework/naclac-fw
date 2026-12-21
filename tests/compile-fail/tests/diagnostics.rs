@@ -83,15 +83,6 @@ fn a_type_alias_of_string_takes_the_max_len_like_string() {
 }
 
 #[test]
-fn a_float_behind_an_alias_is_rejected_by_system() {
-    let stderr = check_fails("alias_float_in_system");
-    assert!(
-        stderr.contains("this type is `f32`/`f64`, which isn't allowed in #[system]"),
-        "{stderr}"
-    );
-}
-
-#[test]
 fn an_alias_of_unchecked_account_needs_a_safety_doc() {
     let stderr = check_fails("alias_unchecked_account_without_safety_doc");
     assert!(

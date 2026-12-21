@@ -13,10 +13,8 @@ use {
     syn::ext::IdentExt,
 };
 
-/// One `pub const <FIELD>_INDEX: usize` per declared field, equal to the slot
-/// number the generated loader passes to that field's account wrapper. Code
-/// that builds a wrapper by hand passes it, so the wrapper's errors name the
-/// right account.
+/// One `pub const <FIELD>_INDEX: usize` per declared field so hand-built
+/// wrappers report the matching account slot in errors.
 pub(super) fn field_index_consts(shared: &Shared) -> TokenStream {
     let consts = shared.fields.iter().map(|field| {
         let name = format_ident!(
@@ -58,9 +56,7 @@ fn slot_mask_body(shared: &Shared, selected: fn(&ParsedField) -> bool) -> TokenS
     }
 }
 
-/// The compile-time assertion, for either runtime, that a struct declares no
-/// more accounts than one instruction can carry. Every declared slot must fit
-/// in the 256-bit masks and in the entrypoint's lookup array.
+/// Rejects structs exceeding `MAX_ACCOUNT_ENTRIES` across masks and lookup slots.
 pub(super) fn declared_count_guard(n_declared_accounts: usize) -> TokenStream {
     let message = "Naclac Error: this Accounts struct declares more accounts than one \
                    instruction can carry. Split it into smaller structs.";
@@ -103,10 +99,8 @@ pub(super) fn unique_mask_body(shared: &Shared) -> TokenStream {
     slot_mask_body(shared, |field| !field.is_dup && !field.is_alias)
 }
 
-/// The check that no trailing account repeats a declared mutable one. An
-/// optional field is compared only when present. The pinocchio runtime needs no
-/// address compare: it serializes a repeated address as a duplicate marker,
-/// which the cursor records and the `MUT_MASK` check rejects.
+/// Rejects trailing accounts duplicating a declared mutable non-alias slot.
+/// Pinocchio enforces this via cursor duplicate markers instead.
 fn remaining_dup_check(shared: &Shared) -> TokenStream {
     if shared.remaining.is_none() {
         return quote! {};
@@ -184,7 +178,6 @@ fn loadable_impl(shared: &Shared, cfg: &TokenStream, variant: &Variant) -> Token
                 instruction_data: &[u8],
                 __duplicates: Option<&naclac_lang::prelude::DuplicateSlots>,
             ) -> naclac_lang::prelude::ValidationResult<Self::Payload, #bumps_struct_name> {
-                // Single upfront bounds check.
                 if accounts.len().wrapping_sub(#n_declared_accounts)
                     > Self::LOOKUP_SLOTS.wrapping_sub(#n_declared_accounts)
                 {
@@ -222,9 +215,7 @@ fn loadable_impl(shared: &Shared, cfg: &TokenStream, variant: &Variant) -> Token
     }
 }
 
-/// The three `LoadableAccounts` impls: zero-copy and Wincode are gated to the
-/// solana runtime (pinocchio has its own `load_and_validate`), Borsh exists
-/// only there.
+/// `LoadableAccounts` impls for the solana runtime (`borsh` is solana-only).
 pub(super) fn loadable_impls(shared: &Shared, variants: &Variants) -> TokenStream {
     let zero_copy = loadable_impl(
         shared,

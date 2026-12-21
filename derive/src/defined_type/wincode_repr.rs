@@ -3,12 +3,8 @@
 
 use {crate::common::derive_attrs::derive_attr_listing, proc_macro2::TokenStream};
 
-/// `input` with `Clone` (unless already derived), the Wincode derives and, for
-/// an enum, `#[wincode(tag = N)]` on each variant, gated by `cfg`.
-///
-/// `N` is the value from `naclac_syn::discriminator::variant_discriminants`,
-/// the same one the IDL and the zero-copy representation use; without the
-/// attribute wincode-derive would tag by declaration index.
+/// Adds `Clone` if missing, Wincode derives, and explicit `#[wincode(tag = N)]`
+/// per variant so tags match `naclac_syn::discriminator::variant_discriminants`.
 pub(super) fn variant(input: &syn::DeriveInput, cfg: &TokenStream) -> TokenStream {
     let mut input = input.clone();
     if derive_attr_listing(&input.attrs, "Clone").is_none() {

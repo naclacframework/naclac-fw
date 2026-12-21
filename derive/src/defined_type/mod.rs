@@ -1,8 +1,5 @@
-//! `#[defined_type]`: a standalone fixed-size struct or enum (an instruction
-//! argument, or a field nested in an account or event). The Borsh, Wincode and
-//! zero-copy representations are all emitted, each behind its own
-//! `#[cfg(feature = ...)]` that the calling crate's compiler resolves, since a
-//! proc macro cannot see the caller's features.
+//! `#[defined_type]`: standalone struct or enum. Emits Borsh, Wincode, and
+//! zero-copy representations behind `#[cfg(feature = ...)]`.
 
 mod borsh_repr;
 mod idl_build;
@@ -45,8 +42,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into();
     }
     let is_enum = matches!(&input.data, syn::Data::Enum(_));
-    // The data as written, kept for the IDL and the checks: the zero-copy
-    // representation later adds padding fields to `input.data`.
+    // Kept unmodified because zero-copy codegen mutates `input.data`.
     let original_data = input.data.clone();
     serialized_bounds::strip_max_len(&mut input.data);
 

@@ -68,12 +68,7 @@ fn account_walk(shared: &Shared) -> TokenStream {
     quote! {
         const __DECLARED_CHECKS: [(u32, u32, bool); #n_declared_accounts] =
             [#(#declared_checks),*];
-        // SAFETY: `__num_accounts >= N` was checked before the walk, so every
-        // declared slot exists in the input buffer; the fast checks stop at
-        // the first miss, leaving `consumed` at the first slot the slow walk
-        // has not yet seen; `__num_accounts` is within the lookup capacity, and
-        // nothing has borrowed an account yet.
-        // On `Ok`, `finish_walk_slow` has filled `__lookup[..__num_accounts]`.
+        // SAFETY: `__num_accounts` is bounds-checked and fast checks stop at the first miss.
         if #needs_slow_walk {
             unsafe {
                 __cursor.finish_walk_slow(
@@ -84,19 +79,14 @@ fn account_walk(shared: &Shared) -> TokenStream {
                 )
             }?;
         }
-        // SAFETY: every declared slot of `__lookup` was written, by its fast
-        // check or by the slow walk, and `UncheckedAccount` is
-        // `#[repr(transparent)]` over `AccountView`.
+        // SAFETY: every declared slot was initialized and `UncheckedAccount` is transparent.
         let __views = unsafe {
             &*(__lookup_ptr as *const [naclac_lang::prelude::AccountType; #n_declared_accounts])
         };
     }
 }
 
-/// The check on the account count: one unsigned compare covers both bounds,
-/// since `num - N` wraps past `LOOKUP_SLOTS - N` exactly when `num < N` or
-/// `num > LOOKUP_SLOTS`. Only meaningful for `N <= LOOKUP_SLOTS`, which holds
-/// for every struct (`LOOKUP_SLOTS` is `N` plus what its `Remaining` field adds).
+/// Unsigned wrap checks both `num < N` and `num > LOOKUP_SLOTS` in one compare.
 fn account_count_check(n_declared_accounts: usize) -> TokenStream {
     quote! {
         if __num_accounts.wrapping_sub(#n_declared_accounts)
@@ -128,10 +118,7 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
     let created_flag_decls = crate::accounts::field::checks::created_flag_decls(shared.fields);
     let remaining_slice = if shared.remaining.is_some() {
         quote! {
-            // SAFETY: trailing accounts exist only when `__num_accounts > N`,
-            // in which case the slow walk filled `__lookup[N..__num_accounts]`;
-            // otherwise the slice is empty. `UncheckedAccount` is
-            // `#[repr(transparent)]` over `AccountView`.
+            // SAFETY: when `__num_accounts > N`, the slow walk initialized `N..__num_accounts`.
             let __remaining: &'static [naclac_lang::prelude::AccountType] = unsafe {
                 core::slice::from_raw_parts(
                     (__lookup_ptr as *const naclac_lang::prelude::AccountType).add(#n_declared_accounts),
@@ -144,20 +131,9 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
     };
     let remaining_build = super::remaining::build(shared, &quote! { __remaining });
     quote! {
-        /// Loads and validates the accounts provided to the instruction.
-        ///
-        /// Walks the serialized accounts at `__input` itself: each declared
-        /// field's signer/writable/executable requirement is checked as the
-        /// account is walked, then any trailing accounts are walked into
-        /// `__lookup` for the `Remaining` field. Rejects more account entries
-        /// than `Self::LOOKUP_SLOTS`, and fewer than this struct declares.
-        ///
         /// # Safety
-        ///
-        /// `__input` must be the runtime-provided entrypoint input buffer and
-        /// `__num_accounts` the account count stored at its start. `__lookup`
-        /// must point to at least `Self::LOOKUP_SLOTS` slots that nothing else
-        /// uses until the instruction ends.
+        /// `__input` and `__num_accounts` must come from the entrypoint buffer,
+        /// and `__lookup` must hold at least `Self::LOOKUP_SLOTS` unused slots.
         #cfg
         pub unsafe fn load_and_validate<const __NACLAC_IX_DISC_LEN: usize>(
             program_id: &'static naclac_lang::prelude::Address,
@@ -168,13 +144,12 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
         ) -> Result<(Self, #bumps_struct_name), naclac_lang::prelude::ProgramError> {
             #account_count_check
             let __lookup_ptr = __lookup as *mut naclac_lang::pinocchio::AccountView;
-            // SAFETY: `__input` is the entrypoint buffer (caller contract) and
-            // `__lookup` holds at least `__num_accounts` slots (checked above).
+            // SAFETY: `__input` and `__lookup` capacity match the contract and bounds check.
             #cursor_binding = unsafe {
                 naclac_lang::prelude::AccountCursor::new(__input, __lookup_ptr, program_id)
             };
             #account_walk
-            // Alias for compatibility with init_cpi generated code.
+            // Expected by `init_cpi` generated code.
             let accounts = __views;
             #ix_deserializer
             let __naclac_rent = naclac_lang::prelude::LazyRent::default();

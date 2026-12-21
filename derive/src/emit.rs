@@ -9,11 +9,9 @@ use {
     syn::parse_macro_input,
 };
 
-/// Binds the event written in a macro call to `var`. A struct literal
-/// `Event { a, b: 2 }` starts from `Default` and assigns each field through
-/// `.into()`, so the event's hidden padding fields never need to be written.
-/// Any other expression, including a literal with `..base` or a qualified
-/// path, is taken as the event value unchanged.
+/// Starts struct literals from `Default` and assigns written fields via
+/// `.into()`, keeping hidden padding fields implicit. Other expressions pass
+/// through unchanged.
 fn build_event(event: syn::Expr, var: &Ident) -> TokenStream2 {
     match event {
         syn::Expr::Struct(literal) if literal.qself.is_none() && literal.rest.is_none() => {
@@ -32,8 +30,6 @@ fn build_event(event: syn::Expr, var: &Ident) -> TokenStream2 {
     }
 }
 
-/// Expansion of `emit!(..)`: logs the event with `sol_log_data` through its
-/// `emit` method and evaluates to the event.
 pub fn expand_emit(input: TokenStream) -> TokenStream {
     let event = parse_macro_input!(input as syn::Expr);
     let var = Ident::new("__event", Span::mixed_site());
@@ -46,9 +42,7 @@ pub fn expand_emit(input: TokenStream) -> TokenStream {
     .into()
 }
 
-/// Expansion of `emit_cpi!(..)`: sends the event as a signed self-CPI through
-/// `naclac_lang::event::emit_cpi`, reading the handler's context from the
-/// variable named `ctx` at the call site, and evaluates to the event.
+/// Sends the event as a signed self-CPI using the caller's `ctx` binding.
 pub fn expand_emit_cpi(input: TokenStream) -> TokenStream {
     let event = parse_macro_input!(input as syn::Expr);
     let var = Ident::new("__event", Span::mixed_site());

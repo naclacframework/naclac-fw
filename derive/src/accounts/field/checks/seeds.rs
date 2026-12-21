@@ -4,10 +4,7 @@
 
 use {proc_macro2::TokenStream, quote::quote};
 
-/// True if `expr` names any of `names` as a bare identifier. An account field,
-/// an instruction argument or `program_id` has no value until a transaction
-/// arrives, so an expression that refers to one cannot be evaluated at compile
-/// time or when the IDL is built.
+/// True if `expr` names any identifier in `names` (cannot be const-evaluated).
 pub(crate) fn mentions_any_name(expr: &syn::Expr, names: &[String]) -> bool {
     struct Finder<'a> {
         names: &'a [String],
@@ -33,25 +30,14 @@ pub(crate) fn mentions_any_name(expr: &syn::Expr, names: &[String]) -> bool {
     finder.found
 }
 
-/// The "real" trailing operation on a seed expression, once any wrapping
-/// `.as_ref()`/`.as_bytes()` call has been peeled off.
 enum SeedTrailingOp {
-    /// A `.address()` call — routed through `ToAddress::address`, which has
-    /// an identity impl on `Address` (`core/src/wrappers/mod.rs`), so
-    /// this is safe whether `.address()` is already present or not.
+    /// Routed through `ToAddress::address` (identity impl on `Address`).
     Address,
-    /// Anything else (a `.to_le_bytes()`/`.to_be_bytes()` call, a bare
-    /// value, a literal, ...) — used as-is via `AsRefByteSlice`.
     Other,
 }
 
-/// Peels exactly one outer `.as_ref()`/`.as_bytes()` layer off `expr` if
-/// present — these are always redundant here, since the raw value already
-/// satisfies `AsRefByteSlice` directly — and classifies what remains.
-/// Detection looks through a single leading `&` (e.g. `&seed.to_le_bytes()`)
-/// without removing it; the caller always wraps the result in `&` again
-/// regardless, so a leading reference already in the source is preserved as
-/// part of what gets re-referenced, not specially unwrapped.
+/// Peels one `.as_ref()`/`.as_bytes()` layer (preserving any leading `&`) and
+/// detects a trailing `.address()` call.
 fn peel_seed_wrapper(expr: &syn::Expr) -> (syn::Expr, SeedTrailingOp) {
     let peeled = match expr {
         syn::Expr::MethodCall(mc)
@@ -75,16 +61,8 @@ fn peel_seed_wrapper(expr: &syn::Expr) -> (syn::Expr, SeedTrailingOp) {
     (peeled, op)
 }
 
-/// Generates the `let #ident = ...;` binding for one element of a
-/// `seeds = [...]` array. The PDA check and the `init` signer seeds both use
-/// it, as they must derive byte-identical seed material for the same field.
-///
-/// A seed naming another field of the struct refers to that field's loaded
-/// local; `load_order` loads every such field first, whatever the
-/// declaration order. The expression is peeled of a redundant
-/// `.as_ref()`/`.as_bytes()` wrapper, then either routed through
-/// `ToAddress::address` (if the trailing operation is `.address()`) or used
-/// directly via `AsRefByteSlice`.
+/// Binds one `seeds = [...]` element; shared by PDA check and `init` signer
+/// seeds so both derive identical bytes.
 pub(crate) fn seed_binding_tokens(expr: &syn::Expr, ident: &syn::Ident) -> TokenStream {
     let (peeled, op) = peel_seed_wrapper(expr);
     match op {
@@ -97,13 +75,8 @@ pub(crate) fn seed_binding_tokens(expr: &syn::Expr, ident: &syn::Ident) -> Token
     }
 }
 
-/// A typed `seeds = Type::seeds(args)` call, as the `let` statements that bind
-/// each argument to a local named from `prefix`, and the call itself, which
-/// passes references to those locals: `Type::seeds` takes references so its
-/// seed set borrows the values instead of copying them. An argument that ends
-/// in `.address()` is routed through `ToAddress::address`, as a list seed is,
-/// so it reads the same on both runtimes. The bindings must stay in scope for
-/// as long as the seed set is used.
+/// Emits local arg bindings and a by-ref `Type::seeds(..)` call. Returned
+/// bindings must stay in scope while the seed set is borrowed.
 pub(crate) fn typed_seeds_call(
     call: &syn::ExprCall,
     prefix: &syn::Ident,
@@ -126,9 +99,8 @@ pub(crate) fn typed_seeds_call(
     (quote! { #(#bindings)* }, quote! { #func(#(#refs),*) })
 }
 
-/// The `let` statements that build `seeds`, and an expression of type
-/// `&[&[u8]]` over its seed slices (without the bump). `tag` and the field's
-/// name make the locals unique, so one function can hold several PDAs.
+/// Returns seed bindings and a `&[&[u8]]` expression (without bump); `tag`
+/// keeps locals unique across multiple PDAs.
 pub(crate) fn seed_slice_tokens(
     seeds: &crate::accounts::field::parser::PdaSeeds,
     field_ident: &syn::Ident,

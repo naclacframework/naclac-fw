@@ -1,15 +1,7 @@
-//! `#[seeds(PREFIX, seed, ..)]` or `#[seeds(PREFIX, seed, .., bump = field)]`
-//! on an `#[account]` struct: the seeds of the PDA that holds this account,
-//! named once. A seed is a bare name, the account's field of that name, or
-//! `name: Type`, a value the account need not store. With `bump = field`,
-//! naming the account's `u8` field that stores the bump, and every seed a
-//! stored field, it also generates `with_signer_seeds`, which signs a CPI as
-//! that PDA from the account alone.
-//!
-//! `#[derive(Seeds)]` with `#[seeds(PREFIX, name: Type, ..)]` names the seeds
-//! of a PDA that holds no program data (a mint, a token account, an unchecked
-//! account): the values are the typed parameters of `seeds(..)`, and there is
-//! no stored bump.
+//! `#[seeds(PREFIX, seed, ..)]` on `#[account]` (with optional `bump = field`)
+//! and on `#[derive(Seeds)]` (typed seeds, no stored bump). Generates
+//! `seeds(..)`, `__naclac_const_pda`, and, when all seeds and `bump` are stored
+//! fields, `with_signer_seeds`.
 
 use {
     proc_macro2::TokenStream,
@@ -20,28 +12,21 @@ use {
     },
 };
 
-/// The most seeds a PDA takes, bump included; equal to
-/// `naclac_core::prelude::MAX_PDA_SEEDS`.
+/// Must match `naclac_core::prelude::MAX_PDA_SEEDS` (bump included).
 const MAX_SEEDS: usize = 16;
 
-/// Where a `#[seeds]` was written: on an `#[account]`, which then is the only
-/// type its seeds may be used with, or on a `#[derive(Seeds)]` type, which
-/// may stand for the PDA of any account type.
+/// `Account` restricts `SeedsFor` to the account itself; `Standalone` allows any.
 #[derive(Clone, Copy)]
 pub(super) enum Origin {
     Account,
     Standalone,
 }
 
-/// One seed after the prefix: the field of the account it is read from, or,
-/// for a `#[derive(Seeds)]` type, the `name: Type` it is passed as.
 struct NamedSeed {
     name: Ident,
     ty: Option<Type>,
 }
 
-/// A parsed `#[seeds(..)]`: the leading constant, the seeds that follow it
-/// in order, and the `u8` field holding the bump, if the account stores one.
 pub(super) struct SeedsSpec {
     prefix: Expr,
     parts: Vec<NamedSeed>,
@@ -49,8 +34,6 @@ pub(super) struct SeedsSpec {
 }
 
 impl SeedsSpec {
-    /// The field `bump = <field>` names: the one the account's stored bump is
-    /// read from and written to.
     pub(super) fn bump_field(&self) -> Option<&Ident> {
         self.bump.as_ref()
     }
@@ -109,17 +92,11 @@ fn find_spec(item: &ItemStruct) -> syn::Result<Option<SeedsSpec>> {
     Ok(found)
 }
 
-/// The `#[seeds(..)]` of an `#[account]` struct, if it has one. A seed
-/// written as a bare name is the account's field of that name; one written
-/// `name: Type` is a value passed to `seeds(..)` that the account need not
-/// store.
 pub(super) fn parse(item: &ItemStruct) -> syn::Result<Option<SeedsSpec>> {
     find_spec(item)
 }
 
-/// The expansion of `#[derive(Seeds)]`: the seed set, `seeds` and
-/// `__naclac_const_pda` of a type that holds no program data, and the
-/// permission to use them for a field of any account type.
+/// Expands `#[derive(Seeds)]` for a data-less PDA type.
 pub(super) fn expand_derive(input: TokenStream) -> syn::Result<TokenStream> {
     let item: ItemStruct = syn::parse2(input).map_err(|error| {
         syn::Error::new(
@@ -151,7 +128,6 @@ pub(super) fn expand_derive(input: TokenStream) -> syn::Result<TokenStream> {
     generate(&item, &spec, Origin::Standalone)
 }
 
-/// The type of the field `field` of `item`.
 fn field_type<'a>(item: &'a ItemStruct, field: &Ident) -> syn::Result<&'a Type> {
     let found = match &item.fields {
         syn::Fields::Named(fields) => fields
@@ -172,8 +148,6 @@ fn field_type<'a>(item: &'a ItemStruct, field: &Ident) -> syn::Result<&'a Type> 
     })
 }
 
-/// The type of one seed: the one written after its name, else the type of the
-/// field of that name.
 fn part_type<'a>(item: &'a ItemStruct, part: &'a NamedSeed) -> syn::Result<&'a Type> {
     match &part.ty {
         Some(ty) => Ok(ty),
@@ -181,23 +155,9 @@ fn part_type<'a>(item: &'a ItemStruct, part: &'a NamedSeed) -> syn::Result<&'a T
     }
 }
 
-/// The seed set, `seeds` and `__naclac_const_pda` of `item`, a `SeedsFor`
-/// impl (for the account itself, or for any account when `origin` is
-/// `Standalone`), and, when
-/// `#[seeds]` names a bump field and every seed is a stored field, its
-/// inherent `with_signer_seeds`: it builds
-/// the seed slices from the account's own fields and the stored bump and hands
-/// them to a closure as the `&[CpiSigner]` every signed CPI takes, on both
-/// runtimes. Without a bump field the caller signs through
-/// `seeds(..).signer_seeds(&bump)`. Every seed's
-/// bytes come from `SeedPart`, so a field type that cannot be a seed, or one
-/// over `MAX_PDA_SEED_LEN` bytes, fails to compile.
-///
-/// Each seed is read through `SeedPart::borrow_seed_part` on `addr_of!` of the
-/// field, so an address or byte array is borrowed from the account in place
-/// and a packed field is never referenced. The pointer comes from `&self`,
-/// which outlives every use of the seeds, so it satisfies that method's
-/// contract.
+/// Emits the seed set, `seeds`, `__naclac_const_pda`, `SeedsFor`, and optional
+/// `with_signer_seeds`. Reads fields via `SeedPart::borrow_seed_part(addr_of!(..))`
+/// so packed fields are never referenced directly.
 pub(super) fn generate(
     item: &ItemStruct,
     spec: &SeedsSpec,
@@ -295,9 +255,7 @@ pub(super) fn generate(
         .map(|bump| {
             quote! {
                 impl #name {
-                    /// Calls `f` with the signer seeds of the PDA holding this
-                    /// account: the prefix, the named fields in order, and the stored
-                    /// bump. Pass them to a `*_signed` CPI.
+                    /// Calls `f` with this PDA's signer seeds (including stored bump).
                     #[inline(always)]
                     pub fn with_signer_seeds<R>(
                         &self,
@@ -320,8 +278,7 @@ pub(super) fn generate(
     Ok(quote! {
         #(#length_asserts)*
 
-        /// The seeds of this account's PDA, built by its `seeds` function. It
-        /// borrows the address and byte-array seeds it is built from.
+        /// Borrowed seed set returned by `seeds(..)`.
         #vis struct #set_name<'a> {
             __prefix: &'static [u8],
             #( #part_names: <#part_types as naclac_lang::prelude::SeedPart>::Held<'a>, )*
@@ -348,8 +305,7 @@ pub(super) fn generate(
                 ]
             }
 
-            /// The same seeds with `bump` as the last one, as the signer seeds
-            /// of a signed CPI: pass `&[seeds.signer()]` to a `*_signed` call.
+            /// Signer seeds with `bump` appended for `*_signed` CPI calls.
             #[inline(always)]
             pub fn signer_seeds<'a>(
                 &'a self,
@@ -360,9 +316,7 @@ pub(super) fn generate(
         }
 
         impl #name {
-            /// The seeds of this account's PDA from references to the values
-            /// that make them up. A field writes `seeds = Account::seeds(..)`
-            /// with the values and the derive passes references to them.
+            /// Builds this PDA's borrowed seed set.
             #[inline(always)]
             pub fn seeds<'a>(#( #part_names: &'a #part_types ),*) -> #set_name<'a> {
                 #set_name {
@@ -372,10 +326,6 @@ pub(super) fn generate(
                 }
             }
 
-            /// The PDA address and bump of these seeds under `__program`,
-            /// for a `const` the compiler evaluates. `#[derive(Accounts)]`
-            /// calls it for a field whose `seeds = Account::seeds(..)` names
-            /// no runtime value.
             #[doc(hidden)]
             pub const fn __naclac_const_pda(
                 #( #part_names: #part_types, )*

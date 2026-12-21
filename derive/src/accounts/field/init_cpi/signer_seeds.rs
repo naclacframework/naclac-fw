@@ -10,9 +10,6 @@ use {
     quote::{format_ident, quote},
 };
 
-/// The locals that hold a field's seeds, and the seed slices with the bump
-/// last: `with_bump` is an expression of type `[&[u8]; N]` built from
-/// `bump_array`, a local `[u8; 1]`.
 struct BoundSeeds {
     bindings: TokenStream,
     with_bump: TokenStream,
@@ -84,10 +81,8 @@ pub(super) fn signer_seeds_tokens(field: &ParsedField) -> TokenStream {
     }
 }
 
-/// Binds `create_signer_seeds: &[CpiSigner]` for the CPI that creates `field`'s
-/// account: the field's own PDA signer and, when the payer is a required PDA
-/// field of the struct, the payer's, since the system program debits the payer
-/// and needs its signature. Placed after `signer_seeds_tokens(field)`.
+/// Binds `create_signer_seeds`: own PDA signer plus required PDA payer's signer.
+/// Must follow `signer_seeds_tokens(field)`.
 pub(super) fn create_signer_seeds_tokens(
     field: &ParsedField,
     payer: Option<&ParsedField>,
@@ -110,15 +105,8 @@ pub(super) fn create_signer_seeds_tokens(
     }
 }
 
-/// Same as `signer_seeds_tokens`, but for a field referenced only as
-/// `payer = <field>` on a *different* field's `init`/`init_if_needed`: the
-/// signer seeds of a `payer` that is itself a program-owned PDA, which must
-/// sign the creation CPI through its own seeds.
-///
-/// The bump is the payer's `__bump_<field>` local, which the payer's own PDA
-/// check defines for every kind of `bump`. The payer is loaded before the
-/// field it pays for, because `payer` is a load-time dependency of that field
-/// (`load_order`). A payer that is an `Option` is not supported here.
+/// Binds `__payer_signer_seeds` from a required PDA payer's `__bump_<field>`.
+/// Relies on `load_order` loading the payer before the created field.
 pub(super) fn payer_signer_seeds_tokens(payer_field: &ParsedField) -> TokenStream {
     let seeds = match &payer_field.pda_seed {
         Some(seeds) => seeds,

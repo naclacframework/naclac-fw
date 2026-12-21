@@ -13,19 +13,11 @@ use {
 pub(super) struct InstructionArgs {
     pub(super) names: Vec<syn::Ident>,
     pub(super) types: Vec<syn::Type>,
-    /// Arguments marked `#[allow_heap]`, which skip the heap-collection
-    /// warning. The marker needs no stripping here: it sits inside
-    /// `#[instruction(...)]`, whose contents rustc never validates.
     heap_allowed: HashSet<syn::Ident>,
-    /// A malformed `#[instruction(...)]`. It is embedded as a `compile_error!`
-    /// in the deserializer and not returned early, so the struct's `Bumps`,
-    /// `LoadableAccounts` and teardown impls still generate and the single
-    /// real error is not buried under errors from the macros that need them.
+    /// Embedded as `compile_error!` in the deserializer so sibling impls still emit.
     parse_error: Option<syn::Error>,
 }
 
-/// Every `#[instruction(..)]` argument binds a plain name: one that does not
-/// leaves the arguments after it reading the wrong bytes.
 fn plain_name_error(tokens: &impl quote::ToTokens) -> syn::Error {
     syn::Error::new_spanned(
         tokens,
@@ -87,8 +79,6 @@ impl InstructionArgs {
         args
     }
 
-    /// The statements binding every instruction argument from
-    /// `instruction_data`, for `layout`.
     pub(super) fn deserializer(&self, layout: Layout) -> TokenStream {
         if let Some(err) = &self.parse_error {
             return err.to_compile_error();
@@ -147,8 +137,6 @@ impl InstructionArgs {
         }
     }
 
-    /// The binding of the unread instruction data `__r` the Borsh and Wincode
-    /// reads advance. It is mutable only when some argument is read through it.
     fn reader_binding(&self) -> TokenStream {
         if self.types.iter().all(type_classify::is_byte_slice_ref) {
             quote! { let __r: &[u8] = &instruction_data[__NACLAC_IX_DISC_LEN..]; }
@@ -157,9 +145,6 @@ impl InstructionArgs {
         }
     }
 
-    /// The statement reading one argument in the zero-copy layout, the same
-    /// read the handler's own arguments use (`common::arg_read`). A `&[u8]`
-    /// argument borrows the rest of the instruction data.
     fn zero_copy_read(&self, name: &syn::Ident, ty: &syn::Type) -> TokenStream {
         if type_classify::is_byte_slice_ref(ty) {
             return quote! { let #name = &instruction_data[__ix_offset..]; };

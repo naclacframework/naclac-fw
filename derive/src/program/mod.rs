@@ -1,9 +1,6 @@
-//! `#[program]`: the core router and instruction dispatcher of a program.
-//!
-//! `expand` resolves every handler's discriminator (`discriminators`), expands
-//! each public handler into dispatch functions (`handler`), adds the
-//! event-CPI receive side (`event_cpi`) and assembles the entrypoints and
-//! dispatch `match` (`entry`). `idl_build` adds the `idl-build` output.
+//! `#[program]`: instruction dispatcher and module router. Resolves
+//! discriminators, expands public handlers, wires event-CPI receive handling,
+//! and emits entrypoints plus optional `idl-build` output.
 
 mod discriminators;
 mod entry;
@@ -20,16 +17,9 @@ use {
     syn::{parse_macro_input, Item, ItemMod},
 };
 
-/// Expands the `#[program]` macro.
-///
-/// It finds the public functions of the module, which are the instructions,
-/// and generates a `match` dispatcher over their discriminators. It handles
-/// routing and the signature rewrites for the program's layout and runtime.
-/// The program crate must be `#![no_std]`: the macro emits the program's panic
-/// handler for the Solana target, and a crate linking `std` brings its own.
-/// - **`borsh`** (`solana` runtime): emits `BorshDeserialize` logic.
-/// - **`wincode`**: emits Wincode argument decoding, on either runtime.
-/// - **`bytemuck`**: emits native zero-copy slicing logic, on either runtime.
+/// Expands `#[program]`. Dispatches public functions by discriminator across
+/// the calling crate's layout (`bytemuck`, `wincode`, `borsh`) and runtime
+/// (`solana`, `pinocchio`). Program crates must be `#![no_std]`.
 pub fn expand(_attr: TokenStream, item: TokenStream) -> TokenStream {
     let module = parse_macro_input!(item as ItemMod);
     let mod_name = &module.ident;

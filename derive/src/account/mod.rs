@@ -1,9 +1,5 @@
-//! # Account Macro Logic
-//!
-//! Handles the expansion of the `#[account]` attribute, transforming Rust structs into
-//! on-chain data accounts. It generates the account discriminator (8 bytes derived from the
-//! name, or the 1 to 8 bytes given by `#[account(discriminator = ..)]`) and handles
-//! the serialization/deserialization traits based on the active execution mode.
+//! `#[account]`: generates the account discriminator (default 8-byte hash or
+//! 1 to 8 bytes from `discriminator = ..`) and per-layout serialization impls.
 
 mod idl_build;
 mod seeds;
@@ -25,28 +21,9 @@ pub fn expand_seeds_derive(item: TokenStream) -> TokenStream {
     }
 }
 
-/// Expands the `#[account]` macro.
-///
-/// This generates the structural foundation for an on-chain account. Cargo
-/// gives a proc-macro no reliable way to see which features the calling
-/// crate has actually activated, so the choice between the three
-/// representations below can't be made here at macro-expansion time — all
-/// three are always emitted, each gated by a real `#[cfg(...)]` in the output
-/// that the calling crate's own compiler resolves:
-/// - **Zero-Copy** (`#[cfg(feature = "bytemuck")]`):
-///   Forces `#[repr(C, packed)]` (alignment 1, no padding) and implements
-///   `Pod`/`Zeroable`.
-/// - **Borsh** (`#[cfg(feature = "borsh")]`):
-///   Derives `BorshSerialize`/`BorshDeserialize` for heap-allocated SBF execution.
-/// - **Wincode** (`#[cfg(feature = "wincode")]`):
-///   Derives `SchemaRead`/`SchemaWrite` for heap-allocated SBF execution.
-///
-/// Exactly one of the three layout features is enabled; `naclac-lang` rejects
-/// any other combination. For this to resolve correctly, the calling crate
-/// must declare its layout feature (and `solana`, when it targets the Solana
-/// runtime) as a feature of its own, forwarded to `naclac-lang` —
-/// `#[cfg(feature = "X")]` only ever sees the crate currently being
-/// compiled's own declared features, never a dependency's.
+/// Expands `#[account]`, emitting `bytemuck` (`#[repr(C, packed)]` `Pod`),
+/// `borsh`, and `wincode` blocks behind `#[cfg(feature = "...")]`. The calling
+/// crate must declare and forward its layout feature so rustc keeps one.
 pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let args = match naclac_syn::discriminator::parse_macro_args(attr.into()) {
         Ok(args) => args,
@@ -142,11 +119,8 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let borsh_cfg = crate::common::cfg_gates::borsh();
     let wincode_cfg = crate::common::cfg_gates::wincode();
 
-    // A zero-copy account field is never rewritten from `Vec<T>`/`String` to
-    // `ZcVec<T>`/`ZcString`: an `#[account]` field is persisted, and a `ZcVec<T>`
-    // is a raw pointer plus length that is meaningless, or attacker-controlled,
-    // when read back in a later transaction. Such a field is rejected instead,
-    // gated to the zero-copy layout.
+    // Persisted account fields reject `Vec`/`String` in zero-copy rather than
+    // rewriting to pointer-backed `ZcVec`/`ZcString` views.
     let heap_field_errors: Vec<proc_macro2::TokenStream> = cleaned_fields
         .iter()
         .enumerate()
@@ -183,9 +157,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         crate::pod_struct_checks::generate(struct_name, cleaned_fields, &zero_copy_cfg);
     let pod_validate =
         crate::pod_struct_checks::validate_impl(struct_name, cleaned_fields, &zero_copy_cfg);
-    // A tuple struct's `;` isn't part of its `Fields`, and this reconstructs
-    // the whole item by hand rather than splicing into an already-parsed
-    // `DeriveInput` that already has its own semicolon token.
+    // Tuple and unit structs require an explicit `;` when reconstructed.
     let struct_semi = if matches!(cleaned_fields, syn::Fields::Unnamed(_) | syn::Fields::Unit) {
         quote! { ; }
     } else {
@@ -219,8 +191,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
     let zero_copy_default = (!has_default).then(|| {
         quote! {
-            // `Zeroable`, not `#[derive(Default)]`: `std`'s derive only covers
-            // arrays up to length 32.
+            // `Zeroable` covers arrays longer than `#[derive(Default)]`'s limit of 32.
             #zero_copy_cfg
             impl core::default::Default for #struct_name {
                 fn default() -> Self {
@@ -250,11 +221,8 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
         #pod_validate
 
-        // SAFETY: sound only because `pod_checks` (above) verifies at
-        // compile time that the struct has no padding, alignment 1, and
-        // every declared field is itself Pod — catches a field type that
-        // isn't plain data (e.g. a bare `#[defined_type]` enum) as a compile
-        // error instead of silently miscompiling.
+        // SAFETY: `pod_checks` asserts at compile time that the struct is
+        // alignment 1, padding-free, and holds only `Pod` fields.
         #zero_copy_cfg
         unsafe impl naclac_lang::prelude::bytemuck::Pod for #struct_name {}
         #zero_copy_cfg
@@ -356,9 +324,8 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         }
     }
 
-    // A `Vec`/`String` field with no `#[max_len]` has no serialized size to
-    // reserve. `SPACE` then fails to compile where it is used, which is every
-    // `init` that gives no explicit `space = ..`.
+    // Without `#[max_len]` on a `Vec`/`String`, `SPACE` fails at const-eval
+    // unless `init` supplies `space = ..`.
     let space_value = match &unbounded_field {
         Some(name) => {
             let message = format!(

@@ -1,6 +1,5 @@
-//! Deserializing a handler's instruction arguments out of `instruction_data`.
-//! Every layout is generated, each behind its own `#[cfg(feature = ...)]`
-//! resolved by the calling crate's compiler.
+//! Deserializes a handler's instruction arguments from `instruction_data`,
+//! emitting every layout behind its own `#[cfg(feature = ...)]`.
 
 use {
     crate::{
@@ -13,21 +12,13 @@ use {
     syn::{Ident, Type},
 };
 
-/// The generated argument-reading code of one handler.
 pub(super) struct ArgsCode<'a> {
-    /// Binds every non-slice argument from `instruction_data`, starting at the
-    /// discriminator length.
     pub(super) deserialization: TokenStream,
-    /// Arguments typed `&[u8]`, which borrow the rest of `instruction_data`
-    /// instead of being deserialized.
+    /// Arguments typed `&[u8]` borrow the tail of `instruction_data`.
     pub(super) slice_arg_names: Vec<&'a Ident>,
-    /// The offset in `instruction_data` where a `&[u8]` argument starts: right
-    /// after the other arguments, or after the discriminator when there are none.
     pub(super) slice_start: TokenStream,
 }
 
-/// Whether an argument's declared type is a zero-copy view, which only the
-/// zero-copy layout can read.
 struct ArgKind {
     zero_copy_vec: bool,
     zero_copy_string: bool,
@@ -47,7 +38,6 @@ impl ArgKind {
     }
 }
 
-/// The argument-reading code for the handler arguments `arg_names`/`arg_types`.
 pub(super) fn deserialize<'a>(
     arg_names: &[&'a Ident],
     arg_types: &[&Type],
@@ -60,8 +50,6 @@ pub(super) fn deserialize<'a>(
 
     let mut deserialization_logic = Vec::new();
     let mut slice_arg_names = Vec::new();
-    // `__ix_offset` is declared only when some argument needs it, so an
-    // instruction with no arguments gets no dead code.
     let mut has_non_slice_args = false;
     let mut misplaced_slices = Vec::new();
 
@@ -124,12 +112,8 @@ pub(super) fn deserialize<'a>(
     }
 }
 
-/// The Borsh statement reading one argument. Borsh decodes `Vec<T>`/`String`
-/// natively, so one `BorshDeserialize` call covers every other shape.
-/// `ZcVec<T>`/`ZcString` are views with no bytes of their own, so a purpose-built
-/// error replaces the call. That error still binds `name` (to a `!`-typed
-/// `unreachable!()`), as the handler call references it later and an unbound
-/// name would add a second, unrelated error.
+/// Emits Borsh deserialization; `ZcVec`/`ZcString` become a `compile_error!`
+/// that still binds `name` to avoid secondary unbound-name errors.
 fn borsh_stmt(name: &Ident, ty: &Type, kind: &ArgKind) -> TokenStream {
     let is_zero_copy_vec = kind.zero_copy_vec;
     let is_zero_copy_collection = kind.is_zero_copy_collection();
@@ -160,8 +144,7 @@ fn borsh_stmt(name: &Ident, ty: &Type, kind: &ArgKind) -> TokenStream {
     }
 }
 
-/// The Wincode statement reading one argument; see `borsh_stmt` for why a
-/// `ZcVec`/`ZcString` becomes an error.
+/// Emits Wincode deserialization; rejects `ZcVec`/`ZcString` like `borsh_stmt`.
 fn wincode_stmt(name: &Ident, ty: &Type, kind: &ArgKind) -> TokenStream {
     let is_zero_copy_vec = kind.zero_copy_vec;
     let is_zero_copy_collection = kind.is_zero_copy_collection();

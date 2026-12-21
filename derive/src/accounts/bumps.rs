@@ -11,8 +11,6 @@ use {
 pub(super) struct Bumps {
     pub(super) struct_name: syn::Ident,
     pub(super) struct_def: TokenStream,
-    /// The expression building the struct from the locals `load_and_validate`
-    /// declares (`__bump_<field>`, `__realloc_space_<field>`).
     pub(super) instantiation: TokenStream,
 }
 
@@ -23,7 +21,6 @@ pub(super) fn build(struct_name: &syn::Ident, fields: &[parser::ParsedField]) ->
         if field.pda_seed.is_some() {
             let field_name = &field.ident;
             let bump_var = quote::format_ident!("__bump_{}", field_name);
-            // An optional PDA field has a bump only when its slot is present.
             if field.is_optional {
                 bumps_fields.push(quote! { pub #field_name: Option<u8> });
             } else {
@@ -33,10 +30,8 @@ pub(super) fn build(struct_name: &syn::Ident, fields: &[parser::ParsedField]) ->
         }
     }
 
-    // `realloc = <expr>` may reference an `#[instruction(...)]` argument, which
-    // exists only as a local in `load_and_validate`, while the realloc itself
-    // runs in `teardown`. `Bumps` is the one value already passed between the
-    // two, so the size is evaluated once here and carried in an extra field.
+    // Evaluate `realloc` sizes in `load_and_validate` because they may reference
+    // `#[instruction(..)]` locals that do not exist in `teardown`.
     for field in fields {
         if let Some(realloc_config) = &field.realloc {
             let field_name = &field.ident;

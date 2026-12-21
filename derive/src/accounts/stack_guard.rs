@@ -5,13 +5,8 @@ use {
     super::layout::Layout, crate::accounts::field::parser, proc_macro2::TokenStream, quote::quote,
 };
 
-/// The size assertions for `layout`, gated by `cfg`. Empty for the zero-copy
-/// layout, whose accounts do not heap-allocate.
-///
-/// A field counts when its type's `NaclacAccount::CARRIES_DATA` is true, so the
-/// compiler decides it for any spelling of the type, an alias included. A
-/// `Box<Account<T>>` passes trivially, as `size_of::<Box<_>>()` is a pointer,
-/// so boxing a field is how a caller clears either check.
+/// Emits stack-size assertions for heap layouts using `CARRIES_DATA` so
+/// aliases resolve accurately and `Box<Account<T>>` clears the limit.
 pub(super) fn size_guard_consts(
     fields: &[parser::ParsedField],
     layout: Layout,

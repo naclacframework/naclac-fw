@@ -1,21 +1,10 @@
-//! Structural (AST-based) classification of field/argument types, shared
-//! across every macro in this crate that needs to answer "what kind of type
-//! is this". Matching `Type::Path` segments, and never a stringified type,
-//! keeps a type such as `UncheckedAccountWrapper<T>` from matching `Account`.
-//!
-//! A proc-macro sees only syntax, so a type is recognised here by its last
-//! path segment. That is only ever used to choose a code shape or a
-//! diagnostic, never to decide a size or a memory layout: those come from
-//! compiler-resolved traits (`SerializedBounds`, `Pod`, the generated layout
-//! assertions). A name that is not recognised must therefore either fail to
-//! compile or change only the generated IDL or an error message.
+//! AST-based type classification shared across macros. Matches `Type::Path`
+//! segments (never stringified types) only to pick code shapes and
+//! diagnostics; sizes and layouts come from compiler-resolved traits.
 
 use syn::{GenericArgument, PathArguments, Type};
 
-/// The last path segment's ident, after transparently unwrapping any number
-/// of `Box<...>` layers (a boxed field/arg is the same underlying kind as
-/// its unboxed form). `None` for anything that isn't a path type at all
-/// (references, slices, tuples, ...).
+/// Last path segment ident after unwrapping `Box<...>`, or `None` for non-path types.
 pub(crate) fn base_ident(ty: &Type) -> Option<syn::Ident> {
     let Type::Path(type_path) = ty else {
         return None;
@@ -69,10 +58,7 @@ pub(crate) fn unboxed(ty: &Type) -> &Type {
     current
 }
 
-/// The first generic type argument of `ty`'s last path segment — e.g. the
-/// `T` in `Vec<T>`/`Account<T>`/`Program<T>` — if there is one. Does not
-/// unwrap `Box<...>` first; callers that need the inner type of a boxed
-/// wrapper should call `base_ident`/resolve the box separately.
+/// First generic type argument of `ty`'s last segment without unwrapping `Box`.
 pub(crate) fn first_generic_type(ty: &Type) -> Option<&Type> {
     let Type::Path(type_path) = ty else {
         return None;
@@ -87,36 +73,13 @@ pub(crate) fn first_generic_type(ty: &Type) -> Option<&Type> {
     })
 }
 
-/// True if `ty`'s first generic argument's base ident is exactly `name` —
-/// e.g. `inner_is(Account<TokenAccount>, "TokenAccount")`,
-/// `inner_is(Program<System>, "System")`.
+/// True if `ty`'s first generic argument has base ident `name`.
 pub(crate) fn inner_is(ty: &Type, name: &str) -> bool {
     first_generic_type(ty).is_some_and(|inner| is_exactly(inner, name))
 }
 
-/// True if `ty`'s outermost segment is exactly `Option` — deliberately not
-/// `Box<...>`-transparent (unlike `is_exactly`/`base_ident`) in the *outer*
-/// direction: `Box<Option<T>>` (Box wrapping Option) is not detected here
-/// and is out of scope, since every `Some`/`None` match/`.as_mut()` call
-/// site across the macro crate would need an extra explicit deref to see
-/// through the outer `Box` (Rust doesn't match through `Box` implicitly the
-/// way it does through `&`).
-///
-/// `Option<Box<T>>` (Box *inside* Option — the standard Rust idiom for an
-/// optional heap-allocated value, and null-pointer-optimized) is a
-/// different story and needs no special handling at all: this function only
-/// inspects the outermost segment, so it's already detected as optional,
-/// and `option_inner_type` below already returns the inner `Box<T>` as-is.
-/// Every downstream call site (loader, `to_account_metas`/`to_unchecked_accounts`,
-/// `close`/`realloc`, etc.) then works transparently through naclac-core's
-/// existing blanket `NaclacAccount`/`ToAddress`/`ToUncheckedAccount` impls for
-/// `Box<T>` — the same impls a plain (non-optional) `Box<Account<T>>>` field
-/// already relies on. Covered by `tests/optional-accounts`'
-/// `touch_boxed_optional`. Non-pinocchio only: those
-/// `Box<T>` blanket impls don't exist on pinocchio at all (pinocchio's
-/// `Account<T>` is already pointer-sized, so boxing it buys nothing there —
-/// mirrors the existing plain `Box<Account<T>>` case, also non-pinocchio-only,
-/// in `tests/stack-safety/`).
+/// True if `ty`'s outermost segment is `Option`. Does not unwrap
+/// `Box<Option<T>>`, while `Option<Box<T>>` matches as optional.
 pub(crate) fn is_option_account(ty: &Type) -> bool {
     let Type::Path(type_path) = ty else {
         return false;
@@ -128,10 +91,7 @@ pub(crate) fn is_option_account(ty: &Type) -> bool {
         .is_some_and(|s| s.ident == "Option")
 }
 
-/// The inner `T` of `Option<T>`, if `ty`'s outermost segment is `Option`.
-/// `None` for a bare (non-optional) field. If `T` is itself `Box<U>` (i.e.
-/// `ty` is `Option<Box<U>>`), this returns `Box<U>` unchanged — see
-/// `is_option_account`'s doc comment for why that's already correct as-is.
+/// Returns `T` when `ty`'s outermost segment is `Option<T>`.
 pub(crate) fn option_inner_type(ty: &Type) -> Option<&Type> {
     if is_option_account(ty) {
         first_generic_type(ty)
@@ -157,8 +117,7 @@ pub(crate) fn is_deprecated_pubkey(ty: &Type) -> bool {
     is_exactly(ty, "Pubkey")
 }
 
-/// True if `ty` is `&[u8]` specifically — a byte-slice reference, routed
-/// through the raw remaining-bytes decode path instead of length-prefixed.
+/// True if `ty` is `&[u8]`.
 pub(crate) fn is_byte_slice_ref(ty: &Type) -> bool {
     if let Type::Reference(r) = ty {
         if let Type::Slice(slice) = &*r.elem {
@@ -168,32 +127,15 @@ pub(crate) fn is_byte_slice_ref(ty: &Type) -> bool {
     false
 }
 
-/// How a `Vec`/`String`/`Option`-shaped type should be handled: an explicit
-/// zero-copy opt-in (`ZcVec<T>`/`ZcString`, no allocation), a
-/// heap-allocated `Vec<T>`/`String`, an `Option<T>` (fixed wire size, but
-/// never a native in-memory `Pod` bit-pattern match — see `OptionPod`), or
-/// neither (a true fixed-size/`Pod` type).
+/// Classifies collection/option types for codegen routing.
 pub(crate) enum DynamicKind {
-    /// `ZcVec<T>`.
     ZcVec,
-    /// `ZcString`.
     ZcString,
-    /// `Vec<T>`.
     HeapVec,
-    /// `String`.
     HeapString,
-    /// `Option<T>`. Every consumer that dispatches per-argument/per-field via
-    /// `NaclacArgs`/`NaclacPod` (never a whole-struct raw byte-cast) may
-    /// treat this identically to `Fixed` — `NaclacPod`'s `Option<T>` impl
-    /// (`core/src/prelude.rs`) already encodes/decodes the correct
-    /// 1-byte-tag-plus-payload wire format. The one place that must *not*
-    /// conflate the two: whatever decides if a struct can take the
-    /// whole-struct `unsafe impl Pod`/raw-`read_unaligned` fast path — an
-    /// `Option<T>`'s wire format never matches its native in-memory
-    /// representation, so a struct containing one is unsound to blob-cast as
-    /// a whole, unlike a struct of only genuinely-`Fixed` fields.
+    /// Fixed wire size via `NaclacPod`, but not raw `Pod`: a struct containing
+    /// `Option<T>` cannot be byte-cast as a whole.
     OptionPod,
-    /// Anything else.
     Fixed,
 }
 
@@ -212,10 +154,7 @@ pub(crate) fn classify_dynamic(ty: &Type) -> DynamicKind {
     }
 }
 
-/// The prelude path of a written `ZcVec<..>` or `ZcString<..>` with its
-/// lifetime dropped and every other generic argument kept, so a capped
-/// `ZcVec<u64, 8>` or `ZcString<32>` stays capped wherever generated code
-/// names the type. Any other type yields `None`.
+/// Prelude path for `ZcVec`/`ZcString` with lifetimes stripped and cap args kept.
 pub(crate) fn zc_view_type(ty: &Type) -> Option<proc_macro2::TokenStream> {
     let Type::Path(type_path) = ty else {
         return None;
@@ -240,10 +179,7 @@ pub(crate) fn zc_view_type(ty: &Type) -> Option<proc_macro2::TokenStream> {
     })
 }
 
-/// An error spanned at each `ZcVec<T>`/`ZcString` field in `fields`, or `None`
-/// when there is none. Those types are views into the current instruction's
-/// bytes and own no bytes themselves, so no stored or emitted type (`owner`)
-/// can hold one; `advice` names what to write instead.
+/// Rejects `ZcVec<T>`/`ZcString` fields in types that must own their bytes.
 pub(crate) fn zc_view_field_error<'a>(
     fields: impl Iterator<Item = &'a syn::Field>,
     owner: &str,
@@ -292,11 +228,7 @@ fn contains_fixed_capacity(ty: &Type) -> bool {
     }
 }
 
-/// An error spanned at each field of `fields` whose type holds a
-/// `FixedVec<T, N>` or `FixedString<N>`, or `None` when there is none. A
-/// client lays such a field out from the capacity recorded for the owning
-/// account, event, defined struct or instruction; `owner` is a place that has
-/// no such record, and `advice` names what to write instead.
+/// Rejects `FixedVec`/`FixedString` where clients lack capacity metadata.
 pub(crate) fn fixed_capacity_field_error<'a>(
     fields: impl Iterator<Item = &'a syn::Field>,
     owner: &str,
@@ -322,12 +254,8 @@ pub(crate) fn fixed_capacity_field_error<'a>(
     combined
 }
 
-/// Gives the struct behind `input` a lifetime parameter and writes it into every
-/// direct `ZcVec<T>`/`ZcString` field, since Rust requires a struct field to
-/// spell out the lifetime of a borrowing type. Returns that lifetime, or
-/// `None` when no field needs one, in which case `input` is left untouched.
-/// A lifetime the struct already declares is reused, and a field that already
-/// names a lifetime keeps it.
+/// Adds or reuses a lifetime parameter on `input` for direct `ZcVec`/`ZcString`
+/// fields; returns `None` without modifying `input` if none are present.
 pub(crate) fn thread_view_lifetime(input: &mut syn::DeriveInput) -> Option<syn::Lifetime> {
     let syn::Data::Struct(data) = &mut input.data else {
         return None;
@@ -388,13 +316,7 @@ pub(crate) fn thread_view_lifetime(input: &mut syn::DeriveInput) -> Option<syn::
     Some(lifetime)
 }
 
-/// True if `ty`'s base ident is one of naclac's account-wrapper names
-/// (`Account<T>`, `InterfaceAccount<T>` — see `core/src/wrappers/accounts/`).
-/// Both cfg-route internally between the Borsh backend and the zero-copy
-/// backend the same way, so this is the single check that matters anywhere
-/// the macro needs to know "is this field a real account wrapper" — the one
-/// place that knows the full set of names, so adding a future wrapper is a
-/// one-line change here, not a hunt across the macro crate.
+/// True if `ty` is `Account<T>` or `InterfaceAccount<T>`.
 pub(crate) fn is_account_wrapper(ty: &Type) -> bool {
     matches!(
         base_ident(ty)

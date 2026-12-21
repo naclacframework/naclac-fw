@@ -42,7 +42,7 @@ naclac-metadata = { version = "0.1.0", path = "metadata", default-features = fal
 naclac-client = { version = "0.1.0", path = "client-rs" }
 
 # Proc Macros & AST
-syn = { version = "3.0.3", features = ["full", "extra-traits", "parsing", "visit", "visit-mut"] }
+syn = { version = "3.0.3", features = ["full", "extra-traits", "parsing", "visit"] }
 quote = "1.0.45"
 proc-macro2 = "1.0.106"
 prettyplease = "0.3.0"

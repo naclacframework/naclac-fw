@@ -1,7 +1,5 @@
-//! The final output of `#[program]`: layout and runtime guards, the program
-//! entrypoints for the solana and pinocchio runtimes, the dispatch
-//! `match` over every instruction discriminator, the event-CPI receive
-//! functions and the developer's module with the dispatch functions added.
+//! Output assembly for `#[program]`: layout/runtime guards, entrypoints,
+//! discriminator dispatch, event-CPI receivers, and the rewritten module.
 
 use {
     super::{
@@ -14,14 +12,11 @@ use {
     syn::{Item, Visibility},
 };
 
-/// Everything the program output is assembled from.
 pub(super) struct ProgramParts<'a> {
     pub(super) mod_vis: &'a Visibility,
     pub(super) mod_name: &'a syn::Ident,
-    /// The module's items, with the dispatch functions added.
     pub(super) processed_content_items: &'a [Item],
     pub(super) ix_disc_len: usize,
-    /// Each dispatch arm as `(pattern, body)`.
     pub(super) dispatch_arms: &'a [(TokenStream, TokenStream)],
     pub(super) idl_build_ixs: &'a [IdlBuildIx],
     pub(super) event_tag_bytes: &'a [u8],
@@ -86,14 +81,13 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
 
         #panic_support
 
-        // SIMD-0321 entrypoint: the loader passes r1 = account input, r2 = instruction-data pointer.
+        // SIMD-0321: r1 = account input, r2 = ix_data[0] (`len` at -8, program id at +len).
         #[cfg(all(not(feature = "no-entrypoint"), not(feature = "solana")))]
         #[no_mangle]
         pub unsafe extern "C" fn entrypoint(input: *mut u8, ix_data_ptr: *const u8) -> u64 {
             let num_accounts = unsafe { *(input as *const u64) } as usize;
             let len = unsafe { *(ix_data_ptr.sub(8) as *const u64) } as usize;
-            // SAFETY: the loader places `len` instruction-data bytes at
-            // `ix_data_ptr`, followed by the 32-byte program id.
+            // SAFETY: loader places `len` bytes at `ix_data_ptr` plus 32-byte program id.
             let (instruction_data, program_id): (&'static [u8], &'static naclac_lang::prelude::Address) = unsafe {
                 (
                     core::slice::from_raw_parts(ix_data_ptr, len),
@@ -103,8 +97,6 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
             __naclac_dispatch_to_u64(program_id, input, num_accounts, instruction_data)
         }
 
-        /// Same dispatch as `process_instruction_inner`, but each arm converts
-        /// its own result, so a successful arm returns `SUCCESS` directly.
         #[cfg(all(not(feature = "no-entrypoint"), not(feature = "solana")))]
         #[inline(always)]
         fn __naclac_dispatch_to_u64(
@@ -146,9 +138,7 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
             instruction_data: &[u8],
             duplicates: Option<&naclac_lang::prelude::DuplicateSlots>,
         ) -> naclac_lang::prelude::Result {
-            // SAFETY: The Solana runtime guarantees these references are valid for the
-            // entire program invocation. We transmute the lifetime to 'static so the
-            // inner dispatcher can safely bind them to Context<T> using 'static references.
+            // SAFETY: runtime references stay valid for the full invocation.
             unsafe {
                 let program_id: &'static naclac_lang::prelude::Address = core::mem::transmute(program_id);
                 let accounts: &'static [naclac_lang::prelude::UncheckedAccountData] = core::mem::transmute(accounts);
@@ -162,17 +152,10 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
             }
         }
 
-        // SIMD-0321: BPF loader passes r2 = pointer to instruction data bytes.
-        // Layout: [u64 ix_data_len][ix_data bytes...][program_id: 32 bytes]
-        // ix_data_ptr points to ix_data[0]; len at ix_data_ptr-8; program_id at ix_data_ptr+len.
+        // SIMD-0321 layout: [u64 len][ix_data][program_id: 32]; `ix_data_ptr` points to ix_data[0].
         #[cfg(not(feature = "solana"))]
-        /// Unified Entrypoint for Pinocchio — parses raw runtime inputs.
-        ///
         /// # Safety
-        ///
-        /// This function is unsafe because it dereferences raw pointers (`input` and `ix_data_ptr`)
-        /// supplied directly by the Solana runtime BPF loader. The caller must ensure these
-        /// pointers point to valid, aligned, and initialized memory.
+        /// `input` and `ix_data_ptr` must be valid SIMD-0321 pointers supplied by the BPF loader.
         pub unsafe fn process_instruction(input: *mut u8, ix_data_ptr: *const u8) -> naclac_lang::prelude::ProgramResult {
             let num_accounts = unsafe { *(input as *const u64) } as usize;
             let len = unsafe { *(ix_data_ptr.sub(8) as *const u64) } as usize;
@@ -195,13 +178,10 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
                 return Err(naclac_lang::prelude::NaclacError::InvalidInstructionData.err(0));
             }
             let instruction_discriminator = #disc_read;
-            // Accounts are walked by the matched arm's own `load_and_validate`,
-            // into this frame's lookup buffer.
             let mut __lookup_storage =
                 [core::mem::MaybeUninit::<naclac_lang::pinocchio::AccountView>::uninit();
                     #mod_name::__NACLAC_LOOKUP_SLOTS];
-            // SAFETY: `__lookup_storage` lives in this frame, which outlives every
-            // dispatch call below, and nothing else borrows it.
+            // SAFETY: `__lookup_storage` outlives dispatch and is exclusively borrowed.
             let __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>;
                 #mod_name::__NACLAC_LOOKUP_SLOTS] =
                 unsafe { &mut *(&mut __lookup_storage as *mut _) };

@@ -17,11 +17,8 @@ const CONST_SEEDS_EXPLICIT_BUMP_MSG: &str =
     "Naclac Error: every seed of this PDA is a constant, so its bump is found at compile time. \
      Write a bare `bump` instead of `bump = <value>`.";
 
-/// Whether `ty` is written as `UncheckedAccount`, a type that never validates its
-/// owner. A bare `bump` on it runs the canonical search; no bump at all is
-/// refused here, with the field's span. Every other spelling, an alias
-/// included, is refused by the `OWNER_VALIDATED` assertion the discovery code
-/// carries.
+/// Matches literal `UncheckedAccount` for early spanned errors; aliases are
+/// caught later by the `OWNER_VALIDATED` assertion.
 fn names_unchecked_type(ty: &syn::Type) -> bool {
     crate::type_classify::is_exactly(ty, "UncheckedAccount")
 }
@@ -34,16 +31,12 @@ pub(super) enum PdaChecks {
     Constraint(TokenStream),
 }
 
-/// How the expected PDA and bump are obtained.
 struct Creation {
     logic: TokenStream,
-    /// True when the derivation already guarantees the address matches the
-    /// field's own account, so comparing the two would be tautological.
+    /// True when `logic` already proved the account matches the derived PDA.
     skip_address_check: bool,
 }
 
-/// Binds `__actual_address: &Address` to the field's own account address.
-/// Pinocchio borrows it from the raw `info`; the other backends copy it.
 fn actual_address_ref() -> TokenStream {
     quote! {
         #[cfg(not(feature = "solana"))]
@@ -56,9 +49,6 @@ fn actual_address_ref() -> TokenStream {
     }
 }
 
-/// Binds `__pda_program: &Address`. Pinocchio borrows the instruction's own
-/// `program_id` when no foreign `seeds::program` is given; every other case
-/// copies it.
 fn pda_program_ref(field: &ParsedField) -> TokenStream {
     if let Some(prog_expr) = &field.pda_program {
         quote! {
@@ -93,15 +83,8 @@ pub(in crate::accounts) fn peeled_seed_root(expr: &syn::Expr) -> &syn::Expr {
     }
 }
 
-/// The initializer of the `const` that holds a PDA the compiler evaluates:
-/// `(address, bump)` of the field's seeds under its program. A PDA is
-/// evaluated by the compiler exactly when no seed, argument or `seeds::program`
-/// names a runtime value (`runtime_names`); whether what remains is really
-/// constant is then rustc's to decide, and a non-constant expression is a
-/// compile error at that seed. `None` when any part names a runtime value.
-///
-/// A typed `seeds = Type::seeds(args)` calls the `const fn` that
-/// `#[account]` generates beside `Type::seeds`, so the seeds are written once.
+/// Returns `const` PDA initializer when no seed or program id names a runtime
+/// value, or `None` otherwise. Typed `seeds` calls `__naclac_const_pda`.
 fn const_pda(
     field: &ParsedField,
     pda_seeds: &PdaSeeds,
@@ -160,7 +143,6 @@ fn precomputed_creation(field: &ParsedField, initializer: &TokenStream) -> Creat
     }
 }
 
-/// The runtime derivation, used when the PDA cannot be precomputed.
 fn dynamic_creation(field: &ParsedField, pda_seeds: &PdaSeeds) -> Creation {
     let idx = field.index;
     let field_ident = &field.ident;
@@ -260,10 +242,6 @@ fn dynamic_creation(field: &ParsedField, pda_seeds: &PdaSeeds) -> Creation {
             .ok_or(naclac_lang::prelude::NaclacError::ConstraintSeeds.err(#idx))?;
         }
     } else if use_manual_search {
-        // The bounded on-chain canonical search, for a fresh PDA (`init`) and
-        // for an existing account whose type does not prove this program
-        // created it. A bump read from anywhere else cannot establish the
-        // canonical one.
         quote! {
             #seed_bindings
             #pda_program_ref
@@ -277,9 +255,7 @@ fn dynamic_creation(field: &ParsedField, pda_seeds: &PdaSeeds) -> Creation {
             .ok_or(naclac_lang::prelude::NaclacError::ConstraintSeeds.err(#idx))?;
         }
     } else {
-        // An explicit bump is used as given for every field type: one hash and
-        // a compare, with no proof that the bump is canonical. For an
-        // `UncheckedAccount` that proof is the author's, stated in its `SAFETY` note.
+        // Explicit bump skips canonical-bump verification.
         quote! {
             #seed_bindings
             let expected_bump = #bump_expr;
@@ -300,9 +276,6 @@ fn dynamic_creation(field: &ParsedField, pda_seeds: &PdaSeeds) -> Creation {
 
     Creation {
         logic,
-        // True when the address is already proved equal to the PDA of the
-        // seeds and `expected_bump`, or the field has a compile error and no
-        // address is compared.
         skip_address_check: find_pda_error.is_some()
             || use_hash_only_search
             || use_manual_search
@@ -310,11 +283,8 @@ fn dynamic_creation(field: &ParsedField, pda_seeds: &PdaSeeds) -> Creation {
     }
 }
 
-/// For a typed `seeds = T::seeds(..)` on a field holding an
-/// `Account<X>`/`InterfaceAccount<X>`, a `const` that fails to compile unless
-/// `T` is `X` or a `#[derive(Seeds)]` type, so a field never takes the seeds
-/// of another account type. Empty for any other field type or a list. An
-/// alias that hides the `Account`/`InterfaceAccount` wrapper is not checked.
+/// Asserts `SeedsFor<X>` for typed `seeds = T::seeds(..)` on
+/// `Account<X>`/`InterfaceAccount<X>`. Aliases hiding the wrapper are skipped.
 fn seeds_type_check(field: &ParsedField, pda_seeds: &PdaSeeds) -> TokenStream {
     let PdaSeeds::Typed(call) = pda_seeds else {
         return quote! {};
@@ -339,11 +309,8 @@ fn seeds_type_check(field: &ParsedField, pda_seeds: &PdaSeeds) -> TokenStream {
     }
 }
 
-/// The PDA check for `field`, or `None` when it has neither `seeds` nor
-/// `bump`. A field that creates its account and writes `bump = <expr>`, or
-/// writes it on seeds the compiler evaluates, gets a compile error plus
-/// placeholder `expected_bump` and `__bump_<field>` locals, so the code
-/// generated after it still compiles and the error stands alone.
+/// Returns the PDA check for `field`, or `None` if it has no `seeds`/`bump`.
+/// Error paths emit placeholder bump locals so downstream code still compiles.
 pub(super) fn pda_checks(field: &ParsedField, runtime_names: &[String]) -> Option<PdaChecks> {
     let Some(seeds) = &field.pda_seed else {
         if field.pda_bump.is_some() {

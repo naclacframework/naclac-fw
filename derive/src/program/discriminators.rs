@@ -4,11 +4,8 @@
 
 use quote::quote;
 
-/// Tokens evaluating to the leading `width`-byte instruction discriminator as
-/// an integer, for `instruction_data` already checked to hold at least `width`
-/// bytes. Widths 1, 2, 4 and 8 read one native integer; any other width is
-/// zero-padded into a `u64`. Must produce the same integer type and value
-/// as `disc_arm_literal` builds for the same width.
+/// Reads the leading `width`-byte discriminator (widths 1, 2, 4, 8 native;
+/// others zero-padded `u64`). Must match `disc_arm_literal(width, ..)`.
 pub(super) fn disc_read_tokens(width: usize) -> proc_macro2::TokenStream {
     match width {
         1 => quote! { instruction_data[0] },
@@ -63,11 +60,8 @@ pub(super) struct ResolvedDiscriminators {
     pub(super) len: usize,
 }
 
-/// Resolves the discriminator of every public handler in `content_items`
-/// (its `#[discriminator]` override, else the name-derived default) and checks
-/// them for invalid or clashing values. `Err` holds the compile errors to emit.
-/// The crate's account and event discriminators are checked when the `idl-build`
-/// binary assembles the IDL (`naclac_idl::registry::collect`).
+/// Resolves and validates discriminators for all public handlers. Account and
+/// event discriminators are checked later in `naclac_idl::registry::collect`.
 pub(super) fn resolve(
     content_items: &[syn::Item],
 ) -> Result<ResolvedDiscriminators, proc_macro2::TokenStream> {

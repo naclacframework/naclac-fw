@@ -3,8 +3,7 @@
 
 use proc_macro::TokenStream;
 
-/// For attribute macros that take no argument at all — returns a
-/// `compile_error!` if `attr` is non-empty, `None` otherwise.
+/// Returns a `compile_error!` when a no-arg attribute macro receives tokens.
 pub(crate) fn reject_nonempty_attr(attr: &TokenStream, macro_name: &str) -> Option<TokenStream> {
     if attr.is_empty() {
         return None;
@@ -32,12 +31,8 @@ pub(crate) fn compiler_warning(note: &str) -> proc_macro2::TokenStream {
     }
 }
 
-/// A warning for a heap-allocated `Vec<T>`/`String` instruction argument in a
-/// zero-copy program, suggesting `suggested_ty` instead.
-///
-/// The caller silences it per argument with `#[allow_heap]`, which the caller
-/// strips and checks before calling this function; it is deliberately not
-/// `#[allow(deprecated)]`, which would hide unrelated deprecation warnings.
+/// Warns on a heap `Vec<T>`/`String` instruction arg in zero-copy mode.
+/// Silenced via `#[allow_heap]` (not `#[allow(deprecated)]`) in the caller.
 pub(crate) fn heap_collection_warning(
     arg_name: &str,
     found_ty: &str,

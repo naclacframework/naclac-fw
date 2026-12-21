@@ -8,13 +8,8 @@ use {
     quote::quote,
 };
 
-/// Both helper impls.
-///
-/// A declared slot is always present in the array: an absent optional account
-/// is sentinel-filled with the program's own address (`ID`), never omitted, so
-/// the arrays stay fixed-size on every backend with no allocation.
-/// `to_account_metas` is gated off the SBF target because it is dead code
-/// there and would only grow the `.so`.
+/// Absent optional slots are sentinel-filled with `crate::ID` to keep arrays
+/// fixed-size. `to_account_metas` is omitted on SBF to avoid dead `.so` code.
 pub(super) fn account_helper_impls(shared: &Shared) -> TokenStream {
     let (impl_generics, ty_generics, where_clause) = shared.generics.split_for_impl();
     let struct_name = shared.struct_name;

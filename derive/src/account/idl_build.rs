@@ -5,14 +5,9 @@
 
 use quote::quote;
 
-/// Builds `impl NaclacIdlBuild` and `impl NaclacIdlType for #struct_name`, plus
-/// an `IdlFragment::Account` registration when `account_disc` is given, all
-/// gated `#[cfg(feature = "idl-build")]` in the OUTPUT tokens.
-///
-/// Every field type is described through `NaclacIdlType`, so the compiler
-/// resolves aliases and constants; the macro never inspects a type's name.
-/// The IDL shape is the same whichever representation (Pod/Borsh) the crate
-/// compiles.
+/// Emits `NaclacIdlBuild` and `NaclacIdlType` impls, plus `IdlFragment::Account`
+/// when `account_disc` is `Some`, gated behind `#[cfg(feature = "idl-build")]`.
+/// Field types go through `NaclacIdlType` so rustc resolves aliases and consts.
 #[cfg(feature = "idl-build")]
 pub(crate) fn idl_build_impl(
     struct_name: &syn::Ident,

@@ -5,7 +5,6 @@
 # placeholders included. The coverage test rejects an entry whose message a snapshot already
 # covers, or that matches no message.
 
-this type is `f32`/`f64`, which isn't allowed in #[system] || covered-by tests/compile-fail/tests/diagnostics.rs::a_float_behind_an_alias_is_rejected_by_system
 this field's type gets no automatic validation || covered-by tests/compile-fail/tests/diagnostics.rs::an_alias_of_unchecked_account_needs_a_safety_doc
 #[event_cpi] must be written directly above || covered-by tests/compile-fail/tests/diagnostics.rs::event_cpi_below_the_derive_names_the_required_order
 instruction(s) [{names}] use the discriminator reserved for event-CPI || covered-by tests/compile-fail/tests/diagnostics.rs::an_instruction_using_the_event_cpi_tag_is_rejected_while_event_cpi_is_in_use
@@ -50,3 +49,4 @@ no address check is emitted for this field, so its type must check the program i
 the `Remaining` field must be named. || reason unreachable: #[derive(Accounts)] rejects tuple structs first (derive/src/accounts/mod.rs), so every field, the `Remaining` one included, has an ident.
 the program's account lookup array is smaller than this instruction's accounts struct needs. || reason unreachable: the array is sized by `max_lookup_slots` over every handler's accounts struct, so it always fits each one.
 this Accounts struct declares so many accounts that its `Remaining` field has no room. || covered-by core/src/cursor.rs::a_remaining_field_after_255_declared_accounts_has_no_room
+naclac-syn's default #[error_code] offset differs from USER_ERROR_BASE. || reason reached only when naclac-syn's DEFAULT_ERROR_OFFSET and naclac-lang's USER_ERROR_BASE disagree, which no user input can cause.

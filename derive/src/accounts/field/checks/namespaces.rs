@@ -11,10 +11,8 @@ use {
     quote::{format_ident, quote},
 };
 
-/// One check per namespace whose trigger keys are written on `field`. A
-/// namespace missing a key it needs together with another, or a value it
-/// cannot fill from another field, yields that namespace's compile error in
-/// place of its check.
+/// Emits one check per triggered builtin namespace, or its compile error if
+/// a paired key or filled field cannot be resolved.
 pub(super) fn namespace_checks(
     field: &ParsedField,
     all_fields: &[ParsedField],

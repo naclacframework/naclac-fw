@@ -1,8 +1,5 @@
-//! `SerializedBounds` for a Borsh or Wincode `#[defined_type]`.
-//!
-//! The impl lets an `#[account]` field of the type resolve its maximum
-//! serialized size and length-limit check through the compiler, and is built
-//! from the same `naclac_syn::bounds` generator as the account's own fields.
+//! `SerializedBounds` for a Borsh or Wincode `#[defined_type]`, built from
+//! `naclac_syn::bounds` so its max size matches `#[account]` fields.
 
 use {
     naclac_syn::bounds::{field_bound, max_len_values, Problem},
@@ -11,8 +8,7 @@ use {
     syn::{Data, DeriveInput, Fields},
 };
 
-/// Removes every `#[max_len]` from the fields of `data`. They are read from the
-/// unmodified definition by [`generate`]; no derive recognises them.
+/// Removes `#[max_len]` attributes from `data` after [`generate`] reads them.
 pub(crate) fn strip_max_len(data: &mut Data) {
     let strip = |fields: &mut Fields| {
         for field in fields.iter_mut() {
@@ -90,11 +86,8 @@ fn unbounded_size(type_name: &syn::Ident, field: &str) -> TokenStream {
     quote! { panic!(#message) }
 }
 
-/// The `SerializedBounds` impl of `input`, or nothing for a generic type
-/// (whose size depends on its arguments). A struct's maximum size is the sum
-/// of its fields; an enum's is one tag byte plus its largest variant. A field
-/// without the `#[max_len]` it needs makes `MAX_SIZE` fail to compile where it
-/// is used.
+/// Emits `SerializedBounds` for non-generic structs and enums. Enum `MAX_SIZE`
+/// is one tag byte plus the largest variant.
 pub(crate) fn generate(input: &DeriveInput, cfg: &TokenStream) -> syn::Result<TokenStream> {
     if !input.generics.params.is_empty() {
         return Ok(quote! {});

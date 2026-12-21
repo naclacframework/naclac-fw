@@ -69,3 +69,4 @@ node_modules/
 /tests/token/Naclac.toml
 /tests/metadata/programs/
 /tests/metadata/Naclac.toml
+.agents/

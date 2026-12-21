@@ -4,9 +4,6 @@
 
 use {crate::accounts::field::parser, quote::quote};
 
-/// Tokens constructing, at the calling crate's own `idl-build` runtime, the
-/// `IdlSeedBuild::Const` of an unnamed literal seed whose bytes are known at
-/// macro-expansion time.
 fn literal_seed_tokens(value: &[u8]) -> proc_macro2::TokenStream {
     quote! {
         naclac_lang::naclac_idl::idl_build_accounts::IdlSeedBuild::Const {
@@ -17,13 +14,8 @@ fn literal_seed_tokens(value: &[u8]) -> proc_macro2::TokenStream {
     }
 }
 
-/// A seed expression this macro cannot prove is an instruction arg or an
-/// account field of this struct is spliced into the generated `idl-build` code
-/// as real Rust source, so the calling crate's compiler resolves it and its
-/// real value lands in the JSON. When the expression is a constant path
-/// (possibly under `&`, `.as_ref()` or `.as_bytes()`), the seed carries
-/// that constant's name and an IDL entry typed by the compiler; the
-/// framework's own constants such as `SYSTEM_PROGRAM_ID` are named too.
+/// Splices an unresolved seed expression into generated `idl-build` code so
+/// rustc evaluates it, recording the constant's name when it is a path.
 pub(super) fn splice_const_fallback(expr: &syn::Expr) -> proc_macro2::TokenStream {
     let constant_path = Some(crate::accounts::field::checks::pda::peeled_seed_root(expr))
         .filter(|root| matches!(root, syn::Expr::Path(_)));
@@ -59,12 +51,8 @@ pub(super) fn splice_const_fallback(expr: &syn::Expr) -> proc_macro2::TokenStrea
     }
 }
 
-/// Classifies a named (non-literal) seed as an instruction-arg reference, an
-/// account-field reference, or (falling through) a spliced constant, using
-/// only this struct's own parsed fields. An account seed's `account_type` is
-/// filled in when the path is a dotted subfield access and the field's own
-/// `Account<'info, T>` parameter is known; `#[program]`'s assembler resolves
-/// the subfield's primitive type from that name later.
+/// Classifies a named seed as an instruction arg, account field, or constant;
+/// fills `account_type` for dotted paths so `#[program]` resolves subfield types.
 fn classify_named_seed(
     path: &str,
     root: &str,
@@ -102,9 +90,7 @@ fn classify_named_seed(
     splice_const_fallback(original_expr)
 }
 
-/// Builds the `idl-build` tokens for one seed expression: literal, path,
-/// method-call, field-access, reference and single-element array, reusing
-/// `naclac_syn::pda`'s literal-classification and path-extraction helpers.
+/// Builds `idl-build` tokens for one seed expression.
 pub(super) fn build_idl_seed_expr(
     expr: &syn::Expr,
     account_names: &[String],

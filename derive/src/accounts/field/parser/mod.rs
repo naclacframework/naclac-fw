@@ -10,18 +10,13 @@ pub(crate) use validate::has_safety_doc_comment;
 
 use syn::{FieldsNamed, Ident, Type};
 
-/// A field's `bump = ...` constraint: either bare `bump` (auto-derive/
-/// auto-verify the canonical bump) or an explicit `bump = <expr>`, which a
-/// field that creates its account (`init`, `init_if_needed`, `init_unchecked`)
-/// cannot use.
+/// Bare `bump` (canonical) or explicit `bump = <expr>` (disallowed with `init`).
 pub enum PdaBump {
     Auto,
     Explicit(syn::Expr),
 }
 
-/// A field's `seeds = ...` constraint: the seed list written out, or a call
-/// of the `seeds` function an `#[account]` with `#[seeds(..)]` generates, as
-/// in `seeds = PoolState::seeds(token_a_mint, token_b_mint, id)`.
+/// Seed list `[..]` or typed `Account::seeds(..)` call.
 #[derive(Clone)]
 pub enum PdaSeeds {
     List(syn::ExprArray),
@@ -29,8 +24,6 @@ pub enum PdaSeeds {
 }
 
 impl PdaSeeds {
-    /// The expressions the seeds are computed from: the elements of a list,
-    /// or the arguments of a typed call.
     pub fn exprs(&self) -> Vec<&syn::Expr> {
         match self {
             PdaSeeds::List(array) => array.elems.iter().collect(),
@@ -52,10 +45,7 @@ pub struct ParsedField {
     pub is_signer: bool,
     pub is_mut: bool,
     pub is_alias: bool,
-    /// `dup`: this read-only field may repeat an earlier account of the
-    /// instruction, unless that account is in a `mut` slot not marked
-    /// `unsafe(alias)`. Any other field that repeats an earlier account is
-    /// rejected at runtime.
+    /// Read-only field allowed to repeat an earlier non-`mut` (or `unsafe(alias)`) account.
     pub is_dup: bool,
     pub is_executable: bool,
     pub is_rent_exempt: bool,
@@ -64,50 +54,28 @@ pub struct ParsedField {
     pub pda_bump: Option<PdaBump>,
     pub init_config: Option<InitConfig>,
     pub is_init_if_needed: bool,
-    /// `init_unchecked`: creates the account like `init` but through naclac-core's
-    /// unchecked `CreateAccount` CPI, with no prefund-awareness (it fails with
-    /// `AccountAlreadyInUse` if the target already holds lamports) and, on
-    /// pinocchio, no runtime `is_borrowed()` aliasing check. Mutually exclusive
-    /// with `init`/`init_if_needed`, and rejected on `associated_token::mint`,
-    /// `mint::decimals` and `token::mint` fields, whose creation does not go
-    /// through those helpers.
+    /// Creates via unchecked `CreateAccount` CPI (no prefund handling or pinocchio alias check).
     pub is_init_unchecked: bool,
     pub close_destination: Option<Ident>,
     pub relations: Vec<RelationConfig>,
     pub owner: Option<syn::Expr>,
     pub address: Option<syn::Expr>,
-    /// True when `address = ..` was written on the field; false when `address`
-    /// is the program id implied by a `Program<T>` type, or the rent sysvar.
+    /// True for explicit `address = ..`; false for implied `Program<T>`/`Rent` addresses.
     pub address_written: bool,
     pub realloc: Option<ReallocConfig>,
-    /// `extra_accounts = [...]` on an `init`/`init_if_needed` associated-token
-    /// field: other fields (by name) appended to the generated ATA-creation CPI's
-    /// account list. Needed when a raw lamport mutation touched the `payer`
-    /// right before the `init`, as the runtime only reconciles such a write for
-    /// accounts present in the next CPI (see
-    /// `naclac_token::associated_token::create_idempotent_with_extra_accounts_signed`).
+    /// Extra accounts appended to an `init_if_needed` ATA-creation CPI.
     pub extra_accounts: Option<syn::ExprArray>,
-    /// `namespace::key = value` constraints, builtin (`builtin_namespaces`)
-    /// or provided by another crate (see `naclac_core::constraint`), in the
-    /// order written.
+    /// `namespace::key = value` constraints (builtin or external), in written order.
     pub plugin_constraints: Vec<PluginConstraint>,
     pub index: usize,
-    /// True if the field was declared `Option<T>`. `ty` is always the inner
-    /// `T`, so code reading `ty` needs no `Option`-awareness; the loader gates
-    /// this field behind a sentinel check instead.
+    /// True for `Option<T>`; `ty` already holds the unwrapped inner `T`.
     pub is_optional: bool,
-    /// True if a doc comment line of the field starts with `SAFETY:`.
     pub has_safety_doc: bool,
-    /// Set when this field's own `#[account(...)]` failed to parse. The field
-    /// still gets a `ParsedField` (constraint data at safe defaults) so one
-    /// field's mistake does not abort the whole struct; the codegen sites that
-    /// would use its constraint data emit this error in its place.
+    /// Deferred field parse error so sibling fields still parse.
     pub parse_error: Option<syn::Error>,
 }
 
-/// One `namespace::key = value` constraint. `namespace` is the path as
-/// written (everything before the last segment); the crate it names must
-/// export `Args`, `Constraint` and `RULES`.
+/// One `namespace::key = value` constraint.
 #[derive(Clone)]
 pub struct PluginConstraint {
     pub namespace: syn::Path,
@@ -127,10 +95,6 @@ pub struct InitConfig {
     pub space: Option<syn::Expr>,
 }
 
-/// Either a caller-supplied size expression (`realloc = <expr>`) or a list
-/// of `#[account]` types the field's discriminator is matched against
-/// (`realloc::any_of = [Type1, Type2, ...]`), sized to whichever type's
-/// `DISCRIMINATOR` the account's raw data actually starts with.
 pub enum ReallocSpace {
     Expr(syn::Expr),
     AnyOf(Vec<syn::Type>),
@@ -139,18 +103,12 @@ pub enum ReallocSpace {
 pub struct ReallocConfig {
     pub space: ReallocSpace,
     pub payer: Ident,
-    /// `realloc::grow_only`, accepted only on `any_of` fields: clamps
-    /// the computed size to never go below the account's current length, so
-    /// `any_of` can never shrink an account. See `realloc::generate_any_of_space_expr`.
+    /// Clamps `realloc::any_of` size so it never shrinks the account.
     pub grow_only: bool,
 }
 
-/// Parses the named fields of an `Accounts` struct.
-///
-/// Iterates over all fields and their attached `#[account(...)]` attributes to extract
-/// and configure security checks, PDA seeds, initialization parameters, and program constraints.
-/// A single field whose `#[account(...)]` fails to parse does not abort parsing for the
-/// rest of the struct — see `parse_one_field`'s doc and `ParsedField::parse_error`.
+/// Parses all fields of an `Accounts` struct, recording per-field errors in
+/// `ParsedField::parse_error` so sibling fields continue parsing.
 pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>> {
     let mut parsed_fields = Vec::new();
 
@@ -158,9 +116,6 @@ pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>
         let parsed = match parse_one_field(idx, field) {
             Ok(parsed) => parsed,
             Err(err) => {
-                // `ty` and `is_optional` come from the type alone, so the
-                // loader code, which always reads them, still compiles for a
-                // field whose attribute failed to parse.
                 let is_optional = crate::type_classify::is_option_account(&field.ty);
                 let ty = crate::type_classify::option_inner_type(&field.ty)
                     .cloned()
@@ -204,10 +159,7 @@ pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>
         parsed_fields.push(parsed);
     }
 
-    // `close = dest` and `realloc::payer` write a second field (the
-    // destination or payer) as well as the annotated one. Both ends are forced
-    // `is_mut` so the writable check and the duplicate-mutable protection
-    // cover every account these constraints write.
+    // Force both endpoints of `close`/`realloc::payer` mutable before checking `dup`/`alias`.
     let mut extra_mut_targets: Vec<Ident> = Vec::new();
     for field in &parsed_fields {
         if let Some(dest) = &field.close_destination {
@@ -226,7 +178,6 @@ pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>
         }
     }
 
-    // A field's mutability is only final here, after the forcing above.
     for field in &mut parsed_fields {
         if field.parse_error.is_some() {
             continue;
@@ -250,10 +201,6 @@ pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>
     Ok(parsed_fields)
 }
 
-/// Parses a single field's `#[account(...)]` attribute. `parse_struct_fields`
-/// substitutes a safe-defaults `ParsedField` carrying the error in
-/// `parse_error` for any field this returns `Err` for, so one field's mistake
-/// does not discard the other fields' parsed data.
 fn parse_one_field(idx: usize, field: &syn::Field) -> syn::Result<ParsedField> {
     let Some(ident) = field.ident.clone() else {
         return Err(syn::Error::new_spanned(
@@ -261,8 +208,6 @@ fn parse_one_field(idx: usize, field: &syn::Field) -> syn::Result<ParsedField> {
             "Naclac Error: Accounts struct fields must be named.",
         ));
     };
-    // `Option<>` is unwrapped once, so every later check reads `ty` as the
-    // inner type.
     let is_optional = crate::type_classify::is_option_account(&field.ty);
     let ty = crate::type_classify::option_inner_type(&field.ty)
         .cloned()

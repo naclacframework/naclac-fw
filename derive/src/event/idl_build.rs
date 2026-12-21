@@ -5,14 +5,8 @@ use quote::quote;
 #[cfg(feature = "idl-build")]
 use syn::Type;
 
-/// Builds `impl #struct_name { pub fn __naclac_idl_event(...) -> IdlEvent }`
-/// — mirrors real Anchor's own `__anchor_private_gen_idl_event` exactly:
-/// events get a dedicated method (not the general `NaclacIdlBuild` trait,
-/// since an `IdlEvent` is never itself referenced *by* another type's
-/// `create_type()`), which both returns this event's shape and recursively
-/// chases `NaclacIdlBuild::create_type()` for every field that references a
-/// real defined type, inserting each into the shared `types` map the caller
-/// passes in.
+/// Emits `__naclac_idl_event` and registers `IdlFragment::Event`; chases each
+/// field type into the caller's `types` map.
 #[cfg(feature = "idl-build")]
 pub(super) fn idl_build_event_impl(
     struct_name: &syn::Ident,

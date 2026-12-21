@@ -1,8 +1,5 @@
-//! The constraint namespaces naclac ships, which programs use without
-//! importing them (`#[account(token::mint = ..)]`). Everything the derive
-//! knows about them is here; their checks and account creation live in the
-//! crate the table points to. A namespace not listed here is resolved in the
-//! program's own scope instead.
+//! Builtin constraint namespaces (`token::`, `mint::`, `associated_token::`).
+//! Unlisted namespaces resolve in the program's own scope.
 
 use {
     crate::accounts::field::parser::{ParsedField, PluginConstraint},
@@ -49,14 +46,10 @@ pub(crate) struct Check {
     pub when: CheckWhen,
     /// The check runs only when one of these keys is written.
     pub trigger: &'static [&'static str],
-    /// Keys an existing account needs together: the first one missing is a
-    /// compile error with its message, and no check is emitted.
+    /// Keys required together on existing accounts; first missing errors.
     pub together: &'static [Required],
-    /// Keys given to the check from another field when not written.
     pub filled: &'static [&'static Filled],
-    /// A token program written on the field is given to the check and is
-    /// enough to run it, so the account must be owned by that program. Not
-    /// set where `filled` already supplies the token program.
+    /// When set, a written token program is passed to the check and triggers it.
     pub written_token_program: bool,
 }
 
@@ -76,13 +69,10 @@ pub(crate) struct Create {
     /// Checked in order; the first one missing is a compile error.
     pub required: &'static [Required],
     pub filled: &'static [&'static Filled],
-    /// Keys that make no sense on a created account: a compile error at the
-    /// key's value, `{field}` replaced by the field's name.
+    /// Keys forbidden on creation; `{field}` is replaced by the field name.
     pub forbidden: &'static [Required],
-    /// `Some(message)`: `extra_accounts` is accepted, but only on an
-    /// `init_if_needed` field; `message` otherwise.
+    /// `Some(msg)`: `extra_accounts` allowed on `init_if_needed` only; else `msg`.
     pub extra_accounts: Option<&'static str>,
-    /// `Some(message)`: `init_unchecked` is rejected with `message`.
     pub rejects_init_unchecked: Option<&'static str>,
 }
 
@@ -100,9 +90,7 @@ pub(crate) struct Required {
     pub message: &'static str,
 }
 
-/// A key filled from another field of the struct when it is not written: the
-/// written value, which must name a field, else the single field typed
-/// `Program<T>` / `Interface<T>` with `T` in `from`.
+/// Key defaulted from the sole struct field matching `from` if not written.
 pub(crate) struct Filled {
     pub key: &'static str,
     pub from: &'static [&'static str],
@@ -446,10 +434,8 @@ pub(crate) fn creator(field: &ParsedField) -> Option<(&'static Namespace, &'stat
     })
 }
 
-/// The index of the field that fills `filled` for `field`: the field a
-/// written token program names (an error when it names no field), else the
-/// only field whose program marker is in `filled.from` (an error when there
-/// is none or several).
+/// Resolves `filled` to a field index (written token program first, else the
+/// sole matching marker field in `filled.from`).
 pub(crate) fn resolve_filled(
     filled: &Filled,
     field: &ParsedField,
@@ -486,11 +472,7 @@ pub(crate) fn resolve_filled(
     }
 }
 
-/// What the IDL needs to describe the PDA `field`'s address is derived at, for
-/// a field written with a namespace that defines one: the expression of each
-/// seed (the value written for a key, or the field filling a program) and the
-/// path to the id of the program it is derived against. `None` when no
-/// namespace written on the field defines one.
+/// Returns IDL PDA `(seeds, program)` if `field` triggers a namespace PDA.
 #[cfg(feature = "idl-build")]
 pub(crate) fn idl_pda(
     field: &ParsedField,

@@ -3,10 +3,7 @@
 
 use proc_macro2::TokenStream;
 
-/// The `NaclacIdlBuild` impl for the type, per its original data.
-///
-/// An enum's recorded repr is read from `attrs`, so it must hold the
-/// `#[repr]` the enum compiles with.
+/// Emits `NaclacIdlBuild` for `original_data`; `attrs` must keep the enum's `#[repr]`.
 pub(super) fn variant(
     ident: &syn::Ident,
     original_data: &syn::Data,
@@ -21,8 +18,6 @@ pub(super) fn variant(
     }
 }
 
-/// `impl NaclacIdlBuild` for a `#[defined_type]` enum, producing
-/// `IdlTypeDef::Enum { variants, repr }`.
 #[cfg(feature = "idl-build")]
 fn enum_impl(
     ident: &syn::Ident,

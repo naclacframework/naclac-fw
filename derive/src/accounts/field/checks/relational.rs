@@ -9,32 +9,21 @@ use {
     quote::{format_ident, quote},
 };
 
-/// The local recording whether this instruction created an `init_if_needed`
-/// field's account, for a field with relations: a fresh account's data is
-/// zeroed, so its relations are checked only when the account already existed.
-/// `None` for every other field.
+/// Flag tracking whether `init_if_needed` created the account so relations
+/// skip freshly zeroed accounts and run only on pre-existing ones.
 pub(crate) fn created_flag(field: &ParsedField) -> Option<syn::Ident> {
     (field.is_init_if_needed && !field.relations.is_empty())
         .then(|| format_ident!("__created_{}", field.ident))
 }
 
-/// The `let mut <flag> = false;` of every `created_flag`, placed before the
-/// field loaders so a loader nested in an optional field's block can set it.
+/// Declared before field loaders so optional-field blocks can assign the flag.
 pub(crate) fn created_flag_decls(fields: &[ParsedField]) -> TokenStream {
     let flags = fields.iter().filter_map(created_flag);
     quote! { #( let mut #flags = false; )* }
 }
 
-/// Relational checks for every field of the struct.
-///
-/// Generates validation logic that runs *after* all accounts have been loaded into the instruction struct.
-/// This is necessary for `field = target` relations, where one account's data must be compared against
-/// the public key of another account in the struct.
-///
-/// On an optional field a check runs only when the account is present, like
-/// every other constraint on it. A relation or owner whose target is an
-/// optional account is a compile error: an absent target has no address to
-/// compare against.
+/// Post-load checks for `field = target` relations. Rejects optional targets
+/// for both relations and `owner = target`.
 pub fn generate_relational_checks(fields: &[ParsedField], prefix: TokenStream) -> Vec<TokenStream> {
     let mut checks = Vec::new();
 
@@ -89,9 +78,6 @@ pub fn generate_relational_checks(fields: &[ParsedField], prefix: TokenStream) -
                     quote! { naclac_lang::prelude::NaclacError::Unauthorized.err(#idx) }
                 };
 
-                // Account<T> implements Deref<Target=T> in both its Borsh and
-                // zero-copy branches, so fields are reachable via auto-deref
-                // regardless of backend.
                 let check_logic = if field.is_optional {
                     quote! {
                         if let Some(__account) = &#prefix.#field_name {

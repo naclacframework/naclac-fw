@@ -1,8 +1,5 @@
-//! Everything specific to one field of an Accounts struct: parsing its
-//! `#[account(...)]` attribute (`parser`), the checks and `init`/`realloc`/
-//! `close` code generated from it (`checks`, `init_cpi`, `realloc`,
-//! `close_account`), the order fields load in (`load_order`), and the builtin
-//! constraint namespaces (`builtin_namespaces`).
+//! Per-field Accounts codegen: attribute parsing, checks, init, realloc,
+//! close, load order, and builtin constraint namespaces.
 
 pub mod builtin_namespaces;
 pub mod checks;

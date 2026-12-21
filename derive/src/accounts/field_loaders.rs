@@ -30,19 +30,14 @@ fn field_loader(
     let field_name = &field.ident;
     let ty = &field.ty;
     let idx = field.index;
-    // A field whose `#[account(...)]` failed to parse still gets a normal
-    // loader, as its type parsed fine; only its constraint-derived checks are
-    // replaced by the parse error. The error is embedded here and not returned
-    // early so the other fields' checks and the struct's other impls are
-    // unaffected.
+    // Embed attribute parse errors here instead of returning early so sibling
+    // fields and impls still expand.
     let (metadata_checks, constraint_checks) = if let Some(err) = &field.parse_error {
         (err.to_compile_error(), quote! {})
     } else {
         checks::generate_security_checks(field, fields, runtime_names)
     };
-    // The SAFETY-doc rule decided by the field's type, which also catches an
-    // alias of `UncheckedAccount`; the literal spelling is reported earlier, with
-    // the field's span, as a parse error.
+    // Type-level SAFETY check that also catches aliases of `UncheckedAccount`.
     let metadata_checks = if field.parse_error.is_none() && !field.has_safety_doc {
         let msg = "Naclac Error: this field's type gets no automatic validation (like \
                    `UncheckedAccount`). Add a `/// SAFETY: ...` doc comment above the field \
@@ -65,10 +60,7 @@ fn field_loader(
     } else {
         quote! { <#ty as naclac_lang::prelude::NaclacAccount>::try_from }
     };
-    // A plain `Signer` slot's signer flag is enforced by the pinocchio
-    // declared-account walk, whose expectation comes from the same
-    // `NaclacAccount::IS_SIGNER` the assertion below checks, so the wrapper is
-    // built there without repeating the check.
+    // Plain `Signer` relies on the pinocchio declared-account walk's `IS_SIGNER` check.
     let is_plain_signer = matches!(
         ty,
         syn::Type::Path(type_path)
@@ -94,14 +86,8 @@ fn field_loader(
     } else {
         quote! { #loader_fn(info, #idx)? }
     };
-    // An `Option<T>` field always occupies its declared slot, but a slot holding
-    // this program's own address means "absent", and then no constraint runs.
-    // The checks reference the loaded value by the field's bare name, so the
-    // loader result is bound to that name inside the `else` block.
+    // `Option<T>` uses `*program_id` as the absent sentinel; skip checks when absent.
     if field.is_optional && field.pda_seed.is_some() {
-        // The checks declare a local `__bump_<field>: u8` inside the `else`
-        // block. It is carried out as `Option<u8>` through the same tuple, so
-        // `Bumps` can read it: `None` exactly when the field is absent.
         let bump_var = quote::format_ident!("__bump_{}", field_name);
         quote! {
             let info = &__views[#idx];

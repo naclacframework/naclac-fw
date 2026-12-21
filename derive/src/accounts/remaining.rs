@@ -394,9 +394,7 @@ fn relation_item_checks(shared: &Shared, field: &RemainingField) -> Vec<TokenStr
     checks
 }
 
-/// The `Option<ItemCheck<T>>` given to `Remaining::new`: a function running
-/// the field's namespace checks then its relations on each item `get` and
-/// `iter` read, or `None` when the field has neither.
+/// `Option<ItemCheck<T>>` running namespace checks then relations per item.
 fn item_check(shared: &Shared, field: &RemainingField) -> TokenStream {
     let mut checks = namespace_item_checks(shared, field);
     checks.extend(relation_item_checks(shared, field));
@@ -417,9 +415,7 @@ fn item_check(shared: &Shared, field: &RemainingField) -> TokenStream {
     }
 }
 
-/// The statement that builds the `Remaining` field from `remaining` (the
-/// accounts after the declared ones), or nothing for a struct without one.
-/// `accounts` must index the declared accounts by slot.
+/// Builds the `Remaining` field; `accounts` must index declared slots.
 pub(super) fn build(shared: &Shared, remaining: &TokenStream) -> TokenStream {
     let Some(field) = shared.remaining else {
         return quote! {};

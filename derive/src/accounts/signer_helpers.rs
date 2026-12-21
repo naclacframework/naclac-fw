@@ -17,16 +17,8 @@ use {
 /// expression therefore cannot name.
 const RESERVED: [&str; 3] = ["self", "bump", "f"];
 
-/// The `with_<field>_signer` methods of an Accounts struct, one per field with
-/// a typed `seeds = T::seeds(..)`. Each takes, in declaration order, the
-/// `#[instruction(..)]` arguments its seeds name, then the bump (the field's
-/// `ctx.bumps` entry) and a closure receiving the accounts again, mutably, and
-/// the `&[CpiSigner]` a `*_signed` CPI takes. Every seed value is copied into
-/// a local before the closure runs, so the closure may borrow any account,
-/// mutably or not. A field gets none when it is optional, takes `seeds::program`
-/// (another program's PDA, which this one cannot sign for), or its seeds name
-/// `program_id`, an optional field or a reserved name: none of those has a
-/// value inside the method.
+/// Emits `with_<field>_signer` for non-optional, same-program `seeds = T::seeds(..)`
+/// fields whose seeds omit `program_id`, optional fields, and `RESERVED` names.
 pub(super) fn signer_helpers(fields: &[ParsedField], args: &InstructionArgs) -> TokenStream {
     let optional: Vec<String> = fields
         .iter()
