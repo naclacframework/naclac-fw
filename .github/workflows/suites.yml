@@ -35,14 +35,20 @@ jobs:
         run: |
           all='["accounts-constraints","cpi","custom-discriminators","discriminator","dup-mut","enums","error-codes","event-cpi","events","fixed-capacity","interface","metadata","optional-accounts","pda-seeds","realloc","remaining-accounts","representation-routing","single-file-layout","stack-safety","token"]'
           requested="$INPUT"
-          if [ -z "$requested" ]; then
+          if [ -z "$requested" ] && printf '%s' "$MESSAGE" | grep -qF '[suite'; then
             requested=$(printf '%s' "$MESSAGE" | grep -oE '\[suite: *[a-z, -]+\]' | head -n1 | sed -E 's/\[suite: *([a-z, -]+)\]/\1/' || true)
+            if [ -z "$requested" ]; then
+              echo "::error::The suite tag is malformed: write [suite: realloc] or [suite: realloc, token]."
+              exit 1
+            fi
           fi
           picked=""
           for name in $(printf '%s' "$requested" | tr ',' ' '); do
-            if printf '%s' "$all" | grep -q "\"$name\""; then
-              picked="${picked:+$picked,}\"$name\""
+            if ! printf '%s' "$all" | grep -qF "\"$name\""; then
+              echo "::error::No suite named $name. The suites are $(printf '%s' "$all" | tr -d '[]"')."
+              exit 1
             fi
+            picked="${picked:+$picked,}\"$name\""
           done
           if [ -n "$picked" ]; then
             echo "suites=[$picked]" >> "$GITHUB_OUTPUT"
