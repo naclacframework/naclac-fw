@@ -52,10 +52,19 @@ impl Discriminator for TokenAccount {
         info: &crate::prelude::UncheckedAccount,
         index: usize,
     ) -> crate::prelude::Result<()> {
+        // SAFETY: the check only reads the bytes.
+        Self::validate_loaded(info, unsafe { info.read_data() }?, index)
+    }
+
+    fn validate_loaded(
+        info: &crate::prelude::UncheckedAccount,
+        data: &[u8],
+        index: usize,
+    ) -> crate::prelude::Result<()> {
         if crate::prelude::Owner::program_owner(info) != crate::prelude::TOKEN_PROGRAM_ID {
             return Err(crate::prelude::NaclacError::ConstraintOwner.err(index));
         }
-        validate_token_account_bytes(info, index, true)
+        validate_token_account_layout(data, true).map_err(|e| e.err(index))
     }
 }
 
@@ -68,10 +77,19 @@ impl Discriminator for Mint {
         info: &crate::prelude::UncheckedAccount,
         index: usize,
     ) -> crate::prelude::Result<()> {
+        // SAFETY: the check only reads the bytes.
+        Self::validate_loaded(info, unsafe { info.read_data() }?, index)
+    }
+
+    fn validate_loaded(
+        info: &crate::prelude::UncheckedAccount,
+        data: &[u8],
+        index: usize,
+    ) -> crate::prelude::Result<()> {
         if crate::prelude::Owner::program_owner(info) != crate::prelude::TOKEN_PROGRAM_ID {
             return Err(crate::prelude::NaclacError::ConstraintOwner.err(index));
         }
-        validate_mint_bytes(info, index, true)
+        validate_mint_layout(data, true).map_err(|e| e.err(index))
     }
 }
 
@@ -359,26 +377,6 @@ fn validate_mint_layout(data: &[u8], exact_len: bool) -> core::result::Result<()
         1 => Ok(()),
         _ => Err(NaclacError::InvalidAccountDiscriminator),
     }
-}
-
-fn validate_token_account_bytes(
-    info: &crate::prelude::UncheckedAccount,
-    index: usize,
-    exact_len: bool,
-) -> crate::prelude::Result<()> {
-    // SAFETY: the check only reads the bytes.
-    let data = unsafe { info.read_data() }?;
-    validate_token_account_layout(data, exact_len).map_err(|e| e.err(index))
-}
-
-fn validate_mint_bytes(
-    info: &crate::prelude::UncheckedAccount,
-    index: usize,
-    exact_len: bool,
-) -> crate::prelude::Result<()> {
-    // SAFETY: the check only reads the bytes.
-    let data = unsafe { info.read_data() }?;
-    validate_mint_layout(data, exact_len).map_err(|e| e.err(index))
 }
 
 #[cfg(kani)]

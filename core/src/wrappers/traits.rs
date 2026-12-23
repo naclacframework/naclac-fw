@@ -32,6 +32,17 @@ pub trait Discriminator {
         Ok(())
     }
 
+    /// `validate_account` for a loader that already read `data`, the account's whole data.
+    #[doc(hidden)]
+    #[inline(always)]
+    fn validate_loaded(
+        info: &UncheckedAccount,
+        _data: &[u8],
+        index: usize,
+    ) -> crate::prelude::Result<()> {
+        Self::validate_account(info, index)
+    }
+
     /// Checked before Borsh/Wincode write-back so fields cannot outgrow their `#[max_len]`.
     #[inline(always)]
     fn within_max_len(&self) -> bool {

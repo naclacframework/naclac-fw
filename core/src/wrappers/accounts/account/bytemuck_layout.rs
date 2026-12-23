@@ -46,8 +46,9 @@ impl<T: NaclacZeroCopy> Account<T> {
 
     #[inline(always)]
     fn load(info: &UncheckedAccount, access: Access, index: usize) -> crate::prelude::Result<Self> {
-        T::validate_account(info, index)?;
-        let borrow = DataBorrow::load(info, access, index, |_| Ok(()))?;
+        let borrow = DataBorrow::load(info, access, index, |data| {
+            T::validate_loaded(info, data, index)
+        })?;
         Ok(Self {
             info: *info,
             borrow,
@@ -60,14 +61,14 @@ impl<T: NaclacZeroCopy> Account<T> {
     /// borrowed.
     #[inline(always)]
     pub fn with_borrow_released<R>(&mut self, f: impl FnOnce(&UncheckedAccount) -> R) -> R {
-        self.borrow.released(self.info, f)
+        self.borrow.released(f)
     }
 }
 
 impl<T: NaclacZeroCopy> HoldsBorrow for Account<T> {
     #[inline(always)]
     unsafe fn release_borrow(&mut self) {
-        self.borrow.release(&self.info)
+        self.borrow.release()
     }
 }
 
@@ -202,6 +203,6 @@ impl<T: NaclacZeroCopy> crate::wrappers::NaclacAccount for Account<T> {
 
     #[inline(always)]
     fn held_data(&self) -> Option<&[u8]> {
-        self.borrow.data(&self.info)
+        self.borrow.data()
     }
 }

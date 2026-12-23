@@ -23,9 +23,9 @@ impl<T: BorshDeserialize + BorshSerialize + crate::wrappers::Discriminator> Acco
     /// Checks discriminator and deserializes `T`; callers must check owner unless
     /// `T::validate_account` does.
     pub fn try_from(info: &UncheckedAccount, index: usize) -> Result<Self> {
-        T::validate_account(info, index)?;
         // SAFETY: decoding only reads the bytes, and copies what it keeps.
         let data = unsafe { info.read_data() }?;
+        T::validate_loaded(info, data, index)?;
         let disc_len = T::DISCRIMINATOR.len();
         if data.len() < disc_len {
             return Err(NaclacError::AccountDataTooSmall.err(index));

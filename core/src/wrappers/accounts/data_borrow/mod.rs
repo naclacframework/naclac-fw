@@ -26,10 +26,11 @@ pub(super) enum Access {
     Aliased,
 }
 
-/// The borrow belongs to the account `header_ptr` points into. A wrapper's public `info` can be
-/// reassigned, so no method may use the borrow for `info` without knowing they are the same.
+/// Knows its account by itself: a wrapper's public `info` can be reassigned, so it does not say
+/// which account the borrow is of.
 pub(super) struct DataBorrow<T> {
     header_ptr: *mut T,
+    source: runtime::Source,
     access: Access,
 }
 
@@ -43,8 +44,8 @@ fn header_of<T: NaclacZeroCopy>(info: &UncheckedAccount) -> *mut T {
 }
 
 impl<T: NaclacZeroCopy> DataBorrow<T> {
-    /// Checks the stored bytes as a `T` and with `validate`, then takes the borrow. A failed load
-    /// takes none.
+    /// Checks the data with `validate` and then as a `T`, and takes the borrow. A failed load takes
+    /// none.
     #[inline(always)]
     pub(super) fn load(
         info: &UncheckedAccount,
@@ -58,14 +59,18 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
         let header_ptr = header_of(info);
         // SAFETY: no exclusive borrow is held, and nothing below writes to the data.
         let data = unsafe { &*info.data_raw() };
+        validate(data)?;
         if T::load(data).is_err() {
             return Err(NaclacError::InvalidAccountDiscriminator.err(index));
         }
         T::check_stored(data)?;
-        validate(data)?;
         // SAFETY: `is_free` accepted this access, and no borrow was taken since.
         unsafe { runtime::take(info, access) };
-        Ok(Self { header_ptr, access })
+        Ok(Self {
+            header_ptr,
+            source: runtime::Source::of(info),
+            access,
+        })
     }
 
     /// The stored `T`, valid for the instruction: the runtime does not move account data during
@@ -75,29 +80,25 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
         self.header_ptr
     }
 
-    /// The first byte of the held account's data.
     #[inline(always)]
-    fn data_start(&self) -> *mut u8 {
-        self.header_ptr
+    fn account(&self) -> UncheckedAccount {
+        let data_start = self
+            .header_ptr
             .cast::<u8>()
-            .wrapping_sub(T::DISCRIMINATOR.len())
+            .wrapping_sub(T::DISCRIMINATOR.len());
+        // SAFETY: `load` made `header_ptr` and `source` from the same account.
+        unsafe { self.source.account(data_start) }
     }
 
+    /// The account's data, or `None` when this wrapper holds no borrow of it.
     #[inline(always)]
-    fn holds(&self, info: &UncheckedAccount) -> bool {
-        self.access != Access::Aliased && self.header_ptr == header_of(info)
-    }
-
-    /// The held account's data, or `None` when this wrapper holds no borrow. `info` is the
-    /// wrapper's own.
-    #[inline(always)]
-    pub(super) fn data(&self, info: &UncheckedAccount) -> Option<&[u8]> {
+    pub(super) fn data(&self) -> Option<&[u8]> {
         if self.access == Access::Aliased {
             return None;
         }
         // SAFETY: the held borrow excludes every writer but the wrapper itself, and the wrapper
         // needs `&mut self` to write.
-        unsafe { runtime::held_data(self.data_start(), info) }
+        Some(unsafe { &*self.account().data_raw() })
     }
 
     /// Panics on a wrapper that was loaded read-only: other shared borrows may be live.
@@ -108,52 +109,40 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
         }
     }
 
-    /// A handle for `info` that lends it the exclusive borrow, when this holds one.
+    /// A handle for `info`, lent the exclusive borrow when this holds one.
     #[inline(always)]
     pub(super) fn cpi_handle_mut(&mut self, info: UncheckedAccount) -> CpiHandleMut<'_> {
         if self.access == Access::Exclusive {
-            // SAFETY: `load` took `data_start` from an entrypoint account.
-            let held = unsafe { runtime::identity(self.data_start(), &info) };
-            CpiHandleMut::lending(info, held)
+            CpiHandleMut::lending(info, &self.account())
         } else {
             CpiHandleMut::new(info)
         }
     }
 
-    /// Runs `f` with the borrow of `info` released, then takes it again.
+    /// Runs `f` with the borrow released, then takes it again.
     #[inline(always)]
-    pub(super) fn released<R>(
-        &mut self,
-        info: UncheckedAccount,
-        f: impl FnOnce(&UncheckedAccount) -> R,
-    ) -> R {
-        if !self.holds(&info) {
-            return f(&info);
-        }
+    pub(super) fn released<R>(&mut self, f: impl FnOnce(&UncheckedAccount) -> R) -> R {
+        let account = self.account();
         let access = self.access;
-        self.release(&info);
-        let result = f(&info);
-        if !runtime::is_free(&info, access) {
+        self.release();
+        let result = f(&account);
+        if !runtime::is_free(&account, access) {
             still_borrowed();
         }
         // SAFETY: `is_free` just accepted this access.
-        unsafe { runtime::take(&info, access) };
-        *self = Self {
-            header_ptr: header_of(&info),
-            access,
-        };
+        unsafe { runtime::take(&account, access) };
+        self.header_ptr = header_of(&account);
+        self.access = access;
         result
     }
 
-    /// Gives the borrow of `info` back, leaving this wrapper with none. The caller must not let
-    /// the wrapper's `T` be used until it holds a borrow again.
+    /// Gives the borrow back, leaving this wrapper with none. The caller must not let the
+    /// wrapper's `T` be used until it holds a borrow again.
     #[inline(always)]
-    pub(super) fn release(&mut self, info: &UncheckedAccount) {
-        if self.holds(info) {
-            // SAFETY: `load` took this borrow, and `access` is cleared so it is released once.
-            unsafe { runtime::release(info, self.access) };
-            self.access = Access::Aliased;
-        }
+    pub(super) fn release(&mut self) {
+        // SAFETY: `load` took this borrow, and `access` is cleared so it is released once.
+        unsafe { runtime::release(&self.account(), self.access) };
+        self.access = Access::Aliased;
     }
 }
 

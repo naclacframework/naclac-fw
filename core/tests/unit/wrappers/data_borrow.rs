@@ -150,7 +150,7 @@ fn a_wrapper_reads_all_of_its_own_data() {
 }
 
 #[test]
-fn reassigning_info_never_frees_or_lends_either_account() {
+fn reassigning_info_does_not_move_the_borrow() {
     let (info, other) = (writable(), writable());
     let mut pair = Account::<Pair>::try_from_mut(&info, 0).ok().unwrap();
     pair.info = other;
@@ -159,7 +159,7 @@ fn reassigning_info_never_frees_or_lends_either_account() {
         .check_writable()
         .is_err());
     drop(pair);
-    assert!(info.try_borrow_data().is_err());
+    assert!(info.try_borrow_mut_data().is_ok());
     assert!(other.try_borrow_data().is_err());
 }
 

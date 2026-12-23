@@ -52,31 +52,21 @@ pub(super) unsafe fn release(info: &UncheckedAccount, access: Access) {
     }
 }
 
-/// The data that starts at `data_start`, or `None` when it is not `info`'s.
-///
-/// # Safety
-///
-/// Nothing may write to the data while the slice is in use.
-#[inline(always)]
-pub(super) unsafe fn held_data<'a>(
-    data_start: *mut u8,
-    info: &UncheckedAccount,
-) -> Option<&'a [u8]> {
-    let data = info.data_raw();
-    // SAFETY: the caller upholds this function's contract.
-    (data.cast::<u8>() == data_start).then(|| unsafe { &*data })
-}
+/// Finds the held account again. An account's `RefCell` cannot be reached from its data pointer,
+/// so this keeps the account's handle.
+pub(super) struct Source(UncheckedAccount);
 
-/// The `UncheckedAccount::raw` of `info` when its data starts at `data_start`, else null.
-///
-/// # Safety
-///
-/// None on this runtime; the pinocchio one reads the account before `data_start`.
-#[inline(always)]
-pub(super) unsafe fn identity(data_start: *mut u8, info: &UncheckedAccount) -> *const () {
-    if info.data_raw().cast::<u8>() == data_start {
-        info.raw()
-    } else {
-        core::ptr::null()
+impl Source {
+    #[inline(always)]
+    pub(super) fn of(info: &UncheckedAccount) -> Self {
+        Self(*info)
+    }
+
+    /// # Safety
+    ///
+    /// None on this runtime; the pinocchio one reads the account before `data_start`.
+    #[inline(always)]
+    pub(super) unsafe fn account(&self, _data_start: *mut u8) -> UncheckedAccount {
+        self.0
     }
 }

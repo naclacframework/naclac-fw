@@ -4,7 +4,7 @@
 use {
     super::Access,
     crate::prelude::UncheckedAccount,
-    ::pinocchio::account::{RuntimeAccount, NOT_BORROWED},
+    ::pinocchio::account::{AccountView, RuntimeAccount, NOT_BORROWED},
 };
 
 #[inline(always)]
@@ -55,37 +55,25 @@ pub(super) unsafe fn release(info: &UncheckedAccount, access: Access) {
     }
 }
 
-/// The account whose data starts at `data_start`, which the runtime places right before it.
-#[inline(always)]
-fn account_of(data_start: *mut u8) -> *const RuntimeAccount {
-    data_start
-        .wrapping_sub(core::mem::size_of::<RuntimeAccount>())
-        .cast::<RuntimeAccount>()
-}
+/// Finds the held account again. The runtime places each account right before its data, so the
+/// data pointer is enough.
+pub(super) struct Source;
 
-/// The data that starts at `data_start`.
-///
-/// # Safety
-///
-/// `data_start` must be the start of an account's data, which nothing may write to while the
-/// slice is in use.
-#[inline(always)]
-pub(super) unsafe fn held_data<'a>(
-    data_start: *mut u8,
-    _info: &UncheckedAccount,
-) -> Option<&'a [u8]> {
-    // SAFETY: the caller guarantees that an account comes right before `data_start`.
-    let len = unsafe { (*account_of(data_start)).data_len } as usize;
-    // SAFETY: the caller upholds this function's contract.
-    Some(unsafe { core::slice::from_raw_parts(data_start, len) })
-}
+impl Source {
+    #[inline(always)]
+    pub(super) fn of(_info: &UncheckedAccount) -> Self {
+        Self
+    }
 
-/// The `UncheckedAccount::raw` of the account whose data starts at `data_start`.
-///
-/// # Safety
-///
-/// `data_start` must be the start of an account's data.
-#[inline(always)]
-pub(super) unsafe fn identity(data_start: *mut u8, _info: &UncheckedAccount) -> *const () {
-    account_of(data_start).cast()
+    /// # Safety
+    ///
+    /// `data_start` must be the start of the data of the account given to `of`.
+    #[inline(always)]
+    pub(super) unsafe fn account(&self, data_start: *mut u8) -> UncheckedAccount {
+        let account = data_start.wrapping_sub(core::mem::size_of::<RuntimeAccount>());
+        UncheckedAccount {
+            // SAFETY: the caller guarantees that an account comes right before `data_start`.
+            view: unsafe { AccountView::new_unchecked(account.cast::<RuntimeAccount>()) },
+        }
+    }
 }

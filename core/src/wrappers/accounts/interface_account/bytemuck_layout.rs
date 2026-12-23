@@ -2,7 +2,7 @@
 
 use {
     crate::{
-        prelude::{Address, Owner, UncheckedAccount},
+        prelude::{Address, NaclacError, Owner, UncheckedAccount},
         wrappers::{
             accounts::{
                 data_borrow::{Access, DataBorrow},
@@ -47,7 +47,10 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> InterfaceAcco
     fn load(info: &UncheckedAccount, access: Access, index: usize) -> crate::prelude::Result<Self> {
         super::owner_check::check_interface_owner::<T>(info).map_err(|e| e.err(index))?;
         let borrow = DataBorrow::<T>::load(info, access, index, |data| {
-            T::validate_interface_layout(&data[T::DISCRIMINATOR.len()..]).map_err(|e| e.err(index))
+            let body = data
+                .get(T::DISCRIMINATOR.len()..)
+                .ok_or(NaclacError::InvalidAccountDiscriminator.err(index))?;
+            T::validate_interface_layout(body).map_err(|e| e.err(index))
         })?;
         Ok(Self {
             info: *info,
@@ -62,7 +65,7 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> InterfaceAcco
     /// borrowed.
     #[inline(always)]
     pub fn with_borrow_released<R>(&mut self, f: impl FnOnce(&UncheckedAccount) -> R) -> R {
-        self.borrow.released(self.info, f)
+        self.borrow.released(f)
     }
 
     /// Re-checks owner after a CPI that may have closed or reassigned the account.
@@ -74,7 +77,7 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> InterfaceAcco
 impl<T: NaclacZeroCopy> HoldsBorrow for InterfaceAccount<T> {
     #[inline(always)]
     unsafe fn release_borrow(&mut self) {
-        self.borrow.release(&self.info)
+        self.borrow.release()
     }
 }
 
@@ -213,6 +216,6 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> crate::wrappe
 
     #[inline(always)]
     fn held_data(&self) -> Option<&[u8]> {
-        self.borrow.data(&self.info)
+        self.borrow.data()
     }
 }
