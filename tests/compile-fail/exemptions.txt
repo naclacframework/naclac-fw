@@ -52,3 +52,5 @@ this Accounts struct declares so many accounts that its `Remaining` field has no
 naclac-syn's default #[error_code] offset differs from USER_ERROR_BASE. || reason reached only when naclac-syn's DEFAULT_ERROR_OFFSET and naclac-lang's USER_ERROR_BASE disagree, which no user input can cause.
 `emit_cpi!` needs the handler's accounts struct to carry `#[event_cpi]` || covered-by tests/compile-fail/tests/diagnostics.rs::emit_cpi_without_event_cpi_names_the_missing_attribute
 `{Self}` has no known maximum serialized size || covered-by tests/compile-fail/tests/diagnostics.rs::a_struct_without_defined_type_has_no_known_maximum_size
+cannot write to an account loaded read-only. || covered-by core/tests/unit/wrappers/data_borrow.rs::writing_through_a_read_only_wrapper_panics
+`with_borrow_released` ended with the account's data still borrowed. || covered-by core/tests/unit/wrappers/data_borrow.rs::a_borrow_kept_past_the_closure_panics

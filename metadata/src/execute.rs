@@ -88,10 +88,7 @@ pub fn execute_signed(
     // regardless of which mode was chosen.
     let (payer_handle_mut, payer_is_signer): (CpiHandleMut<'_>, bool) = match accounts.payer {
         ExecutePayer::Wallet(handle) => (handle, true),
-        ExecutePayer::AssetSignerPda => (
-            CpiHandleMut::new(accounts.asset_signer.info),
-            false,
-        ),
+        ExecutePayer::AssetSignerPda => (CpiHandleMut::new(accounts.asset_signer.info), false),
     };
 
     #[cfg(not(feature = "pinocchio"))]

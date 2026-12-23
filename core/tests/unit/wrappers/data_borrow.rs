@@ -41,6 +41,12 @@ fn writable() -> UncheckedAccount {
     account_with(false, true, false, 1)
 }
 
+/// The message `f` panics with.
+fn panic_message(f: impl FnOnce()) -> &'static str {
+    let payload = catch_unwind(AssertUnwindSafe(f)).err().unwrap();
+    *payload.downcast::<&'static str>().ok().unwrap()
+}
+
 #[test]
 fn a_mutable_wrapper_blocks_every_other_borrow_until_it_is_dropped() {
     let info = writable();
@@ -81,7 +87,8 @@ fn a_failed_load_releases_the_borrow() {
 fn writing_through_a_read_only_wrapper_panics() {
     let info = writable();
     let mut pair = Account::<Pair>::try_from(&info, 0).ok().unwrap();
-    assert!(catch_unwind(AssertUnwindSafe(|| pair.first = 9)).is_err());
+    let message = panic_message(|| pair.first = 9);
+    assert!(message.starts_with("Naclac Error: cannot write to an account loaded read-only."));
     assert!(pair.first == 2);
 }
 
@@ -161,12 +168,14 @@ fn the_borrow_is_released_for_the_closure_and_taken_again() {
 fn a_borrow_kept_past_the_closure_panics() {
     let info = writable();
     let mut pair = Account::<Pair>::try_from_mut(&info, 0).ok().unwrap();
-    let kept = catch_unwind(AssertUnwindSafe(|| {
+    let message = panic_message(|| {
         pair.with_borrow_released(|account| {
             core::mem::forget(account.try_borrow_mut_data().unwrap());
         });
-    }));
-    assert!(kept.is_err());
+    });
+    assert!(message.starts_with(
+        "Naclac Error: `with_borrow_released` ended with the account's data still borrowed."
+    ));
 }
 
 #[cfg(feature = "pinocchio")]
