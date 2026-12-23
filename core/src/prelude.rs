@@ -10,8 +10,8 @@ pub use {
         },
         args::{read_length_prefixed_items, LengthPrefixedItem, NaclacArgs, NaclacPod},
         context::{
-            load_step, Bumps, Context, EventCpiAccounts, EventCpiAuthority, EventCpiTag,
-            LoadableAccounts, ValidationResult,
+            Bumps, Context, EventCpiAccounts, EventCpiAuthority, EventCpiTag, LoadableAccounts,
+            ValidationResult,
         },
         cpi::{
             self, cpi_account_count_fits, AccountMeta, CpiSigner, SignerSeeds, MAX_CPI_ACCOUNTS,

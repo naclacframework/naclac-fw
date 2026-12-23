@@ -130,10 +130,6 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
         quote! {}
     };
     let remaining_build = super::remaining::build(shared, &quote! { __remaining });
-    let checked_result = super::field_loaders::checked_result(
-        quote! { #(#relational_checks)* },
-        bumps_instantiation,
-    );
     quote! {
         /// # Safety
         /// `__input` and `__num_accounts` must come from the entrypoint buffer,
@@ -161,8 +157,9 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
             #(#field_loaders)*
             #remaining_slice
             #remaining_build
-            let __me = Self { #(#struct_instantiation),* };
-            #checked_result
+            let mut __me = Self { #(#struct_instantiation),* };
+            #(#relational_checks)*
+            Ok((__me, #bumps_instantiation))
         }
     }
 }
