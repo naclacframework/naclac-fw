@@ -51,7 +51,7 @@ where
 {
     let target_info = target.to_unchecked_account();
 
-    if target_info.try_borrow_data()?.len() == new_space {
+    if target_info.data_len()? == new_space {
         return Ok(());
     }
 
@@ -73,8 +73,7 @@ where
         target_info.sub_lamports(refund)?;
     }
 
-    target_info.resize(new_space)?;
-    Ok(())
+    target.to_cpi_handle_mut().resize(new_space)
 }
 
 #[cfg(test)]

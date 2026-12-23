@@ -63,11 +63,12 @@ pub fn fetch_asset_edition(info: &UncheckedAccount) -> Result<Option<u32>> {
 /// Callable identically on both backends.
 #[cfg(feature = "pinocchio")]
 pub fn fetch_asset_edition(info: &UncheckedAccount) -> Result<Option<u32>> {
-    let asset_view = crate::asset::AssetView::try_from(info)?;
+    let account = crate::core_data::CoreData::borrow(info)?;
+    let asset_view = crate::asset::AssetView::try_from(&account)?;
     let Some(plugin_header_offset) = asset_view.plugin_header_offset() else {
         return Ok(None);
     };
-    read_edition(info.data(), plugin_header_offset)
+    read_edition(account.bytes(), plugin_header_offset)
 }
 
 /// Lower-level variant of `fetch_asset_edition`, shared by both backends:

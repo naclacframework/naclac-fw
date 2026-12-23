@@ -1,5 +1,10 @@
-//! Miri tests for the account copies of `src/cpi/solana.rs`. The accounts need `'static` data,
-//! which the test helper leaks, so the workflow runs this module with leak checking off.
+//! Miri tests for the account copies of `src/cpi/solana.rs` and the borrow the zero-copy wrappers
+//! hold. The accounts need `'static` data, which the test helper leaks, so the workflow runs this
+//! module with leak checking off.
+
+#[cfg(feature = "bytemuck")]
+#[path = "../tests/unit/wrappers/data_borrow.rs"]
+mod held_borrow;
 
 #[cfg(not(feature = "pinocchio"))]
 mod paired {

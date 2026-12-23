@@ -2,6 +2,8 @@
 //! account-data layout, and the helpers those layouts share.
 
 pub mod account;
+#[cfg(feature = "bytemuck")]
+mod data_borrow;
 pub mod interface_account;
 
 #[cfg(feature = "bytemuck")]
@@ -70,3 +72,7 @@ pub trait NaclacZeroCopy:
         Ok(())
     }
 }
+
+#[cfg(all(test, any(feature = "borsh", feature = "wincode")))]
+#[path = "../../../tests/unit/wrappers/max_len.rs"]
+mod max_len_tests;

@@ -90,20 +90,14 @@ impl Signer {
 impl<'a> crate::wrappers::cpi_handle::ToCpiHandle<'a> for Signer {
     #[inline(always)]
     fn to_cpi_handle(&'a self) -> crate::wrappers::cpi_handle::CpiHandle<'a> {
-        crate::wrappers::cpi_handle::CpiHandle {
-            info: UncheckedAccount { view: self.view },
-            _phantom: core::marker::PhantomData,
-        }
+        crate::wrappers::cpi_handle::CpiHandle::new(self.to_unchecked_account())
     }
 }
 
 impl<'a> crate::wrappers::cpi_handle::ToCpiHandleMut<'a> for Signer {
     #[inline(always)]
     fn to_cpi_handle_mut(&'a mut self) -> crate::wrappers::cpi_handle::CpiHandleMut<'a> {
-        crate::wrappers::cpi_handle::CpiHandleMut {
-            info: UncheckedAccount { view: self.view },
-            _phantom: core::marker::PhantomData,
-        }
+        crate::wrappers::cpi_handle::CpiHandleMut::new(self.to_unchecked_account())
     }
 }
 

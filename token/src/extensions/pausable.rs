@@ -1,21 +1,5 @@
-// ===========================================================================
-// extensions/pausable.rs — PausableConfig / PausableAccount
-// ===========================================================================
-
-//! `PausableConfig` (mint extension) plus every CPI naclac-token supports
-//! against it: `initialize_pausable_config`/`pause_mint`/`resume_mint` — no
-//! official `anchor-spl` module exists for this extension at all (confirmed
-//! by a crate-wide search); the local pinocchio-native `anchor-spl-v2`'s
-//! own `token_2022_extensions::pausable` module exposes exactly these three
-//! actions, used here as the parity target. Also `PausableAccount` — a
-//! zero-byte marker Token-2022 attaches automatically to every token
-//! account of a pausable mint, read-only like `TransferHookAccount`/
-//! `NonTransferableAccount`, since the protocol itself creates it rather
-//! than any dedicated init instruction.
-//!
-//! Unlike `CpiGuard`, `Pause`/`Resume` have no CPI-depth restriction in the
-//! real processor (verified directly — `pausable::processor::process_toggle_pause`
-//! has no `in_cpi()`-style check), so these are ordinary CPI helpers.
+//! `PausableConfig` (mint) and `PausableAccount` (token-account) extensions, plus
+//! `initialize_pausable_config`, `pause_mint`, and `resume_mint`.
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::prelude::vec;
@@ -26,11 +10,7 @@ use {
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
-/// Raw Token-2022 `PausableConfig` mint extension (33 bytes): the authority
-/// that can pause/resume the mint, plus whether it's currently paused.
-/// Layout verified against
-/// `spl-token-2022-interface::extension::pausable::PausableConfig`'s real
-/// field order/sizes.
+/// Raw 33-byte `PausableConfig` extension (`authority: [u8; 32]`, `paused: bool`).
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct PausableConfig(pub [u8; 33]);
@@ -51,9 +31,7 @@ impl PausableConfig {
     }
 }
 
-/// Zero-byte marker Token-2022 attaches automatically to every token
-/// account of a `PausableConfig` mint — no dedicated init instruction, same
-/// shape as `TransferHookAccount`/`NonTransferableAccount`.
+/// Zero-byte marker Token-2022 attaches to accounts of a `PausableConfig` mint.
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct PausableAccount;
@@ -65,17 +43,8 @@ impl Extension for PausableAccount {
     const ACCOUNT_TYPE: u8 = 2; // AccountType::Account
 }
 
-/// Initializes the `PausableConfig` extension on a not-yet-initialized
-/// mint. Must be called before `initialize_mint`/`initialize_mint_signed`,
-/// same as the other extension initializers. Instruction encoding
-/// (top-level discriminant `44` = `PausableExtension`, sub-discriminant `0`
-/// = `Initialize`, then `authority` as a fixed, non-optional 32 bytes —
-/// unlike most other extension initializers, the real
-/// `InitializeInstructionData` here has no `None` encoding) verified
-/// against `spl-token-2022-interface`'s real
-/// `pausable::instruction::{PausableInstruction::Initialize, initialize}`,
-/// cross-checked against `pinocchio-token-2022`'s own
-/// `extensions::pausable::Initialize::invoke`.
+/// Initializes `PausableConfig` on a mint. Must be called before `initialize_mint(_signed)`.
+/// Wire encoding: `[44, 0]` followed by a non-optional 32-byte `authority`.
 pub fn initialize_pausable_config(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -120,18 +89,8 @@ pub fn initialize_pausable_config_signed(
     }
 }
 
-/// Pauses minting/burning/transferring on the mint. Signed by the mint's
-/// pause authority. Instruction encoding (top-level discriminant `44`,
-/// sub-discriminant `1` = `Pause`, no data payload) verified against
-/// `spl-token-2022-interface`'s real
-/// `PausableInstruction::Pause`/`pause`, cross-checked against
-/// `pinocchio-token-2022`'s own `extensions::pausable::Pause::invoke_signed`.
-///
-/// Doesn't go through `pinocchio-token-2022`'s own `Pause` struct — it's
-/// generic over a multisig-signer type, and naclac-token supports only a
-/// single fixed authority everywhere else (see `transfer_fee.rs`'s own note
-/// on the same tradeoff for its ongoing-action CPIs). The raw
-/// `InstructionView` is hand-built instead.
+/// Pauses minting, burning, and transferring on the mint (signed by the pause authority).
+/// Wire encoding: `[44, 1]`. Builds raw `InstructionView` on pinocchio to avoid multisig generics.
 pub fn pause_mint(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -180,12 +139,8 @@ pub fn pause_mint_signed(
     }
 }
 
-/// Resumes minting/burning/transferring on the mint. Signed by the mint's
-/// pause authority. Instruction encoding (top-level discriminant `44`,
-/// sub-discriminant `2` = `Resume`, no data payload) verified against
-/// `spl-token-2022-interface`'s real
-/// `PausableInstruction::Resume`/`resume`, cross-checked against
-/// `pinocchio-token-2022`'s own `extensions::pausable::Resume::invoke_signed`.
+/// Resumes minting, burning, and transferring on the mint (signed by the pause authority).
+/// Wire encoding: `[44, 2]`.
 pub fn resume_mint(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

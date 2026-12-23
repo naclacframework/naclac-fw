@@ -19,15 +19,6 @@ pub struct Program<T = ()> {
     pub _phantom: core::marker::PhantomData<T>,
 }
 
-impl<T> Clone for Program<T> {
-    #[inline(always)]
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T> Copy for Program<T> {}
-
 #[derive(Clone, Copy)]
 pub struct System;
 

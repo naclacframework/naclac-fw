@@ -28,6 +28,20 @@ impl<T: NaclacAccount> NaclacAccount for Box<T> {
     }
 
     #[inline(always)]
+    unsafe fn try_from_alias(
+        info: &UncheckedAccount,
+        index: usize,
+    ) -> crate::prelude::Result<Self> {
+        // SAFETY: the caller upholds this function's contract, which is the callee's.
+        Ok(Box::new(unsafe { T::try_from_alias(info, index) }?))
+    }
+
+    #[inline(always)]
+    fn held_data(&self) -> Option<&[u8]> {
+        (**self).held_data()
+    }
+
+    #[inline(always)]
     fn stored_bump(&self) -> Option<u8> {
         <T as NaclacAccount>::stored_bump(self)
     }

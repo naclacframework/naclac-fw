@@ -13,12 +13,7 @@ use {
     crate::prelude::{CpiHandle, CpiHandleMut, NaclacError, Result},
 };
 
-// Recomputes a native (WSOL) token account's reported `amount` from its
-// actual lamport balance — the second half of the standard "wrap SOL"
-// pattern (transfer lamports into the account, then call this). Genuinely
-// permissionless: the instruction takes only the token account itself, no
-// authority to sign for, so unlike every other helper in this file there is
-// no `_signed` variant — one would have nothing to sign.
+/// Permissionless (no authority signer, so no `_signed` variant).
 pub fn sync_native(program: CpiHandle<'_>, native_token: CpiHandleMut<'_>) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
@@ -40,39 +35,15 @@ pub fn sync_native(program: CpiHandle<'_>, native_token: CpiHandleMut<'_>) -> Re
     }
 }
 
-/// Maximum accounts `sync_native_with_extra_accounts` can pad onto the real
-/// `SyncNative` CPI beyond `native_token` and `rent_sysvar`.
+/// Max pass-through accounts after `native_token` and `rent_sysvar`.
 pub const MAX_SYNC_NATIVE_EXTRA_ACCOUNTS: usize = 4;
 
-/// Same as `sync_native`, but appends `extra_accounts` to the CPI's account
-/// list as harmless, functionally-unused pass-through entries, after a
-/// genuine `rent_sysvar` account in slot 1.
+/// Like `sync_native`, with `rent_sysvar` in slot 1 and `extra_accounts` starting at slot 2.
 ///
-/// `rent_sysvar` isn't optional here even though plain `sync_native` never
-/// needs one: the real classic-Token `SyncNative` processor's second slot
-/// (confirmed via `pinocchio-token`'s own `SyncNative` doc comment and via
-/// `reference/fee-tier-probe/src/bin/probe31.rs`'s decoded real transaction)
-/// is specifically reserved for the Rent sysvar, not an arbitrary extra —
-/// passing a padding account there instead produces a real `InvalidArgument`
-/// error from the on-chain program, empirically confirmed while building
-/// `pump::migrate`. `extra_accounts` start at slot 2.
-///
-/// The padding itself is needed whenever a preceding raw
-/// (`sub_lamports`/`add_lamports`) lamport mutation touched `native_token`
-/// — or an account whose balance must be reconciled alongside it, such as
-/// the source `native_token`'s lamports were debited from — since neither
-/// of those raw writes go through Solana's tracked lamport-accounting path.
-/// The runtime only reconciles a raw lamport write into its own tracked
-/// bookkeeping for accounts present in whatever CPI is entered next; an
-/// account debited or credited raw and never passed to any subsequent CPI
-/// is invisible to that reconciliation, so if its counterpart *is* passed to
-/// a CPI (as `native_token` here always is), the runtime sees only one side
-/// of the change and rejects the whole instruction as unbalanced. Passing
-/// every other account touched by the same raw mutation as `extra_accounts`
-/// here — the standard Solana "remaining accounts" idiom, just threaded
-/// through an inner CPI instead of the top-level instruction — makes the
-/// runtime reconcile the full, genuinely-balanced set together instead of
-/// one side in isolation.
+/// Classic Token reserves slot 1 specifically for the Rent sysvar and rejects an arbitrary
+/// account there with `InvalidArgument`. Passing every other account touched by a preceding
+/// raw `sub_lamports`/`add_lamports` mutation lets the runtime reconcile the balanced lamport
+/// deltas together on CPI entry.
 pub fn sync_native_with_extra_accounts(
     program: CpiHandle<'_>,
     native_token: CpiHandleMut<'_>,

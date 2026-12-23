@@ -2,20 +2,145 @@
 //! exclusive borrow of it so the compiler enforces the runtime's aliasing rules.
 
 use {
-    crate::{prelude::UncheckedAccount, wrappers::ToAddress},
+    crate::{
+        prelude::{Result, UncheckedAccount},
+        wrappers::ToAddress,
+    },
     core::marker::PhantomData,
 };
 
-#[repr(transparent)]
+/// `lent` is the account whose exclusive data borrow is lent to this handle, or null. The CPI
+/// borrow check skips the data only while `lent` is still `info`, which can be reassigned.
 pub struct CpiHandle<'a> {
     pub info: UncheckedAccount,
+    lent: *const (),
     pub _phantom: PhantomData<&'a ()>,
 }
 
-#[repr(transparent)]
+/// `lent` is as in [`CpiHandle`].
 pub struct CpiHandleMut<'a> {
     pub info: UncheckedAccount,
+    lent: *const (),
     pub _phantom: PhantomData<&'a mut ()>,
+}
+
+impl CpiHandle<'_> {
+    #[inline(always)]
+    pub fn new(info: UncheckedAccount) -> Self {
+        Self {
+            info,
+            lent: core::ptr::null(),
+            _phantom: PhantomData,
+        }
+    }
+
+    /// A handle whose account skips the CPI's data borrow check, for the derive to pass a loaded
+    /// field that holds its own borrow.
+    ///
+    /// # Safety
+    ///
+    /// No reference to the account's data may be live while a CPI with this handle runs.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub unsafe fn new_lent(info: UncheckedAccount) -> Self {
+        Self {
+            info,
+            lent: info.raw(),
+            _phantom: PhantomData,
+        }
+    }
+
+    /// An `AccountInfo` for library code that borrows the data itself. When this handle was lent
+    /// a wrapper's borrow, the info gets a `RefCell` of its own, so those borrows succeed. Such an
+    /// info must not be passed to a CPI, which would record a resize in the wrong `RefCell`.
+    ///
+    /// # Safety
+    ///
+    /// The info must not outlive this handle's borrow, and two infos made from handles lent the
+    /// same borrow must not be alive together.
+    #[cfg(not(feature = "pinocchio"))]
+    #[doc(hidden)]
+    pub unsafe fn to_readable_info<'info>(&self) -> solana_account_info::AccountInfo<'info> {
+        // SAFETY: the caller upholds this function's contract, which is the callee's.
+        let mut info = unsafe { self.info.to_lifetime() };
+        if self.is_lent() {
+            // SAFETY: the wrapper that lent its borrow is exclusively borrowed by this handle, so
+            // the caller's one info holds the only reference to the data.
+            let data = unsafe { &mut *self.info.data_raw() };
+            info.data = alloc::rc::Rc::new(core::cell::RefCell::new(data));
+        }
+        info
+    }
+
+    #[inline(always)]
+    fn is_lent(&self) -> bool {
+        self.lent == self.info.raw()
+    }
+
+    /// Fails with `AccountBorrowFailed` if a CPI may not write to this account.
+    #[cfg(feature = "pinocchio")]
+    #[inline(always)]
+    pub(crate) fn check_writable(&self) -> Result<()> {
+        if self.is_lent() {
+            return Ok(());
+        }
+        self.info.view.check_borrow_mut()
+    }
+
+    /// Fails with `AccountBorrowFailed` if a CPI may not write to this account.
+    #[cfg(not(feature = "pinocchio"))]
+    #[inline(always)]
+    pub(crate) fn check_writable(&self) -> Result<()> {
+        let lamports_free = self.info.lamports.try_borrow_mut().is_ok();
+        if lamports_free && (self.is_lent() || self.info.data.try_borrow_mut().is_ok()) {
+            return Ok(());
+        }
+        Err(crate::prelude::ProgramError::AccountBorrowFailed)
+    }
+}
+
+impl CpiHandleMut<'_> {
+    #[inline(always)]
+    pub fn new(info: UncheckedAccount) -> Self {
+        Self {
+            info,
+            lent: core::ptr::null(),
+            _phantom: PhantomData,
+        }
+    }
+
+    /// A handle for `info` that is lent the exclusive borrow a wrapper holds on `held`.
+    #[cfg(feature = "bytemuck")]
+    #[inline(always)]
+    pub(crate) fn lending(info: UncheckedAccount, held: &UncheckedAccount) -> Self {
+        Self {
+            info,
+            lent: held.raw(),
+            _phantom: PhantomData,
+        }
+    }
+
+    /// This account as a `CpiHandle`, for a CPI that takes its accounts by reference.
+    #[inline(always)]
+    pub fn as_handle(&self) -> CpiHandle<'_> {
+        CpiHandle {
+            info: self.info,
+            lent: self.lent,
+            _phantom: PhantomData,
+        }
+    }
+
+    /// Resizes the account's data. Unlike `UncheckedAccount::resize`, this works on an account
+    /// whose own wrapper holds its borrow.
+    pub fn resize(self, new_len: usize) -> Result<()> {
+        let handle = CpiHandle::from(self);
+        if handle.is_lent() {
+            // SAFETY: the wrapper that lent its borrow stays exclusively borrowed for as long as
+            // this handle lives, so nothing refers to the data. Wrappers hold entrypoint accounts.
+            return unsafe { handle.info.resize_unchecked(new_len) };
+        }
+        handle.info.resize(new_len)
+    }
 }
 
 impl<'a> From<CpiHandleMut<'a>> for CpiHandle<'a> {
@@ -23,6 +148,7 @@ impl<'a> From<CpiHandleMut<'a>> for CpiHandle<'a> {
     fn from(handle: CpiHandleMut<'a>) -> Self {
         Self {
             info: handle.info,
+            lent: handle.lent,
             _phantom: PhantomData,
         }
     }
@@ -48,20 +174,14 @@ pub trait ToCpiHandleMut<'a> {
 impl<'a> ToCpiHandle<'a> for UncheckedAccount {
     #[inline(always)]
     fn to_cpi_handle(&'a self) -> CpiHandle<'a> {
-        CpiHandle {
-            info: *self,
-            _phantom: PhantomData,
-        }
+        CpiHandle::new(*self)
     }
 }
 
 impl<'a> ToCpiHandleMut<'a> for UncheckedAccount {
     #[inline(always)]
     fn to_cpi_handle_mut(&'a mut self) -> CpiHandleMut<'a> {
-        CpiHandleMut {
-            info: *self,
-            _phantom: PhantomData,
-        }
+        CpiHandleMut::new(*self)
     }
 }
 
@@ -79,10 +199,10 @@ impl<'a> ToAddress for CpiHandleMut<'a> {
     }
 }
 
-#[cfg(not(feature = "pinocchio"))]
+#[cfg(any(not(feature = "pinocchio"), feature = "wincode"))]
 use alloc::boxed::Box;
 
-#[cfg(not(feature = "pinocchio"))]
+#[cfg(any(not(feature = "pinocchio"), feature = "wincode"))]
 impl<'a, T: ToCpiHandle<'a>> ToCpiHandle<'a> for Box<T> {
     #[inline(always)]
     fn to_cpi_handle(&'a self) -> CpiHandle<'a> {
@@ -90,7 +210,7 @@ impl<'a, T: ToCpiHandle<'a>> ToCpiHandle<'a> for Box<T> {
     }
 }
 
-#[cfg(not(feature = "pinocchio"))]
+#[cfg(any(not(feature = "pinocchio"), feature = "wincode"))]
 impl<'a, T: ToCpiHandleMut<'a>> ToCpiHandleMut<'a> for Box<T> {
     #[inline(always)]
     fn to_cpi_handle_mut(&'a mut self) -> CpiHandleMut<'a> {

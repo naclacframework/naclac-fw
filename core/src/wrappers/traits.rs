@@ -107,6 +107,28 @@ pub trait NaclacAccount: Sized {
         Self::try_from(info, index)
     }
 
+    /// Loads an `unsafe(alias)` field. A wrapper that would hold its account's data borrow holds
+    /// none here, so another field can load the same account.
+    ///
+    /// # Safety
+    ///
+    /// The caller must not use a reference into this account's data while another field that
+    /// aliases it writes to the data.
+    #[inline(always)]
+    unsafe fn try_from_alias(
+        info: &UncheckedAccount,
+        index: usize,
+    ) -> crate::prelude::Result<Self> {
+        Self::try_from_mut(info, index)
+    }
+
+    /// The account's data when this wrapper holds its borrow, which makes `try_borrow_data` on
+    /// the account fail if the wrapper was loaded `mut`. `None` means to borrow it.
+    #[inline(always)]
+    fn held_data(&self) -> Option<&[u8]> {
+        None
+    }
+
     #[inline(always)]
     fn exit(&self, _program_id: &crate::prelude::Address) -> crate::prelude::Result<()> {
         Ok(())

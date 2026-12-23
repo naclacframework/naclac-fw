@@ -1,12 +1,4 @@
-// ===========================================================================
-// extensions/group_member_pointer.rs — GroupMemberPointer
-// ===========================================================================
-
-//! `GroupMemberPointer` (mint extension), plus every CPI naclac-token
-//! supports against it: `initialize_group_member_pointer`/
-//! `update_group_member_pointer` — confirmed against anchor-spl-v2's own
-//! `token_2022_extensions::group_member_pointer` module as the parity
-//! target, which exposes exactly these two functions.
+//! `GroupMemberPointer` mint extension and its initialize/update CPIs.
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::prelude::vec;
@@ -17,12 +9,7 @@ use {
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
-/// Raw Token-2022 `GroupMemberPointer` mint extension (64 bytes): the
-/// authority allowed to change the member address, plus the account that
-/// holds the group-member configuration itself (which may be the mint
-/// account or a separate account). Layout verified against
-/// `spl-token-2022-interface::extension::group_member_pointer::GroupMemberPointer`'s
-/// real field order/sizes.
+/// Raw 64-byte `GroupMemberPointer` extension: `[authority: 32, member_address: 32]`.
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct GroupMemberPointer(pub [u8; 64]);
@@ -43,15 +30,7 @@ impl GroupMemberPointer {
     }
 }
 
-/// Initializes the `GroupMemberPointer` extension on a not-yet-initialized
-/// mint. Must be called before `initialize_mint`/`initialize_mint_signed`.
-/// Instruction encoding (top-level discriminant `41` =
-/// `GroupMemberPointerExtension`, sub-discriminant `0` = `Initialize`, then
-/// `authority`/`member_address` each as a fixed 32 bytes, all-zero meaning
-/// `None`) verified against `spl-token-2022-interface`'s real
-/// `group_member_pointer::instruction::initialize`, cross-checked against
-/// `pinocchio-token-2022`'s own
-/// `extensions::group_member_pointer::Initialize::invoke`.
+/// Initializes `GroupMemberPointer` (`[41, 0, authority, member_address]`) before mint init.
 pub fn initialize_group_member_pointer(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -100,20 +79,7 @@ pub fn initialize_group_member_pointer_signed(
     }
 }
 
-/// Updates an already-initialized mint's group member pointer address.
-/// Signed by the mint's group-member-pointer authority. Instruction
-/// encoding (top-level discriminant `41`, sub-discriminant `1` = `Update`,
-/// then `member_address` as a fixed 32 bytes, all-zero meaning `None`)
-/// verified against `spl-token-2022-interface`'s real
-/// `GroupMemberPointerInstruction::Update`/`update`, cross-checked against
-/// `pinocchio-token-2022`'s own
-/// `extensions::group_member_pointer::Update::invoke_signed`.
-///
-/// Doesn't go through `pinocchio-token-2022`'s own `Update` struct — it's
-/// generic over a multisig-signer type, and naclac-token supports only a
-/// single fixed authority everywhere else (see `transfer_fee.rs`'s own note
-/// on the same tradeoff for its ongoing-action CPIs). The raw
-/// `InstructionView` is hand-built instead.
+/// Updates `GroupMemberPointer` (`[41, 1, member_address]`), signed by pointer authority.
 pub fn update_group_member_pointer(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

@@ -1,19 +1,4 @@
-// ===========================================================================
-// extensions/metadata_pointer.rs — MetadataPointer
-// ===========================================================================
-
-//! `MetadataPointer` (mint extension), plus both CPIs it supports:
-//! `initialize_metadata_pointer`/`update_metadata_pointer` —
-//! `update_metadata_pointer` is a gap fill: anchor-spl-v2's own
-//! `token_2022_extensions::metadata_pointer` module exposes only
-//! `metadata_pointer_initialize`, missing the real protocol's `Update`
-//! instruction (confirmed against `spl-token-2022-interface`'s real
-//! `metadata_pointer::instruction::{MetadataPointerInstruction::Update, update}`,
-//! present there and in `pinocchio-token-2022`'s own
-//! `extensions::metadata_pointer::Update`), unlike `GroupPointer`/
-//! `GroupMemberPointer` where anchor-spl-v2 exposes both. Per this
-//! project's standing rule, real-protocol CPI gaps are filled regardless
-//! of whether anchor-spl-v2 itself has them.
+//! `MetadataPointer` mint extension and its initialize/update CPIs.
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::prelude::vec;
@@ -24,12 +9,7 @@ use {
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
-/// Raw Token-2022 `MetadataPointer` mint extension (64 bytes): the
-/// authority allowed to change the metadata address, plus the account that
-/// holds the metadata itself (which may be the mint account or a separate
-/// account). Layout verified against
-/// `spl-token-2022-interface::extension::metadata_pointer::MetadataPointer`'s
-/// real field order/sizes.
+/// Raw 64-byte `MetadataPointer` extension: `[authority: 32, metadata_address: 32]`.
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct MetadataPointer(pub [u8; 64]);
@@ -50,14 +30,7 @@ impl MetadataPointer {
     }
 }
 
-/// Initializes the `MetadataPointer` extension on a not-yet-initialized
-/// mint. Must be called before `initialize_mint`/`initialize_mint_signed`.
-/// Instruction encoding (top-level discriminant `39` =
-/// `MetadataPointerExtension`, sub-discriminant `0` = `Initialize`, then
-/// `authority`/`metadata_address` each as a fixed 32 bytes, all-zero
-/// meaning `None`) verified against `spl-token-2022-interface`'s real
-/// `metadata_pointer::instruction::initialize`, cross-checked against
-/// `pinocchio-token-2022`'s own `extensions::metadata_pointer::Initialize::invoke`.
+/// Initializes `MetadataPointer` (`[39, 0, authority, metadata_address]`) before mint init.
 pub fn initialize_metadata_pointer(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -106,19 +79,7 @@ pub fn initialize_metadata_pointer_signed(
     }
 }
 
-/// Updates an already-initialized mint's metadata pointer address. Signed
-/// by the mint's metadata-pointer authority. Instruction encoding
-/// (top-level discriminant `39`, sub-discriminant `1` = `Update`, then
-/// `metadata_address` as a fixed 32 bytes, all-zero meaning `None`)
-/// verified against `spl-token-2022-interface`'s real
-/// `MetadataPointerInstruction::Update`/`update`, cross-checked against
-/// `pinocchio-token-2022`'s own `extensions::metadata_pointer::Update::invoke_signed`.
-///
-/// Doesn't go through `pinocchio-token-2022`'s own `Update` struct — it's
-/// generic over a multisig-signer type, and naclac-token supports only a
-/// single fixed authority everywhere else (see `transfer_fee.rs`'s own note
-/// on the same tradeoff for its ongoing-action CPIs). The raw
-/// `InstructionView` is hand-built instead.
+/// Updates `MetadataPointer` (`[39, 1, metadata_address]`), signed by pointer authority.
 pub fn update_metadata_pointer(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

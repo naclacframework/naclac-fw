@@ -1161,11 +1161,12 @@ pub fn fetch_asset_oracle(
     info: &UncheckedAccount,
     base_address: Address,
 ) -> Result<Option<OracleInfo>> {
-    let asset_view = crate::asset::AssetView::try_from(info)?;
+    let account = crate::core_data::CoreData::borrow(info)?;
+    let asset_view = crate::asset::AssetView::try_from(&account)?;
     let Some(plugin_header_offset) = asset_view.plugin_header_offset() else {
         return Ok(None);
     };
-    read_oracle(info.data(), plugin_header_offset, base_address)
+    read_oracle(account.bytes(), plugin_header_offset, base_address)
 }
 
 /// Reads a `Collection`'s `Oracle` adapter identified by `base_address`, if
@@ -1175,11 +1176,12 @@ pub fn fetch_collection_oracle(
     info: &UncheckedAccount,
     base_address: Address,
 ) -> Result<Option<OracleInfo>> {
-    let collection_view = crate::collection::CollectionView::try_from(info)?;
+    let account = crate::core_data::CoreData::borrow(info)?;
+    let collection_view = crate::collection::CollectionView::try_from(&account)?;
     let Some(plugin_header_offset) = collection_view.plugin_header_offset() else {
         return Ok(None);
     };
-    read_oracle(info.data(), plugin_header_offset, base_address)
+    read_oracle(account.bytes(), plugin_header_offset, base_address)
 }
 
 #[cfg(kani)]

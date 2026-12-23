@@ -1,17 +1,5 @@
-// ===========================================================================
-// extensions/memo_transfer.rs — MemoTransfer
-// ===========================================================================
-
-//! `MemoTransfer` (token-account extension), plus both CPIs naclac-token
-//! supports against it: `enable_required_memo_transfers`/
-//! `disable_required_memo_transfers` — confirmed against both anchor-spl-v2's
-//! own `token_2022_extensions::memo_transfer` module and the official
-//! `anchor-spl` crate's own module of the same name, which expose exactly
-//! these two actions (`memo_transfer_initialize`/`memo_transfer_disable`)
-//! and nothing else. Unlike every mint-extension initializer, `Enable`
-//! implicitly adds the extension if it isn't already present — there's no
-//! separate "initialize before `initialize_account`" step the way
-//! `ImmutableOwner` has.
+//! `MemoTransfer` token-account extension and its enable/disable CPIs.
+//! `Enable` initializes the extension implicitly if absent.
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::prelude::vec;
@@ -22,10 +10,7 @@ use {
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
-/// Raw Token-2022 `MemoTransfer` token-account extension (1 byte): whether
-/// inbound transfers to this account must carry a preceding memo. Layout
-/// verified against
-/// `spl-token-2022-interface::extension::memo_transfer::MemoTransfer`.
+/// Raw 1-byte `MemoTransfer` extension (`require_incoming_transfer_memos: bool`).
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct MemoTransfer(pub [u8; 1]);
@@ -38,26 +23,12 @@ impl Extension for MemoTransfer {
 }
 
 impl MemoTransfer {
-    /// Raw `bool`-as-`u8` flag: whether inbound transfers require a memo.
     pub fn require_incoming_transfer_memos(&self) -> bool {
         self.0[0] != 0
     }
 }
 
-/// Requires inbound transfers into `account` to carry a preceding memo,
-/// adding the `MemoTransfer` extension if it isn't already present. Signed
-/// by the account's owner. Instruction encoding (top-level discriminant `30`
-/// = `MemoTransferExtension`, sub-discriminant `0` = `Enable`, no data
-/// payload) verified against `spl-token-2022-interface`'s real
-/// `RequiredMemoTransfersInstruction::Enable`/`enable_required_transfer_memos`,
-/// cross-checked against `pinocchio-token-2022`'s own
-/// `extensions::memo_transfer::Enable::invoke_signed`.
-///
-/// Doesn't go through `pinocchio-token-2022`'s own `Enable` struct — it's
-/// generic over a multisig-signer type, and naclac-token supports only a
-/// single fixed authority everywhere else (see `transfer_fee.rs`'s own note
-/// on the same tradeoff for its ongoing-action CPIs). The raw
-/// `InstructionView` is hand-built instead.
+/// Requires memos on inbound transfers (`[30, 0]`), adding the extension if absent.
 pub fn enable_required_memo_transfers(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,
@@ -108,14 +79,7 @@ pub fn enable_required_memo_transfers_signed(
     }
 }
 
-/// Stops requiring a memo on inbound transfers into `account`, implicitly
-/// initializing the extension if it isn't already present. Signed by the
-/// account's owner. Instruction encoding (top-level discriminant `30`,
-/// sub-discriminant `1` = `Disable`, no data payload) verified against
-/// `spl-token-2022-interface`'s real
-/// `RequiredMemoTransfersInstruction::Disable`/`disable_required_transfer_memos`,
-/// cross-checked against `pinocchio-token-2022`'s own
-/// `extensions::memo_transfer::Disable::invoke_signed`.
+/// Stops requiring memos on inbound transfers (`[30, 1]`), adding the extension if absent.
 pub fn disable_required_memo_transfers(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,

@@ -2,8 +2,14 @@
 
 use {
     crate::{
-        prelude::{Address, NaclacError, Owner, UncheckedAccount},
-        wrappers::{accounts::NaclacZeroCopy, ToUncheckedAccount},
+        prelude::{Address, Owner, UncheckedAccount},
+        wrappers::{
+            accounts::{
+                data_borrow::{Access, DataBorrow},
+                NaclacZeroCopy,
+            },
+            ToUncheckedAccount,
+        },
     },
     core::{
         marker::PhantomData,
@@ -12,10 +18,13 @@ use {
 };
 
 /// Zero-copy `InterfaceAccount<T>`: accepts any owner in `T::OWNERS` instead of
-/// `T::validate_account`.
+/// `T::validate_account`. It keeps the account's data borrowed for as long as it lives, as
+/// `Account<T>` does.
 pub struct InterfaceAccount<T: NaclacZeroCopy> {
     pub info: UncheckedAccount,
+    /// Points `disc_len` bytes into the data `borrow` covers.
     header_ptr: *mut T,
+    borrow: DataBorrow,
     // Private so `Deref` fields on `T` are never shadowed.
     index: usize,
     pub _phantom: PhantomData<T>,
@@ -24,62 +33,37 @@ pub struct InterfaceAccount<T: NaclacZeroCopy> {
 unsafe impl<T: NaclacZeroCopy + Send> Send for InterfaceAccount<T> {}
 unsafe impl<T: NaclacZeroCopy + Sync> Sync for InterfaceAccount<T> {}
 
-impl<T: NaclacZeroCopy> Clone for InterfaceAccount<T> {
-    #[inline(always)]
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T: NaclacZeroCopy> Copy for InterfaceAccount<T> {}
-
 impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> InterfaceAccount<T> {
     pub fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
+        Self::load(info, Access::Shared, index)
+    }
+
+    /// `try_from` for an account to write to.
+    pub fn try_from_mut(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
+        Self::load(info, Access::Exclusive, index)
+    }
+
+    #[inline(always)]
+    fn load(info: &UncheckedAccount, access: Access, index: usize) -> crate::prelude::Result<Self> {
         super::owner_check::check_interface_owner::<T>(info).map_err(|e| e.err(index))?;
-        let header_ptr: *mut T;
-        let disc_len = T::DISCRIMINATOR.len();
-
-        #[cfg(not(feature = "pinocchio"))]
-        {
-            {
-                let data = info.try_borrow_data()?;
-                if T::load(&data).is_err() {
-                    return Err(NaclacError::InvalidAccountDiscriminator.err(index));
-                }
-                T::check_stored(&data)?;
-                T::validate_interface_layout(&data[disc_len..]).map_err(|e| e.err(index))?;
-            }
-            // SAFETY: the borrow check above passed and its guard is gone, so no reference to the
-            // data is live. The pointer comes from the account's own `&mut [u8]` through
-            // `addr_of_mut!`, which creates no reference, so writes through it are allowed. It
-            // stays valid for the instruction: the runtime does not move account data during one.
-            let base = unsafe { core::ptr::addr_of_mut!(**info.data.as_ptr()) } as *mut u8;
-            header_ptr = unsafe { base.add(disc_len) } as *mut T;
-        }
-
-        #[cfg(feature = "pinocchio")]
-        {
-            let data = info.data();
-            let _: &T =
-                T::load(data).map_err(|_| NaclacError::InvalidAccountDiscriminator.err(index))?;
-            T::check_stored(data)?;
-            T::validate_interface_layout(&data[disc_len..]).map_err(|e| e.err(index))?;
-            // SAFETY: as in `Account<T>`'s `try_from`.
-            header_ptr = unsafe { info.view.data_ptr().add(disc_len) as *mut T };
-        }
-
+        let (borrow, header_ptr) = DataBorrow::load::<T>(info, access, index, |data| {
+            T::validate_interface_layout(&data[T::DISCRIMINATOR.len()..]).map_err(|e| e.err(index))
+        })?;
         Ok(Self {
             info: *info,
             header_ptr,
+            borrow,
             index,
             _phantom: PhantomData,
         })
     }
 
-    /// Same as `try_from` because mutability does not prove the account's type.
+    /// Runs `f` with this account's data borrow released, then takes it again. For a call that
+    /// checks borrows itself, such as another crate's CPI helper. Panics if `f` leaves the data
+    /// borrowed.
     #[inline(always)]
-    pub fn try_from_mut(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
-        Self::try_from(info, index)
+    pub fn with_borrow_released<R>(&mut self, f: impl FnOnce(&UncheckedAccount) -> R) -> R {
+        self.borrow.released(f)
     }
 
     /// Re-checks owner after a CPI that may have closed or reassigned the account.
@@ -99,9 +83,11 @@ impl<T: NaclacZeroCopy> Deref for InterfaceAccount<T> {
 }
 
 impl<T: NaclacZeroCopy> DerefMut for InterfaceAccount<T> {
+    /// Panics if the account was loaded read-only.
     #[inline(always)]
     fn deref_mut(&mut self) -> &mut T {
-        // SAFETY: as in `Deref`.
+        self.borrow.assert_writable();
+        // SAFETY: as in `Deref`, and no shared borrow of the data is held.
         unsafe { &mut *self.header_ptr }
     }
 }
@@ -160,7 +146,7 @@ impl<'a, T: NaclacZeroCopy> crate::wrappers::cpi_handle::ToCpiHandleMut<'a>
 {
     #[inline(always)]
     fn to_cpi_handle_mut(&'a mut self) -> crate::wrappers::cpi_handle::CpiHandleMut<'a> {
-        crate::wrappers::cpi_handle::ToCpiHandleMut::to_cpi_handle_mut(&mut self.info)
+        self.borrow.cpi_handle_mut(self.info)
     }
 }
 
@@ -202,5 +188,18 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> crate::wrappe
     #[inline(always)]
     fn try_from_mut(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
         Self::try_from_mut(info, index)
+    }
+
+    #[inline(always)]
+    unsafe fn try_from_alias(
+        info: &UncheckedAccount,
+        index: usize,
+    ) -> crate::prelude::Result<Self> {
+        Self::load(info, Access::Aliased, index)
+    }
+
+    #[inline(always)]
+    fn held_data(&self) -> Option<&[u8]> {
+        self.borrow.data()
     }
 }

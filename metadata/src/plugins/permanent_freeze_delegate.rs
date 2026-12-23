@@ -116,22 +116,24 @@ pub fn fetch_collection_permanent_freeze_delegate(info: &UncheckedAccount) -> Re
 /// frozen), if attached. Callable identically on both backends.
 #[cfg(feature = "pinocchio")]
 pub fn fetch_asset_permanent_freeze_delegate(info: &UncheckedAccount) -> Result<Option<bool>> {
-    let asset_view = crate::asset::AssetView::try_from(info)?;
+    let account = crate::core_data::CoreData::borrow(info)?;
+    let asset_view = crate::asset::AssetView::try_from(&account)?;
     let Some(plugin_header_offset) = asset_view.plugin_header_offset() else {
         return Ok(None);
     };
-    read_permanent_freeze_delegate(info.data(), plugin_header_offset)
+    read_permanent_freeze_delegate(account.bytes(), plugin_header_offset)
 }
 
 /// Reads a `Collection`'s `PermanentFreezeDelegate` plugin (whether it's
 /// frozen), if attached. Callable identically on both backends.
 #[cfg(feature = "pinocchio")]
 pub fn fetch_collection_permanent_freeze_delegate(info: &UncheckedAccount) -> Result<Option<bool>> {
-    let collection_view = crate::collection::CollectionView::try_from(info)?;
+    let account = crate::core_data::CoreData::borrow(info)?;
+    let collection_view = crate::collection::CollectionView::try_from(&account)?;
     let Some(plugin_header_offset) = collection_view.plugin_header_offset() else {
         return Ok(None);
     };
-    read_permanent_freeze_delegate(info.data(), plugin_header_offset)
+    read_permanent_freeze_delegate(account.bytes(), plugin_header_offset)
 }
 
 /// Lower-level variant of `fetch_asset_permanent_freeze_delegate`/

@@ -11,7 +11,6 @@ use {
 };
 
 /// Borsh-serialized account storing owned `T`; data begins with `T::DISCRIMINATOR`.
-#[derive(Clone)]
 pub struct Account<T: BorshDeserialize + BorshSerialize + crate::wrappers::Discriminator> {
     pub info: UncheckedAccount,
     pub data: T,
@@ -53,6 +52,13 @@ impl<T: BorshDeserialize + BorshSerialize + crate::wrappers::Discriminator> Acco
     #[inline(always)]
     pub fn try_from_mut(info: &UncheckedAccount, index: usize) -> Result<Self> {
         Self::try_from(info, index)
+    }
+
+    /// Runs `f` on the account. This layout holds no borrow of the data between calls, so there
+    /// is none to release.
+    #[inline(always)]
+    pub fn with_borrow_released<R>(&mut self, f: impl FnOnce(&UncheckedAccount) -> R) -> R {
+        f(&self.info)
     }
 
     /// Writes `T::DISCRIMINATOR` and serialized `T` back into account data.

@@ -11,33 +11,24 @@ naclac-core = { workspace = true, default-features = false }
 naclac-derive = { workspace = true, default-features = false }
 naclac-token = { workspace = true, optional = true }
 naclac-metadata = { workspace = true, optional = true }
-# Optional: only pulled in under `idl-build` — the generated `NaclacIdlBuild`
-# impls (in the calling program crate itself, not this crate) reference
-# `naclac_lang::naclac_idl::...` paths, which need naclac-idl to actually be
-# in that program crate's dependency graph. A proc-macro's own dependencies
-# (naclac-derive') are never visible to the code it generates.
+# Optional dependency so derive's generated `naclac_lang::naclac_idl::...` paths resolve.
 naclac-idl = { workspace = true, optional = true }
 
 [features]
-# The default runtime; the account-data layout is always chosen explicitly.
+# Default runtime; layout must always be chosen explicitly.
 default = ["pinocchio"]
 
-# Runtime selection — forwards to naclac-core, and (via weak `?/` features)
-# to token/naclac-metadata IF they're already active via their own
-# feature toggle. Exactly one of `pinocchio` (the default) and `solana`; a
-# program that selects `solana` turns off this crate's default features.
+# Runtime selection (exactly one). Disable defaults when selecting `solana`.
 solana = ["naclac-core/solana", "naclac-token?/solana", "naclac-metadata?/solana"]
 pinocchio = ["naclac-core/pinocchio", "naclac-token?/pinocchio", "naclac-metadata?/pinocchio"]
 
-# Account-data layout — exactly one of `bytemuck` (zero-copy), `borsh`
-# (`solana` runtime only) and `wincode`, declared by the program as a feature
-# of its own that forwards here.
+# Account-data layout (exactly one; `borsh` is `solana` only).
 bytemuck = ["naclac-core/bytemuck", "naclac-token?/bytemuck"]
 
-# Single unified token toggle — ATA is always included with token support now, not a separate opt-in.
+# Includes both SPL Token and Associated Token Account support.
 token = ["dep:naclac-token"]
 
-# Metaplex Core (NFT/collection/plugin) support.
+# Metaplex Core support.
 metadata = ["dep:naclac-metadata"]
 
 debug-mode = ["naclac-core/debug-mode", "naclac-derive/debug-mode"]

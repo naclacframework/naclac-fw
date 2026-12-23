@@ -70,21 +70,19 @@ pub fn fetch_asset_freeze_execute(info: &UncheckedAccount) -> Result<Option<bool
 /// attached. Callable identically on both backends.
 #[cfg(feature = "pinocchio")]
 pub fn fetch_asset_freeze_execute(info: &UncheckedAccount) -> Result<Option<bool>> {
-    let asset_view = crate::asset::AssetView::try_from(info)?;
+    let account = crate::core_data::CoreData::borrow(info)?;
+    let asset_view = crate::asset::AssetView::try_from(&account)?;
     let Some(plugin_header_offset) = asset_view.plugin_header_offset() else {
         return Ok(None);
     };
-    match find_plugin_offset(
-        info.data(),
-        plugin_header_offset,
-        plugin_type::FREEZE_EXECUTE,
-    )? {
+    let data = account.bytes();
+    match find_plugin_offset(data, plugin_header_offset, plugin_type::FREEZE_EXECUTE)? {
         Some(offset) => {
             let offset = offset as usize;
-            if info.data().len() <= offset {
+            if data.len() <= offset {
                 return Err(NaclacError::AccountDataTooSmall.err(0));
             }
-            Ok(Some(info.data()[offset] != 0))
+            Ok(Some(data[offset] != 0))
         }
         None => Ok(None),
     }

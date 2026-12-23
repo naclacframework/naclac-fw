@@ -57,7 +57,7 @@ pub fn generate_close_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
                     dest_info.add_lamports(target_lamports)?;
                     target_info.sub_lamports(target_lamports)?;
 
-                    target_info.resize(0)?;
+                    naclac_lang::prelude::ToCpiHandleMut::to_cpi_handle_mut(__target).resize(0)?;
                     target_info.assign(&naclac_lang::prelude::SYSTEM_PROGRAM_ID);
                 }
 
@@ -73,7 +73,7 @@ pub fn generate_close_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
                     dest_info.add_lamports(target_lamports)?;
                     target_info.sub_lamports(target_lamports)?;
 
-                    target_info.resize(0)?;
+                    naclac_lang::prelude::ToCpiHandleMut::to_cpi_handle_mut(__target).resize(0)?;
                     let mut target_view = target_info.view;
                     unsafe {
                         target_view.assign(naclac_lang::prelude::SYSTEM_PROGRAM_ID.as_address());
@@ -83,13 +83,13 @@ pub fn generate_close_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
 
             if field.is_optional {
                 closes.push(quote! {
-                    if let Some(__target) = &self.#target_ident {
+                    if let Some(__target) = self.#target_ident.as_mut() {
                         #close_body
                     }
                 });
             } else {
                 closes.push(quote! {
-                    let __target = &self.#target_ident;
+                    let __target = &mut self.#target_ident;
                     #close_body
                 });
             }

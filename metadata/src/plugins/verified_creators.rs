@@ -131,119 +131,33 @@ pub fn attach_collection_verified_creators_signed(
     }
 }
 
-/// Reads an `Asset`'s `VerifiedCreators` plugin, if attached. Callable
-/// identically on both backends.
-#[cfg(not(feature = "pinocchio"))]
-pub fn fetch_asset_verified_creators(
-    info: &UncheckedAccount,
-) -> Result<Option<crate::prelude::Vec<VerifiedCreatorSignature>>> {
-    if Owner::program_owner(info) != crate::ID {
-        return Err(NaclacError::ConstraintOwner.into());
-    }
-    let solana_info = unsafe { info.to_lifetime() };
-    let data = solana_info
-        .try_borrow_data()
-        .map_err(|_| NaclacError::AccountBorrowFailed.err(0))?;
-    let asset_view = crate::asset::AssetView::from_bytes(&data)?;
+/// Reads an `Asset`'s `VerifiedCreators` plugin, if attached.
+pub fn fetch_asset_verified_creators<'a>(
+    account: &'a CoreData<'_>,
+) -> Result<Option<RecordList<'a, VerifiedCreatorSignature>>> {
+    let asset_view = crate::asset::AssetView::try_from(account)?;
     let Some(plugin_header_offset) = asset_view.plugin_header_offset() else {
         return Ok(None);
     };
-    read_verified_creators_owned(&data, plugin_header_offset)
+    read_verified_creators(account.bytes(), plugin_header_offset)
 }
 
-/// Reads a `Collection`'s `VerifiedCreators` plugin, if attached. Callable
-/// identically on both backends.
-#[cfg(not(feature = "pinocchio"))]
-pub fn fetch_collection_verified_creators(
-    info: &UncheckedAccount,
-) -> Result<Option<crate::prelude::Vec<VerifiedCreatorSignature>>> {
-    if Owner::program_owner(info) != crate::ID {
-        return Err(NaclacError::ConstraintOwner.into());
-    }
-    let solana_info = unsafe { info.to_lifetime() };
-    let data = solana_info
-        .try_borrow_data()
-        .map_err(|_| NaclacError::AccountBorrowFailed.err(0))?;
-    let collection_view = crate::collection::CollectionView::from_bytes(&data)?;
+/// Reads a `Collection`'s `VerifiedCreators` plugin, if attached.
+pub fn fetch_collection_verified_creators<'a>(
+    account: &'a CoreData<'_>,
+) -> Result<Option<RecordList<'a, VerifiedCreatorSignature>>> {
+    let collection_view = crate::collection::CollectionView::try_from(account)?;
     let Some(plugin_header_offset) = collection_view.plugin_header_offset() else {
         return Ok(None);
     };
-    read_verified_creators_owned(&data, plugin_header_offset)
-}
-
-/// `solana`-only: walks the same fixed 33-byte (32-byte `address` + 1-byte
-/// `verified`) records `read_verified_creators` does, but builds owned
-/// entries instead of a borrowed `RecordList`.
-#[cfg(not(feature = "pinocchio"))]
-fn read_verified_creators_owned(
-    data: &[u8],
-    plugin_header_offset: usize,
-) -> Result<Option<crate::prelude::Vec<VerifiedCreatorSignature>>> {
-    let Some(offset) =
-        find_plugin_offset(data, plugin_header_offset, plugin_type::VERIFIED_CREATORS)?
-    else {
-        return Ok(None);
-    };
-    let offset = offset as usize;
-
-    let list_start = checked_end(offset, 4)?;
-    if data.len() < list_start {
-        return Err(NaclacError::AccountDataTooSmall.err(0));
-    }
-    let count = read_u32(data, offset)? as usize;
-    let list_end = count
-        .checked_mul(33)
-        .and_then(|bytes| list_start.checked_add(bytes))
-        .ok_or_else(|| NaclacError::AccountDataTooSmall.err(0))?;
-    if data.len() < list_end {
-        return Err(NaclacError::AccountDataTooSmall.err(0));
-    }
-
-    let mut entries = crate::prelude::Vec::with_capacity(count);
-    for i in 0..count {
-        let entry_start = list_start + i * 33;
-        let bytes: [u8; 32] = read_array(data, entry_start)?;
-        entries.push(VerifiedCreatorSignature {
-            address: Address::new_from_array(bytes),
-            verified: data[entry_start + 32] != 0,
-        });
-    }
-    Ok(Some(entries))
-}
-
-/// Reads an `Asset`'s `VerifiedCreators` plugin, if attached. Callable
-/// identically on both backends.
-#[cfg(feature = "pinocchio")]
-pub fn fetch_asset_verified_creators(
-    info: &UncheckedAccount,
-) -> Result<Option<RecordList<'_, VerifiedCreatorSignature>>> {
-    let asset_view = crate::asset::AssetView::try_from(info)?;
-    let Some(plugin_header_offset) = asset_view.plugin_header_offset() else {
-        return Ok(None);
-    };
-    read_verified_creators(info.data(), plugin_header_offset)
-}
-
-/// Reads a `Collection`'s `VerifiedCreators` plugin, if attached. Callable
-/// identically on both backends.
-#[cfg(feature = "pinocchio")]
-pub fn fetch_collection_verified_creators(
-    info: &UncheckedAccount,
-) -> Result<Option<RecordList<'_, VerifiedCreatorSignature>>> {
-    let collection_view = crate::collection::CollectionView::try_from(info)?;
-    let Some(plugin_header_offset) = collection_view.plugin_header_offset() else {
-        return Ok(None);
-    };
-    read_verified_creators(info.data(), plugin_header_offset)
+    read_verified_creators(account.bytes(), plugin_header_offset)
 }
 
 /// Lower-level variant of `fetch_asset_verified_creators`/
-/// `fetch_collection_verified_creators`, `pinocchio`-only: see
-/// `edition.rs`'s `read_edition` for why this exists alongside the
-/// uniform-signature wrappers above. Zero-copy — the `RecordList` views
-/// directly into `data`, no heap allocation, no artificial cap
-/// (reflects however many signatures are actually stored on-chain).
-#[cfg(feature = "pinocchio")]
+/// `fetch_collection_verified_creators` over raw account bytes. Zero-copy —
+/// the `RecordList` views directly into `data`, no heap allocation, no
+/// artificial cap (reflects however many signatures are actually stored
+/// on-chain).
 pub fn read_verified_creators(
     data: &[u8],
     plugin_header_offset: usize,
@@ -274,20 +188,9 @@ pub fn read_verified_creators(
 mod kani_proofs {
     use super::*;
 
-    /// Proves the non-pinocchio (`solana`) variant never panics end-to-end,
-    /// including through `find_plugin_offset` and the now-`checked_end`-
-    /// guarded count×stride arithmetic.
-    #[cfg(not(feature = "pinocchio"))]
-    #[kani::proof]
-    #[kani::unwind(10)]
-    fn prove_read_verified_creators_owned_never_panics() {
-        let data: [u8; 40] = kani::any();
-        let plugin_header_offset: usize = kani::any();
-        let _ = read_verified_creators_owned(&data, plugin_header_offset);
-    }
-
-    /// Same proof for the pinocchio (zero-copy) variant.
-    #[cfg(feature = "pinocchio")]
+    /// Proves `read_verified_creators` never panics end-to-end, including
+    /// through `find_plugin_offset` and the `checked_end`-guarded
+    /// count×stride arithmetic.
     #[kani::proof]
     #[kani::unwind(10)]
     fn prove_read_verified_creators_never_panics() {

@@ -43,31 +43,9 @@ pub struct GroupData {
 }
 
 /// Reads and fully deserializes a `GroupV1` account.
-#[cfg(not(feature = "pinocchio"))]
 pub fn fetch_group(info: &UncheckedAccount) -> Result<GroupData> {
-    if Owner::program_owner(info) != crate::ID {
-        return Err(NaclacError::ConstraintOwner.into());
-    }
-    let solana_info = unsafe { info.to_lifetime() };
-    let data = solana_info
-        .try_borrow_data()
-        .map_err(|_| NaclacError::AccountBorrowFailed.err(0))?;
-    let view = GroupView::from_bytes(&data)?;
-    Ok(GroupData {
-        update_authority: view.update_authority(),
-        name: view.name().into(),
-        uri: view.uri().into(),
-        collections: view.collections().iter().collect(),
-        groups: view.groups().iter().collect(),
-        parent_groups: view.parent_groups().iter().collect(),
-        assets: view.assets().iter().collect(),
-    })
-}
-
-/// Reads and fully deserializes a `GroupV1` account.
-#[cfg(feature = "pinocchio")]
-pub fn fetch_group(info: &UncheckedAccount) -> Result<GroupData> {
-    let view = GroupView::try_from(info)?;
+    let account = CoreData::borrow(info)?;
+    let view = GroupView::try_from(&account)?;
     Ok(GroupData {
         update_authority: view.update_authority(),
         name: view.name().into(),
@@ -96,15 +74,8 @@ pub struct GroupView<'a> {
 }
 
 impl<'a> GroupView<'a> {
-    /// `pinocchio`-only: see `AssetView::try_from`'s doc comment
-    /// (`asset.rs`) for why the `solana` backend must go through
-    /// `from_bytes` directly.
-    #[cfg(feature = "pinocchio")]
-    pub fn try_from(info: &'a UncheckedAccount) -> Result<Self> {
-        if Owner::program_owner(info) != crate::ID {
-            return Err(NaclacError::ConstraintOwner.into());
-        }
-        Self::from_bytes(info.data())
+    pub fn try_from(account: &'a CoreData<'_>) -> Result<Self> {
+        Self::from_bytes(account.bytes())
     }
 
     fn from_bytes(data: &'a [u8]) -> Result<Self> {

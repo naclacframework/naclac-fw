@@ -1,15 +1,4 @@
-// ===========================================================================
-// extensions/mint_close_authority.rs — MintCloseAuthority
-// ===========================================================================
-
-//! `MintCloseAuthority` (mint extension), plus its only CPI —
-//! `initialize_mint_close_authority`. Confirmed at full parity with both
-//! the official `anchor-spl` crate and the local pinocchio-native
-//! `anchor-spl-v2`'s own modules, which expose nothing beyond this
-//! initializer either: the actual close, once this extension permits it on
-//! a supply-zero mint, goes through the ordinary `close_account`/
-//! `close_account_signed` CPI naclac-token already has — no dedicated
-//! "close mint" action exists in the real protocol.
+//! `MintCloseAuthority` mint extension and its initialize CPI.
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::prelude::vec;
@@ -20,10 +9,7 @@ use {
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
-/// Raw Token-2022 `MintCloseAuthority` mint extension (32 bytes): the
-/// authority allowed to close the mint once its supply is zero. Layout
-/// verified against
-/// `spl-token-2022-interface::extension::mint_close_authority::MintCloseAuthority`.
+/// Raw 32-byte `MintCloseAuthority` extension (all-zero means `None`).
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct MintCloseAuthority(pub [u8; 32]);
@@ -41,23 +27,7 @@ impl MintCloseAuthority {
     }
 }
 
-/// Initializes the `MintCloseAuthority` extension on a not-yet-initialized
-/// mint. Must be called before `initialize_mint`/`initialize_mint_signed`,
-/// same as the other extension initializers. Instruction encoding is a
-/// direct top-level `TokenInstruction::InitializeMintCloseAuthority`
-/// variant (discriminant `25`, no `*Extension` sub-discriminant wrapper —
-/// same shape as `InitializeImmutableOwner`, since this too is set on
-/// account creation, not layered as a mint-extension-specific instruction
-/// prefix), with a genuinely variable-length payload: a 1-byte presence tag
-/// (`0` = `None`, `1` = `Some`) followed by 32 authority bytes only when
-/// present — unlike every other extension initializer in this crate, which
-/// writes a fixed 32 bytes with all-zero meaning `None`. Verified against
-/// `spl-token-2022-interface`'s real
-/// `TokenInstruction::InitializeMintCloseAuthority`/`pack_pubkey_option`/
-/// `initialize_mint_close_authority`, cross-checked against
-/// `pinocchio-token-2022`'s own
-/// `InitializeMintCloseAuthority::invoke`, which encodes the identical
-/// variable length.
+/// Initializes `MintCloseAuthority` (`[25, 0 | 1 ++ authority?]`) before `initialize_mint`.
 pub fn initialize_mint_close_authority(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

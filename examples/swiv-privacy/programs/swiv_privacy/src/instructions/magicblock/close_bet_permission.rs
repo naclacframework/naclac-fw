@@ -46,26 +46,30 @@ pub struct CloseBetPermission {
 /// Closes the bet's permission, signed by the bet PDA, once the pool's end time
 /// has passed.
 pub fn close_bet_permission(ctx: Context<CloseBetPermission>) -> Result {
-    let accounts = &*ctx.accounts;
+    let accounts = &mut *ctx.accounts;
 
     require!(
         Clock::get()?.unix_timestamp >= accounts.pool.end_time,
         CustomError::UndelegationTooEarly
     );
 
-    let bet = accounts.bet.to_unchecked_account().view;
+    let (pool, user) = (accounts.bet.pool_pubkey, accounts.bet.user_pubkey);
+    let bump = [accounts.bet.bump];
+    let seeds = Bet::seeds(&pool, &user);
+    let signer_seeds = seeds.signer_seeds(&bump);
+    let signers = [signer_seeds.signer()];
 
-    accounts.bet.with_signer_seeds(|signers| {
+    accounts.bet.with_borrow_released(|bet| {
         CloseEphemeralPermission {
-            permissioned_account: &bet,
+            permissioned_account: &bet.view,
             permission: &accounts.permission.view,
-            payer: &bet,
-            authority: &bet,
+            payer: &bet.view,
+            authority: &bet.view,
             vault: &accounts.vault.view,
             magic_program: &accounts.magic_program.view,
             permission_program: &accounts.permission_program.view,
             authority_is_signer: false,
         }
-        .invoke_signed(CpiSigner::as_pinocchio(signers))
+        .invoke_signed(CpiSigner::as_pinocchio(&signers))
     })
 }

@@ -1,18 +1,5 @@
-// ===========================================================================
-// extensions/transfer_hook.rs — TransferHook / TransferHookAccount
-// ===========================================================================
-
-//! `TransferHook` (mint extension) / `TransferHookAccount` (token-account
-//! extension), plus every CPI naclac-token supports against them:
-//! `initialize_transfer_hook`/`transfer_hook_update` — confirmed against
-//! anchor-spl-v2's own `token_2022_extensions::transfer_hook` module as the
-//! parity target, which exposes exactly these two functions and no
-//! extra-account-resolution machinery of its own. `transfer_checked_with_hook`
-//! (non-pinocchio only, see its own doc comment) goes beyond that parity
-//! target: it resolves and appends a hook-gated mint's required extra
-//! accounts and actually invokes the hook during transfer, using the real
-//! `spl-transfer-hook-interface` crate's own on-chain resolution helper
-//! rather than a naclac reimplementation of its PDA/seed logic.
+//! `TransferHook` (mint) and `TransferHookAccount` (token-account) extensions and their CPIs
+//! (`transfer_checked_with_hook` is `solana`-backend only).
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::prelude::{vec, Vec};
@@ -23,16 +10,8 @@ use {
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
-/// Raw Token-2022 `TransferHook` mint extension (64 bytes): the authority
-/// allowed to change the hook program, and the hook program itself. Layout
-/// verified against `spl-token-2022-interface::extension::transfer_hook::TransferHook`'s
-/// real field order/sizes.
-///
-/// Reading this only tells a program which hook program (if any) is
-/// configured — it does not by itself resolve or append the hook's required
-/// "extra accounts" to a transfer CPI (`transfer_checked_with_hook`, below,
-/// does that). Token-2022 itself enforces their presence at the protocol
-/// level: a transfer against a hook-gated mint fails on-chain without them.
+/// Raw 64-byte `TransferHook` mint extension (`authority`, `program_id`).
+/// Reading this does not resolve extra hook accounts; use `transfer_checked_with_hook` for CPIs.
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct TransferHook(pub [u8; 64]);
@@ -53,11 +32,7 @@ impl TransferHook {
     }
 }
 
-/// Raw Token-2022 `TransferHookAccount` token-account extension (1 byte):
-/// whether this account is currently mid-transfer — Token-2022 sets this
-/// itself around a hook-gated transfer's CPI so the hook program (and
-/// anything it calls back into) can detect reentrancy; it is not something
-/// an application program sets.
+/// Raw 1-byte `TransferHookAccount` extension (Token-2022 sets `transferring` during hook CPIs).
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct TransferHookAccount(pub [u8; 1]);
@@ -75,16 +50,8 @@ impl TransferHookAccount {
     }
 }
 
-/// Initializes the `TransferHook` extension on a not-yet-initialized mint.
-/// Must be called before `initialize_mint`/`initialize_mint_signed`, same as
-/// `initialize_transfer_fee_config`. Instruction encoding (top-level
-/// discriminant `36` = `TransferHookExtension`, sub-discriminant `0` =
-/// `Initialize`, then `authority`/`program_id` each as a fixed 32 bytes,
-/// all-zero meaning `None` — a genuinely different convention from
-/// `TransferFeeConfig`'s 1-byte-tag encoding) verified against
-/// `spl-token-2022-interface`'s real `transfer_hook::instruction::initialize`/
-/// `InitializeInstructionData`, cross-checked against
-/// `pinocchio-token-2022`'s own `InitializeTransferHook::invoke`.
+/// Initializes `TransferHook` on a mint. Must be called before `initialize_mint(_signed)`.
+/// Wire encoding: `[36, 0]`, two 32-byte addresses (all-zero = `None`).
 pub fn initialize_transfer_hook(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -133,21 +100,9 @@ pub fn initialize_transfer_hook_signed(
     }
 }
 
-/// Updates an already-initialized mint's transfer hook program/authority.
-/// Signed by the mint's transfer-hook authority. Instruction encoding
-/// (top-level discriminant `36` = `TransferHookExtension`, sub-discriminant
-/// `1` = `Update`, then `program_id` as a fixed 32 bytes, all-zero meaning
-/// `None` — same convention as `Initialize`'s own fields) verified against
-/// `spl-token-2022-interface`'s real
-/// `transfer_hook::instruction::{TransferHookInstruction::Update, update}`,
-/// cross-checked against `pinocchio-token-2022`'s own
-/// `UpdateTransferHook::invoke_signed`.
-///
-/// Doesn't go through `pinocchio-token-2022`'s own `UpdateTransferHook`
-/// struct — it's generic over a multisig-signer type, and naclac-token
-/// supports only a single fixed authority everywhere else (see
-/// `transfer_fee.rs`'s own note on the same tradeoff for its ongoing-action
-/// CPIs). The raw `InstructionView` is hand-built instead.
+/// Updates a mint's hook program (signed by the transfer-hook authority).
+/// Wire encoding: `[36, 1]`, 32-byte `hook_program_id` (all-zero = `None`).
+/// Builds raw `InstructionView` on pinocchio to avoid multisig generics.
 pub fn transfer_hook_update(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -206,36 +161,9 @@ pub fn transfer_hook_update_signed(
     }
 }
 
-/// Real `TransferChecked` against a `TransferHook`-gated mint, including
-/// resolving and appending the hook's required extra accounts and CPI-ing
-/// into the hook program itself — the piece `initialize_transfer_hook`/
-/// `transfer_hook_update` alone don't cover. Built directly on the real
-/// `spl-transfer-hook-interface` crate's `onchain::add_extra_accounts_for_execute_cpi`
-/// (the same on-chain resolution helper the whole ecosystem uses for this
-/// exact scenario — a program CPI-ing a hook-gated transfer into
-/// Token-2022) rather than a naclac reimplementation of its PDA/seed
-/// resolution logic, since getting that byte-for-byte right by hand would
-/// be exactly the kind of security-critical reimplementation this project's
-/// rules warn against when a verified reference already exists.
-///
-/// `extra_accounts` must contain, in any order, every account the caller
-/// received from Token-2022 as part of resolving this hook (typically via
-/// `spl-transfer-hook-interface`'s own off-chain `add_extra_account_metas_for_execute`
-/// on the client, or by re-deriving `get_extra_account_metas_address` and
-/// fetching it): the hook program account itself, the hook's
-/// `ExtraAccountMetaList` PDA, and any further accounts its seed configs
-/// reference. These aren't naclac-declared accounts — `remaining_accounts`
-/// is the documented mechanism (`client-rs/src/builder.rs`) for exactly
-/// this "token-2022 extensions... governance programs" case.
-///
-/// `solana`-backend only. `pinocchio-token-2022` has no equivalent official
-/// helper crate for this resolution step (`spl-transfer-hook-interface`'s
-/// `onchain` module is hardcoded to `solana_account_info::AccountInfo`, not
-/// pinocchio's account types), and hand-rolling the seed/PDA resolution
-/// logic against pinocchio types without an official reference to verify
-/// against would be exactly the kind of unverified reimplementation this
-/// project's rules warn against — left as an explicit, tracked gap rather
-/// than attempted here.
+/// Accounts for `transfer_checked_with_hook(_signed)` (`solana` backend only;
+/// `spl-transfer-hook-interface` requires `solana_account_info::AccountInfo`).
+/// `extra_accounts` must include the hook program, `ExtraAccountMetaList` PDA, and seed accounts.
 #[cfg(not(feature = "pinocchio"))]
 pub struct TransferCheckedWithHookAccounts<'a, 'b> {
     pub program: CpiHandle<'b>,
@@ -275,45 +203,32 @@ pub fn transfer_checked_with_hook_signed(
         decimals,
     )?;
 
-    // SAFETY: each `.info` is a live `CpiHandle`'s account info, borrowed for
-    // the duration of this call only — matches the same lifetime-erasure
-    // `naclac-core::cpi::invoke_signed` already performs internally for
-    // every other CPI helper in this crate.
-    let source_info = unsafe { accounts.from.info.to_lifetime() };
-    let mint_info = unsafe { accounts.mint.info.to_lifetime() };
-    let destination_info = unsafe { accounts.to.info.to_lifetime() };
-    let authority_info = unsafe { accounts.authority.info.to_lifetime() };
-
-    let mut cpi_unchecked_accounts = vec![
-        source_info.clone(),
-        mint_info.clone(),
-        destination_info.clone(),
-        authority_info.clone(),
+    let mut handles = vec![
+        accounts.from.as_handle(),
+        accounts.mint,
+        accounts.to.as_handle(),
+        accounts.authority,
     ];
+    handles.extend_from_slice(accounts.extra_accounts);
 
-    let additional_unchecked_accounts: Vec<_> = accounts
-        .extra_accounts
+    // SAFETY: the infos live only for this call, while the handles keep the accounts borrowed.
+    let infos: Vec<_> = handles
         .iter()
-        .map(|handle| unsafe { handle.info.to_lifetime() })
+        .map(|handle| unsafe { handle.to_readable_info() })
         .collect();
-
-    let hook_program_address = accounts.hook_program.address();
+    let (transfer_infos, additional_infos) = infos.split_at(4);
 
     ::spl_transfer_hook_interface::onchain::add_extra_accounts_for_execute_cpi(
         &mut cpi_instruction,
-        &mut cpi_unchecked_accounts,
-        &hook_program_address,
-        source_info,
-        mint_info,
-        destination_info,
-        authority_info,
+        &mut transfer_infos.to_vec(),
+        &accounts.hook_program.address(),
+        transfer_infos[0].clone(),
+        transfer_infos[1].clone(),
+        transfer_infos[2].clone(),
+        transfer_infos[3].clone(),
         amount,
-        &additional_unchecked_accounts,
+        additional_infos,
     )?;
 
-    naclac_core::prelude::invoke_signed(
-        &cpi_instruction,
-        &cpi_unchecked_accounts,
-        CpiSigner::as_seed_slices(signer_seeds),
-    )
+    crate::cpi::invoke_signed(&cpi_instruction, &handles, signer_seeds)
 }

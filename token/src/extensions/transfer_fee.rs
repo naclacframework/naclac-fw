@@ -1,15 +1,4 @@
-// ===========================================================================
-// extensions/transfer_fee.rs — TransferFeeConfig / TransferFeeAmount
-// ===========================================================================
-
-//! `TransferFeeConfig` (mint extension) / `TransferFeeAmount` (token-account
-//! extension), plus every CPI naclac-token supports against them: creation
-//! (`initialize_transfer_fee_config`), the ongoing-action set
-//! (`set_transfer_fee`, `transfer_checked_with_fee`,
-//! `harvest_withheld_tokens_to_mint`, `withdraw_withheld_tokens_from_mint`,
-//! `withdraw_withheld_tokens_from_accounts`) confirmed against
-//! anchor-spl-v2's own `token_2022_extensions::transfer_fee` module as the
-//! parity target — that module exposes exactly these six functions, no more.
+//! `TransferFeeConfig` (mint) and `TransferFeeAmount` (token-account) extensions and their CPIs.
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::prelude::vec;
@@ -22,11 +11,7 @@ use {
     },
 };
 
-/// Raw Token-2022 `TransferFeeConfig` mint extension (108 bytes): current
-/// and upcoming fee rate/cap, plus the withheld-and-not-yet-withdrawn
-/// amount sitting on the mint itself. Layout verified against
-/// `spl-token-2022-interface::extension::transfer_fee::TransferFeeConfig`'s
-/// real field order/sizes.
+/// Raw 108-byte `TransferFeeConfig` mint extension (authorities, withheld fees, older/newer fees).
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct TransferFeeConfig(pub [u8; 108]);
@@ -68,10 +53,7 @@ impl TransferFeeConfig {
         read_u16(&self.0, 106)
     }
 
-    /// The `(basis_points, maximum_fee)` pair in effect at `current_epoch` —
-    /// the newer rate once `current_epoch >= newer_transfer_fee_epoch`, the
-    /// older rate otherwise. Matches `TransferFeeConfig::get_epoch_fee` in
-    /// `spl-token-2022-interface`.
+    /// Active `(basis_points, maximum_fee)` at `current_epoch`.
     fn active_rate(&self, current_epoch: u64) -> (u16, u64) {
         if current_epoch >= self.newer_transfer_fee_epoch() {
             (
@@ -86,10 +68,7 @@ impl TransferFeeConfig {
         }
     }
 
-    /// The fee Token-2022 will withhold from a transfer of `pre_fee_amount`
-    /// at `current_epoch` — `None` only on arithmetic overflow. Ceiling
-    /// division, capped at the active `maximum_fee`; matches
-    /// `TransferFee::calculate_fee` in `spl-token-2022-interface` exactly.
+    /// Fee withheld from `pre_fee_amount` at `current_epoch` (ceiling div, capped at max fee).
     pub fn calculate_fee(&self, current_epoch: u64, pre_fee_amount: u64) -> Option<u64> {
         let (basis_points, maximum_fee) = self.active_rate(current_epoch);
         if basis_points == 0 || pre_fee_amount == 0 {
@@ -101,12 +80,7 @@ impl TransferFeeConfig {
         Some(raw_fee.min(maximum_fee))
     }
 
-    /// The amount the recipient actually receives from a transfer of
-    /// `pre_fee_amount` — `pre_fee_amount` minus `calculate_fee`'s result.
-    /// A naclac program's own accounting must use this, not the raw
-    /// transfer amount, whenever the mint carries this extension, or its
-    /// bookkeeping will silently diverge from what actually lands in the
-    /// destination account.
+    /// Net amount received after subtracting `calculate_fee(current_epoch, pre_fee_amount)`.
     pub fn calculate_post_fee_amount(
         &self,
         current_epoch: u64,
@@ -120,10 +94,7 @@ impl TransferFeeConfig {
 mod kani_proofs {
     use super::*;
 
-    /// Proves `calculate_fee`/`calculate_post_fee_amount` never panic for
-    /// any raw `TransferFeeConfig` bytes (including ones that don't
-    /// correspond to any real, on-chain-initialized mint — Kani explores
-    /// every possible 108-byte pattern) and any `u64` epoch/amount.
+    /// Proves fee and post-fee calculations never panic for arbitrary bytes and inputs.
     #[kani::proof]
     fn prove_calculate_fee_never_panics() {
         let raw: [u8; 108] = kani::any();
@@ -134,27 +105,7 @@ mod kani_proofs {
         let _ = config.calculate_post_fee_amount(current_epoch, pre_fee_amount);
     }
 
-    /// Correctness: `calculate_fee` must never charge more than the amount
-    /// being transferred. This is the exact property
-    /// `calculate_post_fee_amount`'s `checked_sub` implicitly depends on to
-    /// never underflow — proving it directly here means that dependency is
-    /// verified, not just assumed to hold because the sibling function
-    /// happens not to panic in testing.
-    ///
-    /// **This proof genuinely fails for fully unconstrained bytes** — Kani
-    /// found a real counterexample where `basis_points > 10_000` (which the
-    /// raw `TransferFeeConfig(u8; 108)` type admits) makes the fee exceed
-    /// the amount. Left here, still failing, as a documented known
-    /// limitation: verified directly against the real `spl-token-2022`
-    /// source (`spl-token-2022-11.0.0/src/extension/transfer_fee/processor.rs`,
-    /// `process_initialize_transfer_fee_config`/`process_set_transfer_fee`,
-    /// both reject `basis_points > MAX_FEE_BASIS_POINTS` = 10_000 before
-    /// ever writing to a mint) that this specific byte pattern can never
-    /// occur on an account genuinely owned by the real Token-2022 program —
-    /// which is exactly the precondition naclac's own ownership checks
-    /// establish before this type is ever read. See
-    /// `prove_calculate_fee_never_exceeds_amount_for_valid_mint` below for
-    /// the proof under that real, confirmed precondition.
+    /// Fails on unconstrained bytes where `basis_points > 10_000` (rejected by Token-2022).
     #[kani::proof]
     fn prove_calculate_fee_never_exceeds_amount() {
         let raw: [u8; 108] = kani::any();
@@ -169,14 +120,7 @@ mod kani_proofs {
         }
     }
 
-    /// Same property as `prove_calculate_fee_never_exceeds_amount` above,
-    /// but under the real-world precondition confirmed against the actual
-    /// `spl-token-2022` source: `older_transfer_fee_basis_points`/
-    /// `newer_transfer_fee_basis_points` (bytes 88..90 / 106..108) can never
-    /// exceed `MAX_FEE_BASIS_POINTS` (10_000) on any mint the real
-    /// Token-2022 program actually wrote. This is the property that
-    /// actually holds for every legitimate mint naclac's ownership checks
-    /// let through.
+    /// Proves `fee <= pre_fee_amount` when both basis-point fields are at most `10_000`.
     #[kani::proof]
     fn prove_calculate_fee_never_exceeds_amount_for_valid_mint() {
         let mut raw: [u8; 108] = kani::any();
@@ -198,10 +142,7 @@ mod kani_proofs {
         }
     }
 
-    /// Correctness: whenever `calculate_fee` succeeds, `calculate_post_fee_amount`
-    /// must succeed too and equal exactly `pre_fee_amount - fee` — proving
-    /// the two functions' `Option` results are never inconsistent with each
-    /// other (e.g. one silently succeeding where the other fails).
+    /// Proves `calculate_post_fee_amount` returns `Some(pre_fee_amount - fee)` when fee succeeds.
     #[kani::proof]
     fn prove_calculate_post_fee_amount_matches_calculate_fee() {
         let raw: [u8; 108] = kani::any();
@@ -219,8 +160,7 @@ mod kani_proofs {
     }
 }
 
-/// Raw Token-2022 `TransferFeeAmount` token-account extension (8 bytes):
-/// fees withheld on this specific account, not yet harvested to the mint.
+/// Raw 8-byte `TransferFeeAmount` token-account extension (unharvested withheld fees).
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct TransferFeeAmount(pub [u8; 8]);
@@ -238,16 +178,8 @@ impl TransferFeeAmount {
     }
 }
 
-/// Initializes the `TransferFeeConfig` extension on a not-yet-initialized
-/// mint. Must be called before `initialize_mint`/`initialize_mint_signed` —
-/// Token-2022 rejects extension-initialize instructions on an already-
-/// initialized mint. Instruction encoding (top-level discriminant `26` =
-/// `TransferFeeExtension`, sub-discriminant `0` = `Initialize`, each
-/// optional authority as a 1-byte presence tag plus 32 bytes if present)
-/// verified against `spl-token-2022-interface`'s real
-/// `TransferFeeInstruction::pack`/`TokenInstruction::pack_pubkey_option`,
-/// and independently cross-checked against `pinocchio-token-2022`'s own
-/// `InitializeTransferFeeConfig::invoke` — both agree.
+/// Initializes `TransferFeeConfig` on a mint. Must be called before `initialize_mint(_signed)`.
+/// Wire encoding: `[26, 0]`, two `COption<Pubkey>` (`0` or `1` + 32 bytes), LE `u16`, LE `u64`.
 pub fn initialize_transfer_fee_config(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -322,29 +254,12 @@ pub fn initialize_transfer_fee_config_signed(
     }
 }
 
-/// Maximum number of source token accounts `harvest_withheld_tokens_to_mint`/
-/// `withdraw_withheld_tokens_from_accounts` can batch into a single CPI.
-/// Bounded well under `invoke_signed_pinocchio_handles`'s internal 32-account
-/// cap (`core/src/cpi.rs`) even after adding the fixed leading
-/// accounts each instruction also needs.
+/// Max source accounts per harvest/withdraw batch (keeps total accounts under the 32-account cap).
 pub const MAX_TRANSFER_FEE_SOURCE_ACCOUNTS: usize = 16;
 
-/// Updates an already-initialized mint's transfer fee rate/cap. Signed by
-/// the mint's `transfer_fee_config_authority`. Instruction encoding
-/// (top-level discriminant `26` = `TransferFeeExtension`, sub-discriminant
-/// `5` = `SetTransferFee`, then `transfer_fee_basis_points`/`maximum_fee`)
-/// verified against `spl-token-2022-interface`'s real
-/// `TransferFeeInstruction::SetTransferFee`/`pack`.
-///
-/// Neither this nor any other function in this file goes through
-/// `pinocchio-token-2022`'s own per-instruction structs for their
-/// pinocchio-feature path — every one of that crate's matching structs is
-/// generic over a multisig-signer type (`MultisigSigner: AsRef<AccountView>`),
-/// and naclac-token supports only a single fixed authority everywhere else
-/// (`transfer`/`transfer_checked`/`mint_to` in `token/src/token.rs`
-/// have no multisig support either). The raw `InstructionView`/`Instruction`
-/// is hand-built instead, the same way `initialize_transfer_fee_config`'s
-/// non-pinocchio path already does.
+/// Updates a mint's transfer fee rate and cap (signed by `transfer_fee_config_authority`).
+/// Wire encoding: `[26, 5]`, LE `u16`, LE `u64`.
+/// Ongoing CPIs in this file build raw `InstructionView` on pinocchio to avoid multisig generics.
 pub fn set_transfer_fee(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -414,21 +329,8 @@ pub fn set_transfer_fee_signed(
     }
 }
 
-/// The real Token-2022 fee-aware transfer. Required whenever the mint
-/// carries `TransferFeeConfig` — a plain `transfer`/`transfer_checked` CPI
-/// against such a mint is rejected. `fee` must equal what
-/// `TransferFeeConfig::calculate_fee` computes for `amount`, or Token-2022
-/// rejects the instruction; passing `fee = 0` against a mint with no
-/// `TransferFeeConfig` extension is explicitly allowed by the protocol
-/// (lets a caller use this unconditionally without probing the mint first).
-/// Instruction encoding (discriminant `26`, sub-discriminant `1`) verified
-/// against `spl-token-2022-interface`'s real
-/// `TransferFeeInstruction::TransferCheckedWithFee`/`pack`.
-/// Numeric parameters for a fee-aware checked transfer. Grouping
-/// amount + decimals + fee keeps both `transfer_checked_with_fee` and
-/// `transfer_checked_with_fee_signed` under clippy's argument-count limit
-/// while remaining fully explicit at call sites (mirrors
-/// `naclac-token::token::CheckedTransferParams`).
+/// Params for `transfer_checked_with_fee(_signed)` (`[26, 1]`, LE `u64`, `u8`, LE `u64`).
+/// `fee` must match `TransferFeeConfig::calculate_fee` (or `0` for mints without transfer fees).
 #[derive(Copy, Clone, Debug)]
 pub struct TransferCheckedWithFeeParams {
     pub amount: u64,
@@ -522,12 +424,7 @@ pub fn transfer_checked_with_fee_signed(
     }
 }
 
-/// Sweeps each of `sources`' withheld transfer fees into the mint's own
-/// withheld balance. Permissionless — no authority account, matching the
-/// real protocol instruction, which anyone may call. Instruction encoding
-/// (discriminant `26`, sub-discriminant `4`, no data beyond the
-/// discriminants) verified against `spl-token-2022-interface`'s real
-/// `TransferFeeInstruction::HarvestWithheldTokensToMint`/`pack`.
+/// Permissionlessly sweeps withheld fees from `sources` into `mint`. Wire encoding: `[26, 4]`.
 pub fn harvest_withheld_tokens_to_mint(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -600,11 +497,8 @@ pub fn harvest_withheld_tokens_to_mint_signed(
     }
 }
 
-/// Withdraws all of the mint's own withheld fee balance to `destination`.
-/// Signed by the mint's `withdraw_withheld_authority`. Instruction encoding
-/// (discriminant `26`, sub-discriminant `2`) verified against
-/// `spl-token-2022-interface`'s real
-/// `TransferFeeInstruction::WithdrawWithheldTokensFromMint`/`pack`.
+/// Withdraws withheld fees from `mint` (signed by `withdraw_withheld_authority`).
+/// Wire encoding: `[26, 2]`.
 pub fn withdraw_withheld_tokens_from_mint(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -665,15 +559,8 @@ pub fn withdraw_withheld_tokens_from_mint_signed(
     }
 }
 
-/// Withdraws each of `sources`' withheld fee balance directly to
-/// `destination`, bypassing the mint. Signed by the mint's
-/// `withdraw_withheld_authority`. Note `mint` is read-only here (unlike
-/// `withdraw_withheld_tokens_from_mint`, where it's written into) — verified
-/// against the real accounts list, not assumed to match the sibling
-/// instruction. Instruction encoding (discriminant `26`, sub-discriminant
-/// `3`, then `num_token_accounts: u8`) verified against
-/// `spl-token-2022-interface`'s real
-/// `TransferFeeInstruction::WithdrawWithheldTokensFromAccounts`/`pack`.
+/// Withdraws withheld fees directly from `sources` (`mint` is read-only; signed by
+/// `withdraw_withheld_authority`). Wire encoding: `[26, 3]`, `num_token_accounts: u8`.
 pub fn withdraw_withheld_tokens_from_accounts(
     program: CpiHandle<'_>,
     mint: CpiHandle<'_>,

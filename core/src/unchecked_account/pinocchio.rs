@@ -1,28 +1,14 @@
 //! `UncheckedAccount` on the pinocchio runtime: a `Copy` handle around the loader's `AccountView`.
 
 use {
-    crate::prelude::{Address, Result},
-    ::pinocchio::AccountView,
+    crate::{
+        error::NaclacError,
+        prelude::{Address, Result},
+    },
+    ::pinocchio::{account, AccountView},
 };
 
-pub struct RefMut<'a> {
-    slice: &'a mut [u8],
-}
-
-impl<'a> core::ops::Deref for RefMut<'a> {
-    type Target = [u8];
-    #[inline(always)]
-    fn deref(&self) -> &Self::Target {
-        self.slice
-    }
-}
-
-impl<'a> core::ops::DerefMut for RefMut<'a> {
-    #[inline(always)]
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        self.slice
-    }
-}
+pub type RefMut<'a> = account::RefMut<'a, [u8]>;
 
 #[derive(Copy, Clone)]
 #[repr(transparent)]
@@ -46,11 +32,6 @@ impl UncheckedAccount {
         Ok(self.view.data_len())
     }
 
-    pub fn data(&self) -> &[u8] {
-        // SAFETY: The AccountView provides a valid data pointer and length from the Solana runtime.
-        unsafe { core::slice::from_raw_parts(self.view.data_ptr(), self.view.data_len()) }
-    }
-
     pub fn owner(&self) -> Address {
         Address::from_address(self.view.owner())
     }
@@ -71,16 +52,35 @@ impl UncheckedAccount {
         self.view.executable()
     }
 
-    pub fn try_borrow_data(&self) -> Result<&[u8]> {
-        Ok(self.data())
+    pub fn try_borrow_data(&self) -> Result<account::Ref<'_, [u8]>> {
+        self.view
+            .try_borrow()
+            .map_err(|_| NaclacError::AccountBorrowFailed.err(0))
     }
 
-    pub fn try_borrow_mut_data(&self) -> Result<RefMut<'_>> {
-        let view = self.view;
-        // SAFETY: the `AccountView` holds a valid data pointer and length from the runtime.
-        let slice =
-            unsafe { core::slice::from_raw_parts_mut(view.data_ptr() as *mut u8, view.data_len()) };
-        Ok(RefMut { slice })
+    pub fn try_borrow_mut_data<'a>(&'a self) -> Result<RefMut<'a>> {
+        let mut view = self.view;
+        let guard = view
+            .try_borrow_mut()
+            .map_err(|_| NaclacError::AccountBorrowFailed.err(0))?;
+        // SAFETY: the guard points into the loader's input buffer, not into `view`, which is only
+        // a copy of the pointer to the account. The buffer outlives `self`.
+        Ok(unsafe { core::mem::transmute::<RefMut<'_>, RefMut<'a>>(guard) })
+    }
+
+    /// Pointer to the account's data, read without a borrow check. It creates no reference, so it
+    /// leaves every live borrow of the data valid.
+    #[cfg(feature = "bytemuck")]
+    #[inline(always)]
+    pub(crate) fn data_raw(&self) -> *mut [u8] {
+        let mut view = self.view;
+        core::ptr::slice_from_raw_parts_mut(view.data_mut_ptr(), view.data_len())
+    }
+
+    /// The identity of the account this handle refers to.
+    #[inline(always)]
+    pub(crate) fn raw(&self) -> *const () {
+        self.view.account_ptr().cast()
     }
 
     pub fn sub_lamports(&self, amount: u64) -> Result<()> {
@@ -88,7 +88,7 @@ impl UncheckedAccount {
         let new_lamports = view
             .lamports()
             .checked_sub(amount)
-            .ok_or(crate::error::NaclacError::InsufficientFunds.err(0))?;
+            .ok_or(NaclacError::InsufficientFunds.err(0))?;
         view.set_lamports(new_lamports);
         Ok(())
     }
@@ -98,7 +98,7 @@ impl UncheckedAccount {
         let new_lamports = view
             .lamports()
             .checked_add(amount)
-            .ok_or(crate::error::NaclacError::ArithmeticOverflow.err(0))?;
+            .ok_or(NaclacError::ArithmeticOverflow.err(0))?;
         view.set_lamports(new_lamports);
         Ok(())
     }
@@ -107,7 +107,20 @@ impl UncheckedAccount {
     pub fn resize(&self, new_len: usize) -> Result<()> {
         let mut view = self.view;
         ::pinocchio::Resize::resize(&mut view, new_len)
-            .map_err(|_| crate::error::NaclacError::InvalidRealloc.err(0))
+            .map_err(|_| NaclacError::InvalidRealloc.err(0))
+    }
+
+    /// [`resize`](Self::resize) without the borrow check. Pointers into the data stay valid.
+    ///
+    /// # Safety
+    ///
+    /// No reference to the account's data may be live, and the account must come from the
+    /// entrypoint, which leaves room after the data for it to grow.
+    pub(crate) unsafe fn resize_unchecked(&self, new_len: usize) -> Result<()> {
+        let mut view = self.view;
+        // SAFETY: the caller upholds this function's contract, which is the callee's.
+        unsafe { ::pinocchio::Resize::resize_unchecked(&mut view, new_len) }
+            .map_err(|_| NaclacError::InvalidRealloc.err(0))
     }
 
     pub fn address(&self) -> Address {

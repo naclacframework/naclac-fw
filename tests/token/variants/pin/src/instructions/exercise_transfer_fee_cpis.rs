@@ -78,7 +78,7 @@ pub fn exercise_transfer_fee_cpis(ctx: Context<ExerciseTransferFeeCpis>, args: E
     harvest_withheld_tokens_to_mint_signed(
         ctx.accounts.token_program.to_cpi_handle(),
         ctx.accounts.mint.to_cpi_handle_mut(),
-        &[ctx.accounts.vault_b.to_cpi_handle()],
+        &[ctx.accounts.vault_b.to_cpi_handle_mut().into()],
         &[],
     )?;
 
@@ -131,7 +131,7 @@ pub fn exercise_transfer_fee_cpis(ctx: Context<ExerciseTransferFeeCpis>, args: E
         ctx.accounts.mint.to_cpi_handle(),
         ctx.accounts.collector.to_cpi_handle_mut(),
         ctx.accounts.mint_authority.to_cpi_handle(),
-        &[ctx.accounts.vault_b.to_cpi_handle()],
+        &[ctx.accounts.vault_b.to_cpi_handle_mut().into()],
         signer,
     )?;
 

@@ -92,14 +92,14 @@ pub fn empty_vault(
 
 /// Closes the program-owned pool account and returns its rent to `rent_to`.
 /// Must run after every CPI that signs as the pool.
-pub fn close_pool_account(pool: &Account<Pool>, rent_to: &Signer) -> Result {
+pub fn close_pool_account(pool: &mut Account<Pool>, rent_to: &Signer) -> Result {
     let info = pool.to_unchecked_account();
     require!(info.owner() == crate::ID, CustomError::Unauthorized);
 
     let lamports = info.lamports()?;
     rent_to.to_unchecked_account().add_lamports(lamports)?;
     info.sub_lamports(lamports)?;
-    info.resize(0)?;
+    pool.to_cpi_handle_mut().resize(0)?;
 
     let mut view = info.view;
     // SAFETY: the account is owned by this program, holds no lamports and no

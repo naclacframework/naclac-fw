@@ -49,7 +49,7 @@ pub struct UndelegateBet {
 /// Schedules the bet's commit and undelegation. Anyone may do so once the bet
 /// is scored and the pool has ended; the protocol admin may do so at any time.
 pub fn undelegate_bet(ctx: Context<UndelegateBet>) -> Result {
-    let accounts = &*ctx.accounts;
+    let accounts = &mut *ctx.accounts;
 
     let status = accounts
         .bet
@@ -64,12 +64,14 @@ pub fn undelegate_bet(ctx: Context<UndelegateBet>) -> Result {
         CustomError::UndelegationNotAllowed
     );
 
-    commit_and_undelegate_accounts(
-        &accounts.payer.to_unchecked_account().view,
-        &[accounts.bet.to_unchecked_account().view],
-        &accounts.magic_context.view,
-        &accounts.magic_program.view,
-        None,
-        None,
-    )
+    accounts.bet.with_borrow_released(|bet| {
+        commit_and_undelegate_accounts(
+            &accounts.payer.to_unchecked_account().view,
+            &[bet.view],
+            &accounts.magic_context.view,
+            &accounts.magic_program.view,
+            None,
+            None,
+        )
+    })
 }

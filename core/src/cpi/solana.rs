@@ -15,21 +15,14 @@ pub fn invoke_signed(
     account_handles: &[crate::prelude::CpiHandle<'_>],
     signers: &[CpiSigner<'_, '_>],
 ) -> crate::prelude::Result<()> {
-    let mut infos = crate::prelude::Vec::with_capacity(account_handles.len());
-    for handle in account_handles {
-        // SAFETY: the infos live only for this call, and the handles keep the accounts alive.
-        unsafe {
-            infos.push(handle.info.to_lifetime());
+    for account_meta in instruction.accounts.iter().filter(|meta| meta.is_writable) {
+        let mut handles = account_handles.iter();
+        if let Some(handle) = handles.find(|handle| *handle.info.key == account_meta.pubkey) {
+            handle.check_writable()?;
         }
     }
-    stable::check_writable_borrows(
-        instruction
-            .accounts
-            .iter()
-            .map(|account_meta| (&account_meta.pubkey, account_meta.is_writable)),
-        &infos,
-    )?;
-    sdk::invoke_signed_unchecked(instruction, &infos, CpiSigner::as_seed_slices(signers))
+    // SAFETY: every writable account of the call was checked above.
+    unsafe { invoke_signed_unchecked(instruction, account_handles, signers) }
 }
 
 /// [`invoke`] without the borrow checks.
@@ -136,8 +129,13 @@ fn invoke_signed_slice(
 ) -> crate::prelude::Result<()> {
     use {
         core::mem::MaybeUninit,
-        stable::{check_writable_borrows, invoke_signed_raw, StableAccountMeta, StableInstruction},
+        stable::{invoke_signed_raw, StableAccountMeta, StableInstruction},
     };
+
+    let count = accounts.len();
+    if count > MAX_PAIRED_ACCOUNTS {
+        return Err(crate::prelude::ProgramError::InvalidArgument);
+    }
 
     let mut metas = [StableAccountMeta {
         pubkey: program_id,
@@ -148,6 +146,9 @@ fn invoke_signed_slice(
         MAX_PAIRED_ACCOUNTS + 1];
 
     for ((meta, info), account) in metas.iter_mut().zip(infos.iter_mut()).zip(accounts) {
+        if account.is_writable {
+            account.handle.check_writable()?;
+        }
         *meta = StableAccountMeta {
             pubkey: *account.handle.info.key,
             is_signer: account.is_signer,
@@ -155,7 +156,6 @@ fn invoke_signed_slice(
         };
         copy_account_into(info, &account.handle);
     }
-    let count = accounts.len();
     let (Some(metas), Some(program_slot)) = (metas.get(..count), infos.get_mut(count)) else {
         return Err(crate::prelude::ProgramError::InvalidArgument);
     };
@@ -174,12 +174,6 @@ fn invoke_signed_slice(
             info_count,
         )
     };
-    check_writable_borrows(
-        metas
-            .iter()
-            .map(|account_meta| (&account_meta.pubkey, account_meta.is_writable)),
-        infos,
-    )?;
     invoke_signed_raw(
         &StableInstruction::new(program_id, metas, data),
         infos,

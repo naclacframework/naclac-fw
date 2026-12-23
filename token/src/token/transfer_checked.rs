@@ -10,9 +10,7 @@ use {
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Result},
 };
 
-/// Numeric parameters for a checked token transfer.
-/// Grouping amount + decimals keeps `transfer_checked_signed` under clippy's
-/// argument-count limit while remaining fully explicit at call sites.
+/// Amount and decimals for `transfer_checked_signed`.
 #[derive(Copy, Clone, Debug)]
 pub struct CheckedTransferParams {
     pub amount: u64,

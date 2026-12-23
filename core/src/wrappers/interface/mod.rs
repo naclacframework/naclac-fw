@@ -19,15 +19,6 @@ pub struct Interface<T: Clone = ()> {
     pub _phantom: core::marker::PhantomData<T>,
 }
 
-impl<T: Clone> Clone for Interface<T> {
-    #[inline(always)]
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T: Clone> Copy for Interface<T> {}
-
 #[derive(Clone, Copy)]
 pub struct TokenInterface;
 

@@ -12,15 +12,11 @@ pub struct CheckAppData {
 }
 
 pub fn check_app_data(ctx: Context<CheckAppData>) -> Result {
-    let info = fetch_asset_app_data(&ctx.accounts.asset, PluginAuthorityArg::UpdateAuthority)?
+    let account = CoreData::borrow(&ctx.accounts.asset)?;
+    let info = fetch_asset_app_data(&account, PluginAuthorityArg::UpdateAuthority)?
         .ok_or(NaclacError::InvalidInstructionData)?;
 
-    #[cfg(feature = "solana")]
-    let bytes: &[u8] = &info.data;
-    #[cfg(not(feature = "solana"))]
-    let bytes: &[u8] = info.data.as_bytes();
-
-    if bytes != b"hello" {
+    if info.data.as_bytes() != b"hello" {
         return Err(NaclacError::InvalidInstructionData.into());
     }
 

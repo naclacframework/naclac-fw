@@ -8,7 +8,6 @@ use {
     core::ops::{Deref, DerefMut},
 };
 
-#[derive(Clone)]
 pub struct Account<
     T: crate::prelude::wincode::SchemaReadOwned<crate::wincode_config::Config, Dst = T>
         + crate::prelude::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>
@@ -58,6 +57,13 @@ impl<
     #[inline(always)]
     pub fn try_from_mut(info: &UncheckedAccount, index: usize) -> Result<Self> {
         Self::try_from(info, index)
+    }
+
+    /// Runs `f` on the account. This layout holds no borrow of the data between calls, so there
+    /// is none to release.
+    #[inline(always)]
+    pub fn with_borrow_released<R>(&mut self, f: impl FnOnce(&UncheckedAccount) -> R) -> R {
+        f(&self.info)
     }
 
     pub fn exit(&self) -> Result<()> {

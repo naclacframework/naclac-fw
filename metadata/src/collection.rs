@@ -41,31 +41,9 @@ pub struct CollectionData {
 /// Reads and fully deserializes a Metaplex Core `Collection` account's base
 /// fields. Fails if the account isn't owned by the Core program, or isn't a
 /// valid `CollectionV1`-keyed account.
-#[cfg(not(feature = "pinocchio"))]
 pub fn fetch_collection(info: &UncheckedAccount) -> Result<CollectionData> {
-    if Owner::program_owner(info) != crate::ID {
-        return Err(NaclacError::ConstraintOwner.into());
-    }
-    let solana_info = unsafe { info.to_lifetime() };
-    let data = solana_info
-        .try_borrow_data()
-        .map_err(|_| NaclacError::AccountBorrowFailed.err(0))?;
-    let view = CollectionView::from_bytes(&data)?;
-    Ok(CollectionData {
-        update_authority: view.update_authority(),
-        name: view.name().into(),
-        uri: view.uri().into(),
-        num_minted: view.num_minted(),
-        current_size: view.current_size(),
-    })
-}
-
-/// Reads and fully deserializes a Metaplex Core `Collection` account's base
-/// fields. Fails if the account isn't owned by the Core program, or isn't a
-/// valid `CollectionV1`-keyed account.
-#[cfg(feature = "pinocchio")]
-pub fn fetch_collection(info: &UncheckedAccount) -> Result<CollectionData> {
-    let view = CollectionView::try_from(info)?;
+    let account = CoreData::borrow(info)?;
+    let view = CollectionView::try_from(&account)?;
     Ok(CollectionData {
         update_authority: view.update_authority(),
         name: view.name().into(),
@@ -99,14 +77,8 @@ pub struct CollectionView<'a> {
 }
 
 impl<'a> CollectionView<'a> {
-    /// `pinocchio`-only: see `AssetView::try_from`'s doc comment (`asset.rs`)
-    /// for why the `solana` backend must go through `from_bytes` directly.
-    #[cfg(feature = "pinocchio")]
-    pub fn try_from(info: &'a UncheckedAccount) -> Result<Self> {
-        if Owner::program_owner(info) != crate::ID {
-            return Err(NaclacError::ConstraintOwner.into());
-        }
-        Self::from_bytes(info.data())
+    pub fn try_from(account: &'a CoreData<'_>) -> Result<Self> {
+        Self::from_bytes(account.bytes())
     }
 
     pub(crate) fn from_bytes(data: &'a [u8]) -> Result<Self> {

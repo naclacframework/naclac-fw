@@ -3,7 +3,6 @@
 use {
     super::transfer,
     crate::prelude::{CpiHandleMut, ProgramError, UncheckedAccount},
-    core::marker::PhantomData,
     pinocchio::account::{AccountView, RuntimeAccount, NOT_BORROWED},
 };
 
@@ -15,13 +14,10 @@ fn runtime_account(borrow_state: u8) -> RuntimeAccount {
 }
 
 fn handle(account: &mut RuntimeAccount) -> CpiHandleMut<'_> {
-    CpiHandleMut {
+    CpiHandleMut::new(UncheckedAccount {
         // SAFETY: `account` is a live `RuntimeAccount` that the handle borrows exclusively.
-        info: UncheckedAccount {
-            view: unsafe { AccountView::new_unchecked(account) },
-        },
-        _phantom: PhantomData,
-    }
+        view: unsafe { AccountView::new_unchecked(account) },
+    })
 }
 
 #[test]

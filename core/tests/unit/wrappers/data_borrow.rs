@@ -1,0 +1,183 @@
+//! Unit tests for `src/wrappers/accounts/data_borrow`, through the `Account` wrapper that holds
+//! the borrow.
+
+use {
+    crate::{
+        prelude::{CpiHandle, CpiHandleMut, UncheckedAccount},
+        unchecked_account::tests::account_with,
+        wrappers::{
+            Account, Discriminator, NaclacAccount, NaclacZeroCopy, ToCpiHandle, ToCpiHandleMut,
+        },
+    },
+    naclac_pod::{PodError, PodValidate},
+    std::panic::{catch_unwind, AssertUnwindSafe},
+};
+
+/// The two bytes after the one-byte discriminator of `account_with`'s data, `[1, 2, 3]`.
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct Pair {
+    first: u8,
+    second: u8,
+}
+
+// SAFETY: two `u8` fields, with no padding and no invalid bit pattern.
+unsafe impl bytemuck::Zeroable for Pair {}
+unsafe impl bytemuck::Pod for Pair {}
+
+impl PodValidate for Pair {
+    fn validate_bytes(_bytes: &[u8]) -> core::result::Result<(), PodError> {
+        Ok(())
+    }
+}
+
+impl Discriminator for Pair {
+    const DISCRIMINATOR: &'static [u8] = &[1];
+}
+
+impl NaclacZeroCopy for Pair {}
+
+fn writable() -> UncheckedAccount {
+    account_with(false, true, false, 1)
+}
+
+#[test]
+fn a_mutable_wrapper_blocks_every_other_borrow_until_it_is_dropped() {
+    let info = writable();
+    let mut pair = Account::<Pair>::try_from_mut(&info, 0).ok().unwrap();
+    let copied = pair.info;
+    assert!(copied.try_borrow_data().is_err());
+    assert!(copied.try_borrow_mut_data().is_err());
+    assert!(Account::<Pair>::try_from(&copied, 0).is_err());
+    assert!(Account::<Pair>::try_from_mut(&copied, 0).is_err());
+    pair.first = 9;
+    drop(pair);
+    assert!(info.try_borrow_mut_data().unwrap()[..] == [1u8, 9, 3]);
+}
+
+#[test]
+fn read_only_wrappers_coexist_and_block_a_mutable_borrow() {
+    let info = writable();
+    let first = Account::<Pair>::try_from(&info, 0).ok().unwrap();
+    let second = Account::<Pair>::try_from(&info, 0).ok().unwrap();
+    assert!(first.first == 2 && second.second == 3);
+    assert!(info.try_borrow_data().is_ok());
+    assert!(info.try_borrow_mut_data().is_err());
+    drop(first);
+    assert!(Account::<Pair>::try_from_mut(&info, 0).is_err());
+    drop(second);
+    assert!(Account::<Pair>::try_from_mut(&info, 0).is_ok());
+}
+
+#[test]
+fn a_failed_load_releases_the_borrow() {
+    let info = writable();
+    info.try_borrow_mut_data().unwrap()[0] = 7;
+    assert!(Account::<Pair>::try_from_mut(&info, 0).is_err());
+    assert!(info.try_borrow_mut_data().is_ok());
+}
+
+#[test]
+fn writing_through_a_read_only_wrapper_panics() {
+    let info = writable();
+    let mut pair = Account::<Pair>::try_from(&info, 0).ok().unwrap();
+    assert!(catch_unwind(AssertUnwindSafe(|| pair.first = 9)).is_err());
+    assert!(pair.first == 2);
+}
+
+#[test]
+fn aliased_wrappers_write_to_the_same_account() {
+    let info = writable();
+    // SAFETY: neither wrapper's reference is kept across a write through the other.
+    let (mut left, mut right) = unsafe {
+        (
+            <Account<Pair> as NaclacAccount>::try_from_alias(&info, 0)
+                .ok()
+                .unwrap(),
+            <Account<Pair> as NaclacAccount>::try_from_alias(&info, 1)
+                .ok()
+                .unwrap(),
+        )
+    };
+    left.first += 1;
+    right.first += 1;
+    assert!(left.first == 4);
+    assert!(left.held_data().is_none());
+}
+
+#[test]
+fn a_wrapper_reads_all_of_its_own_data() {
+    let info = writable();
+    let pair = Account::<Pair>::try_from_mut(&info, 0).ok().unwrap();
+    assert!(pair.held_data() == Some(&[1u8, 2, 3][..]));
+}
+
+#[test]
+fn reassigning_info_does_not_move_the_borrow() {
+    let (info, other) = (writable(), writable());
+    let mut pair = Account::<Pair>::try_from_mut(&info, 0).ok().unwrap();
+    pair.info = other;
+    let _data = other.try_borrow_mut_data().unwrap();
+    assert!(CpiHandle::from(pair.to_cpi_handle_mut())
+        .check_writable()
+        .is_err());
+    drop(pair);
+    assert!(info.try_borrow_mut_data().is_ok());
+    assert!(other.try_borrow_data().is_err());
+}
+
+#[test]
+fn only_a_mutable_handle_from_the_holding_wrapper_may_be_written_by_a_cpi() {
+    let info = writable();
+    let mut pair = Account::<Pair>::try_from_mut(&info, 0).ok().unwrap();
+    assert!(pair.to_cpi_handle().check_writable().is_err());
+    assert!(CpiHandle::new(info).check_writable().is_err());
+    assert!(CpiHandle::from(CpiHandleMut::new(info))
+        .check_writable()
+        .is_err());
+    assert!(pair
+        .to_cpi_handle_mut()
+        .as_handle()
+        .check_writable()
+        .is_ok());
+    drop(pair);
+
+    let mut pair = Account::<Pair>::try_from(&info, 0).ok().unwrap();
+    assert!(CpiHandle::from(pair.to_cpi_handle_mut())
+        .check_writable()
+        .is_err());
+}
+
+#[test]
+fn the_borrow_is_released_for_the_closure_and_taken_again() {
+    let info = writable();
+    let mut pair = Account::<Pair>::try_from_mut(&info, 0).ok().unwrap();
+    pair.with_borrow_released(|account| account.try_borrow_mut_data().unwrap()[1] = 8);
+    assert!(pair.first == 8);
+    assert!(info.try_borrow_data().is_err());
+}
+
+#[test]
+fn a_borrow_kept_past_the_closure_panics() {
+    let info = writable();
+    let mut pair = Account::<Pair>::try_from_mut(&info, 0).ok().unwrap();
+    let kept = catch_unwind(AssertUnwindSafe(|| {
+        pair.with_borrow_released(|account| {
+            core::mem::forget(account.try_borrow_mut_data().unwrap());
+        });
+    }));
+    assert!(kept.is_err());
+}
+
+#[cfg(feature = "pinocchio")]
+#[test]
+fn a_held_account_is_resized_only_through_its_own_handle() {
+    let info = writable();
+    let mut pair = Account::<Pair>::try_from_mut(&info, 0).ok().unwrap();
+    assert!(info.resize(5).is_err());
+    assert!(pair.to_cpi_handle_mut().resize(5).is_ok());
+    assert!(pair.held_data() == Some(&[1u8, 2, 3, 0, 0][..]));
+    pair.first = 6;
+    drop(pair);
+    assert!(info.try_borrow_data().unwrap()[..] == [1u8, 6, 3, 0, 0]);
+}

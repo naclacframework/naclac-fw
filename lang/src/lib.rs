@@ -16,9 +16,7 @@ pub use naclac_core::*;
 pub use naclac_core::{__naclac_panic_handler, __naclac_panic_hook};
 pub use naclac_core::{context, cpi, cursor, error, event, system_program, wrappers};
 
-/// Panic support for a program whose own crate is `no_std`. On the Solana
-/// backend `token` links the SPL crates, which use `std`, so std's panic
-/// handler is present and the program supplies only the hook.
+/// Panic hook for `no_std` programs; Solana `token` pulls `std`'s panic handler via SPL.
 #[cfg(all(feature = "token", not(feature = "pinocchio")))]
 #[doc(hidden)]
 #[macro_export]
@@ -28,8 +26,7 @@ macro_rules! __naclac_nostd_panic {
     };
 }
 
-/// Panic support for a program whose own crate is `no_std` and whose build
-/// has no `std` from naclac: the program's `#[panic_handler]`.
+/// `#[panic_handler]` for `no_std` programs without `std` from naclac.
 #[cfg(not(all(feature = "token", not(feature = "pinocchio"))))]
 #[doc(hidden)]
 #[macro_export]
@@ -58,9 +55,6 @@ compile_error!(
 #[cfg(feature = "metadata")]
 pub use naclac_metadata as metadata;
 
-/// Re-exported so `naclac-derive`' generated `idl-build` code
-/// (`naclac_lang::naclac_idl::...`) resolves in the calling program crate:
-/// a proc-macro's own dependencies (naclac-derive') are never visible to the
-/// code it generates, only this crate's are.
+/// Re-exported so generated `idl-build` paths resolve in calling program crates.
 #[cfg(feature = "idl-build")]
 pub use naclac_idl;

@@ -100,77 +100,33 @@ pub fn attach_collection_update_delegate_signed(
 }
 
 /// Reads an `Asset`'s `UpdateDelegate` plugin's `additional_delegates`, if
-/// attached. Callable identically on both backends.
-#[cfg(not(feature = "pinocchio"))]
-pub fn fetch_asset_update_delegate(
-    info: &UncheckedAccount,
-) -> Result<Option<crate::prelude::Vec<Address>>> {
-    if Owner::program_owner(info) != crate::ID {
-        return Err(NaclacError::ConstraintOwner.into());
-    }
-    let solana_info = unsafe { info.to_lifetime() };
-    let data = solana_info
-        .try_borrow_data()
-        .map_err(|_| NaclacError::AccountBorrowFailed.err(0))?;
-    let asset_view = crate::asset::AssetView::from_bytes(&data)?;
+/// attached.
+pub fn fetch_asset_update_delegate<'a>(
+    account: &'a CoreData<'_>,
+) -> Result<Option<RecordList<'a, Address>>> {
+    let asset_view = crate::asset::AssetView::try_from(account)?;
     let Some(plugin_header_offset) = asset_view.plugin_header_offset() else {
         return Ok(None);
     };
-    Ok(read_additional_delegates(&data, plugin_header_offset)?.map(|span| span.iter().collect()))
+    read_additional_delegates(account.bytes(), plugin_header_offset)
 }
 
 /// Reads a `Collection`'s `UpdateDelegate` plugin's `additional_delegates`,
-/// if attached. Callable identically on both backends.
-#[cfg(not(feature = "pinocchio"))]
-pub fn fetch_collection_update_delegate(
-    info: &UncheckedAccount,
-) -> Result<Option<crate::prelude::Vec<Address>>> {
-    if Owner::program_owner(info) != crate::ID {
-        return Err(NaclacError::ConstraintOwner.into());
-    }
-    let solana_info = unsafe { info.to_lifetime() };
-    let data = solana_info
-        .try_borrow_data()
-        .map_err(|_| NaclacError::AccountBorrowFailed.err(0))?;
-    let collection_view = crate::collection::CollectionView::from_bytes(&data)?;
+/// if attached.
+pub fn fetch_collection_update_delegate<'a>(
+    account: &'a CoreData<'_>,
+) -> Result<Option<RecordList<'a, Address>>> {
+    let collection_view = crate::collection::CollectionView::try_from(account)?;
     let Some(plugin_header_offset) = collection_view.plugin_header_offset() else {
         return Ok(None);
     };
-    Ok(read_additional_delegates(&data, plugin_header_offset)?.map(|span| span.iter().collect()))
+    read_additional_delegates(account.bytes(), plugin_header_offset)
 }
 
-/// Reads an `Asset`'s `UpdateDelegate` plugin's `additional_delegates`, if
-/// attached. Callable identically on both backends.
-#[cfg(feature = "pinocchio")]
-pub fn fetch_asset_update_delegate(
-    info: &UncheckedAccount,
-) -> Result<Option<RecordList<'_, Address>>> {
-    let asset_view = crate::asset::AssetView::try_from(info)?;
-    let Some(plugin_header_offset) = asset_view.plugin_header_offset() else {
-        return Ok(None);
-    };
-    read_additional_delegates(info.data(), plugin_header_offset)
-}
-
-/// Reads a `Collection`'s `UpdateDelegate` plugin's `additional_delegates`,
-/// if attached. Callable identically on both backends.
-#[cfg(feature = "pinocchio")]
-pub fn fetch_collection_update_delegate(
-    info: &UncheckedAccount,
-) -> Result<Option<RecordList<'_, Address>>> {
-    let collection_view = crate::collection::CollectionView::try_from(info)?;
-    let Some(plugin_header_offset) = collection_view.plugin_header_offset() else {
-        return Ok(None);
-    };
-    read_additional_delegates(info.data(), plugin_header_offset)
-}
-
-/// Lower-level variant of `fetch_asset_update_delegate`, shared by both
-/// backends: see `edition.rs`'s `read_edition` for why this exists alongside
-/// the uniform-signature wrapper above. Zero-copy — the `RecordList<Address>`
+/// Lower-level variant of `fetch_asset_update_delegate` over raw account
+/// bytes, shared by both backends. Zero-copy — the `RecordList<Address>`
 /// views directly into `data`, no heap allocation, no artificial cap (reflects
-/// however many delegates are actually stored on-chain); `solana`-side
-/// callers collect it into an owned `Vec` to keep their existing signature.
+/// however many delegates are actually stored on-chain).
 pub fn read_additional_delegates(
     data: &[u8],
     plugin_header_offset: usize,

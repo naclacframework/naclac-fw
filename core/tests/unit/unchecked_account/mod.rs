@@ -72,6 +72,32 @@ fn both_runtimes_answer_the_same_calls_the_same_way() {
     assert!(AsRef::<[u8]>::as_ref(&owner) == [9u8; 32]);
 }
 
+#[test]
+fn a_mutable_borrow_excludes_every_other_borrow_until_it_is_dropped() {
+    let info = account();
+    let copy = info;
+    let data = info.try_borrow_mut_data().unwrap();
+    assert!(copy.try_borrow_data().is_err());
+    assert!(copy.try_borrow_mut_data().is_err());
+    assert!(copy.data_len() == Ok(3));
+    assert!(copy.data_is_empty() == Ok(false));
+    drop(data);
+    assert!(copy.try_borrow_mut_data().is_ok());
+}
+
+#[test]
+fn shared_borrows_coexist_and_exclude_a_mutable_borrow() {
+    let info = account();
+    let first = info.try_borrow_data().unwrap();
+    let second = info.try_borrow_data().unwrap();
+    assert!(first[..] == second[..]);
+    assert!(info.try_borrow_mut_data().is_err());
+    drop(first);
+    assert!(info.try_borrow_mut_data().is_err());
+    drop(second);
+    assert!(info.try_borrow_mut_data().is_ok());
+}
+
 #[cfg(not(feature = "pinocchio"))]
 mod borrowed_account {
     use {
@@ -107,12 +133,9 @@ mod borrowed_account {
     }
 
     #[test]
-    fn a_mutable_borrow_makes_the_reads_fail_instead_of_panicking() {
+    fn a_mutable_borrow_makes_a_lamports_read_fail_instead_of_panicking() {
         let info = account(7, &[1, 2, 3]);
-        let _data = info.data.borrow_mut();
         let _lamports = info.lamports.borrow_mut();
         assert!(info.lamports().is_err());
-        assert!(info.data_len().is_err());
-        assert!(info.data_is_empty().is_err());
     }
 }

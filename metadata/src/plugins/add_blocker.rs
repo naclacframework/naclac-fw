@@ -97,20 +97,24 @@ pub fn collection_has_add_blocker(info: &UncheckedAccount) -> Result<bool> {
 /// identically on both backends.
 #[cfg(feature = "pinocchio")]
 pub fn asset_has_add_blocker(info: &UncheckedAccount) -> Result<bool> {
-    let asset_view = crate::asset::AssetView::try_from(info)?;
+    let account = crate::core_data::CoreData::borrow(info)?;
+    let asset_view = crate::asset::AssetView::try_from(&account)?;
     let Some(plugin_header_offset) = asset_view.plugin_header_offset() else {
         return Ok(false);
     };
-    Ok(find_plugin_offset(info.data(), plugin_header_offset, plugin_type::ADD_BLOCKER)?.is_some())
+    let data = account.bytes();
+    Ok(find_plugin_offset(data, plugin_header_offset, plugin_type::ADD_BLOCKER)?.is_some())
 }
 
 /// `true` if a `Collection` has an `AddBlocker` plugin attached. Callable
 /// identically on both backends.
 #[cfg(feature = "pinocchio")]
 pub fn collection_has_add_blocker(info: &UncheckedAccount) -> Result<bool> {
-    let collection_view = crate::collection::CollectionView::try_from(info)?;
+    let account = crate::core_data::CoreData::borrow(info)?;
+    let collection_view = crate::collection::CollectionView::try_from(&account)?;
     let Some(plugin_header_offset) = collection_view.plugin_header_offset() else {
         return Ok(false);
     };
-    Ok(find_plugin_offset(info.data(), plugin_header_offset, plugin_type::ADD_BLOCKER)?.is_some())
+    let data = account.bytes();
+    Ok(find_plugin_offset(data, plugin_header_offset, plugin_type::ADD_BLOCKER)?.is_some())
 }

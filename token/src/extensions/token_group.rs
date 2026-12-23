@@ -1,46 +1,14 @@
-// ===========================================================================
-// extensions/token_group.rs — TokenGroup / TokenGroupMember
-// ===========================================================================
-
-//! CPI wrappers for the `spl-token-group-interface` instructions Token-2022
-//! processes directly against a `GroupPointer`/`GroupMemberPointer`-linked
-//! account: `InitializeGroup`, `UpdateGroupMaxSize`, `UpdateGroupAuthority`,
-//! `InitializeMember`. Unlike `TokenMetadata`, both `TokenGroup` and
-//! `TokenGroupMember` are fixed-size Pod structs — no reallocation is ever
-//! needed for any of these instructions. `UpdateGroupMaxSize`/
-//! `InitializeMember` are built via `spl-token-group-interface`'s own real
-//! `instruction::*` constructors; `InitializeGroup`/`UpdateGroupAuthority`
-//! are built directly from that crate's own real structs and
-//! `SPL_DISCRIMINATOR_SLICE` constants instead, since their constructor
-//! functions panic in a way that requires `Debug` and pulls `core::fmt` into
-//! the on-chain binary (see `docs/naclac_token_audit_progress.md` finding #2).
-//!
-//! Both backends: `pinocchio-token-2022` itself covers only the
-//! `GroupPointer`/`GroupMemberPointer` extensions (not the content
-//! instructions they point at), but every instruction here is built as a
-//! data-only `Instruction` value with no `UncheckedAccount` involved, so
-//! `super::invoke_interface_instruction` (`extensions/mod.rs`) can dispatch
-//! it under either backend, same as `token_metadata.rs`. Beyond the
-//! official `anchor-spl` crate's own `token_2022_extensions::token_group`
-//! module (which exposes only
-//! `token_group_initialize`/`token_member_initialize`), this also covers
-//! `UpdateGroupMaxSize`/`UpdateGroupAuthority`, both real,
-//! separately-dispatched interface instructions it omits.
+//! CPI wrappers and `Extension` impls for `spl-token-group-interface` (`TokenGroup`,
+//! `TokenGroupMember`). Instructions are dispatched via `invoke_interface_instruction` on both
+//! runtimes; `InitializeGroup` and `UpdateGroupAuthority` are encoded directly from the interface
+//! structs so the upstream constructors' `Debug`-requiring `.expect(...)` does not pull
+//! `core::fmt` into on-chain binaries.
 
 use {
     super::Extension,
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result},
 };
 
-/// `TokenGroup`/`TokenGroupMember` (`spl_token_group_interface::state`) are
-/// real, already `#[repr(C)]`/`Pod`/`Zeroable` fixed-size structs — unlike
-/// `TokenMetadata`, they fit naclac's own `Extension` trait directly (no
-/// wrapper type needed), so they're read the same way every other extension
-/// in this crate is, via `InterfaceAccount<Mint>::get_extension`. `TYPE`
-/// values (`TokenGroup` = 21, `TokenGroupMember` = 23) verified against
-/// `spl-token-2022-interface`'s real `ExtensionType` enum ordering (both
-/// participate in the same TLV numbering space as every other extension,
-/// confirmed via that crate's own `ExtensionType::get_type_len` match arms).
 impl Extension for spl_token_group_interface::state::TokenGroup {
     const TYPE: u16 = 21;
     const ACCOUNT_TYPE: u8 = 1;
@@ -51,11 +19,8 @@ impl Extension for spl_token_group_interface::state::TokenGroupMember {
     const ACCOUNT_TYPE: u8 = 1;
 }
 
-/// Initializes a `TokenGroup` on an already-allocated, rent-exempt group
-/// account (the mint itself, when `GroupPointer` points at it — see
-/// `initialize_group_pointer` in `group_pointer.rs`). Must be called after
-/// `initialize_mint`/`initialize_mint_signed`, since it assumes the mint it
-/// references is already initialized.
+/// Initializes a `TokenGroup` on an allocated, rent-exempt account after
+/// `initialize_mint(_signed)`.
 pub fn initialize_token_group(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
@@ -85,9 +50,7 @@ pub fn initialize_token_group_signed(
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
     super::validate_token_2022_program(&program)?;
-    // Hand-rolled in place of `spl_token_group_interface::instruction::initialize_group`,
-    // which internally calls `.expect(...)` on the `MaybeNull` conversion below —
-    // see `docs/naclac_token_audit_progress.md` finding #2.
+    // Encoded directly so upstream `initialize_group` does not pull in `core::fmt`.
     let maybe_update_authority =
         solana_nullable::MaybeNull::try_from(update_authority.map(super::ix_addr_ref))
             .unwrap_or_else(|_| panic!("update_authority must not be the zero address"));
@@ -113,8 +76,7 @@ pub fn initialize_token_group_signed(
     super::invoke_interface_instruction(&ix, &accounts, signer_seeds)
 }
 
-/// Updates an already-initialized `TokenGroup`'s max member count. Fails
-/// on-chain if `new_max_size` is below the group's current member count.
+/// Updates a `TokenGroup`'s max member count (fails if below current member count).
 pub fn update_token_group_max_size(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
@@ -142,8 +104,7 @@ pub fn update_token_group_max_size_signed(
     super::invoke_interface_instruction(&ix, &accounts, signer_seeds)
 }
 
-/// Updates a `TokenGroup`'s update authority. `new_authority` of `None`
-/// permanently removes update authority from the group.
+/// Updates a `TokenGroup`'s update authority (`None` removes it permanently).
 pub fn update_token_group_authority(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
@@ -161,9 +122,7 @@ pub fn update_token_group_authority_signed(
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
     super::validate_token_2022_program(&program)?;
-    // Hand-rolled in place of `spl_token_group_interface::instruction::update_group_authority`,
-    // which internally calls `.expect(...)` on the `MaybeNull` conversion below —
-    // see `docs/naclac_token_audit_progress.md` finding #2.
+    // Encoded directly so upstream `update_group_authority`'s `.expect(...)` skips `core::fmt`.
     let maybe_new_authority =
         solana_nullable::MaybeNull::try_from(new_authority.map(super::ix_addr_ref))
             .unwrap_or_else(|_| panic!("new_authority must not be the zero address"));
@@ -187,10 +146,6 @@ pub fn update_token_group_authority_signed(
     super::invoke_interface_instruction(&ix, &accounts, signer_seeds)
 }
 
-/// Bundles `InitializeMember`'s five account handles — keeps
-/// `initialize_token_group_member(_signed)` under
-/// `clippy::too_many_arguments`, the same fix `AtaCpiAccounts`
-/// (`associated_token.rs`) applies to `create`'s own account list.
 pub struct TokenGroupMemberInitializeAccounts<'a> {
     pub member: CpiHandleMut<'a>,
     pub member_mint: CpiHandle<'a>,
@@ -199,12 +154,8 @@ pub struct TokenGroupMemberInitializeAccounts<'a> {
     pub group_update_authority: CpiHandle<'a>,
 }
 
-/// Initializes a `TokenGroupMember` on an already-allocated, rent-exempt
-/// member account (the member mint itself, when `GroupMemberPointer` points
-/// at it — see `initialize_group_member_pointer` in
-/// `group_member_pointer.rs`), incrementing `group`'s member count. Must be
-/// called after `initialize_mint`/`initialize_mint_signed` for the member
-/// mint, and after `initialize_token_group` for the group it joins.
+/// Initializes a `TokenGroupMember` on an allocated, rent-exempt account after
+/// `initialize_mint(_signed)` and `initialize_token_group`.
 pub fn initialize_token_group_member(
     program: CpiHandle<'_>,
     accounts: TokenGroupMemberInitializeAccounts<'_>,

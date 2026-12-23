@@ -55,10 +55,15 @@ fn field_loader(
         init_cpi::generate_init_cpi(field, fields)
     };
 
-    let loader_fn = if field.is_mut && field.init_config.is_none() && !field.is_init_if_needed {
-        quote! { <#ty as naclac_lang::prelude::NaclacAccount>::try_from_mut }
+    let load_call = if field.is_alias {
+        quote! {
+            // SAFETY: `unsafe(alias)` on the field is the author's promise to uphold this.
+            unsafe { <#ty as naclac_lang::prelude::NaclacAccount>::try_from_alias(info, #idx) }?
+        }
+    } else if field.is_mut {
+        quote! { <#ty as naclac_lang::prelude::NaclacAccount>::try_from_mut(info, #idx)? }
     } else {
-        quote! { <#ty as naclac_lang::prelude::NaclacAccount>::try_from }
+        quote! { <#ty as naclac_lang::prelude::NaclacAccount>::try_from(info, #idx)? }
     };
     // Plain `Signer` relies on the pinocchio declared-account walk's `IS_SIGNER` check.
     let is_plain_signer = matches!(
@@ -80,11 +85,11 @@ fn field_loader(
             // unless its account is a signer.
             let __loaded = unsafe { <#ty>::from_verified_signer(info) };
             #[cfg(feature = "solana")]
-            let __loaded = #loader_fn(info, #idx)?;
+            let __loaded = #load_call;
             __loaded
         }}
     } else {
-        quote! { #loader_fn(info, #idx)? }
+        load_call
     };
     // `Option<T>` uses `*program_id` as the absent sentinel; skip checks when absent.
     if field.is_optional && field.pda_seed.is_some() {

@@ -126,7 +126,7 @@ fn invoke_group_relationship_pinocchio(
     handles[2] = authority_handle;
     handles[3] = accounts.system_program;
     for (i, item) in items.iter().enumerate() {
-        handles[FIXED_ACCOUNTS + i] = item.info.to_cpi_handle();
+        handles[FIXED_ACCOUNTS + i] = item.as_handle();
     }
     crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles[..total], signer_seeds)
 }
@@ -188,7 +188,7 @@ fn invoke_group_relationship_solana(
     cpi_accounts.push(CpiHandle::from(accounts.payer));
     cpi_accounts.push(accounts.authority.unwrap_or(program));
     cpi_accounts.push(accounts.system_program);
-    cpi_accounts.extend(items.iter().map(|h| h.info.to_cpi_handle()));
+    cpi_accounts.extend(items.iter().map(CpiHandleMut::as_handle));
     cpi_accounts.push(program);
     crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
 }

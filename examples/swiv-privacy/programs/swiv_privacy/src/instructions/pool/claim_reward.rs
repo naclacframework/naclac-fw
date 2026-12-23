@@ -145,7 +145,7 @@ pub fn claim_reward(ctx: Context<ClaimReward>) -> Result {
             &mut accounts.treasury_token_account,
             &mut accounts.sponsor,
         )?;
-        close_pool_account(&accounts.pool, &accounts.sponsor)?;
+        close_pool_account(&mut accounts.pool,&accounts.sponsor)?;
     }
 
     Ok(())

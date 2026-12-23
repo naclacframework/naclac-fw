@@ -318,7 +318,8 @@ unsafe impl Sync for AccountCursor {}
 ///
 /// # Safety
 ///
-/// `input` must be the loader's raw input buffer and `num_accounts` must match `input[0..8]`.
+/// `input` must be the loader's raw input buffer and `num_accounts` must match `input[0..8]`. No
+/// account data may be borrowed: a borrow overwrites the duplicate marker this walk reads.
 #[inline(always)]
 pub unsafe fn skip_accounts(input: *mut u8, num_accounts: usize) -> *mut u8 {
     let mut ptr = input.add(size_of::<u64>());
@@ -339,7 +340,8 @@ pub unsafe fn skip_accounts(input: *mut u8, num_accounts: usize) -> *mut u8 {
 ///
 /// # Safety
 ///
-/// `input` must be the loader's buffer; `num_accounts` must equal `*(input as *const u64)`.
+/// `input` must be the loader's buffer; `num_accounts` must equal `*(input as *const u64)`. No
+/// account data may be borrowed, as for [`skip_accounts`].
 #[inline(always)]
 pub unsafe fn parse_ix_context(
     input: *mut u8,

@@ -1,13 +1,4 @@
-// ===========================================================================
-// extensions/permanent_delegate.rs — PermanentDelegate
-// ===========================================================================
-
-//! `PermanentDelegate` (mint extension), plus its only CPI —
-//! `initialize_permanent_delegate`. Confirmed at full parity with
-//! anchor-spl-v2's own `token_2022_extensions::permanent_delegate` module,
-//! which exposes nothing beyond its own initializer either: the delegate
-//! acts through the ordinary `transfer`/`burn` CPIs once set, no dedicated
-//! action CPI exists in the real protocol.
+//! `PermanentDelegate` mint extension and `initialize_permanent_delegate`.
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::prelude::vec;
@@ -18,13 +9,7 @@ use {
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
-/// Raw Token-2022 `PermanentDelegate` mint extension (32 bytes): an optional
-/// authority that can `Transfer`/`Burn` from *any* account holding this
-/// mint's tokens, without needing that account's own approval — the mint's
-/// declared permanent delegate, distinct from any per-account `Approve`
-/// delegate. Layout verified against
-/// `spl-token-2022-interface::extension::permanent_delegate::PermanentDelegate`'s
-/// real field (a single `OptionalNonZeroAddress`).
+/// Raw 32-byte `PermanentDelegate` extension (optional authority to transfer/burn any account).
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct PermanentDelegate(pub [u8; 32]);
@@ -42,17 +27,8 @@ impl PermanentDelegate {
     }
 }
 
-/// Initializes the `PermanentDelegate` extension on a not-yet-initialized
-/// mint. Must be called before `initialize_mint`/`initialize_mint_signed` —
-/// Token-2022 rejects extension-initialize instructions on an already-
-/// initialized mint. Unlike `TransferFeeConfig`'s/`TransferHook`'s
-/// authorities, `delegate` is not optional here: the real
-/// `InitializePermanentDelegate` instruction always takes a concrete pubkey,
-/// verified against `spl-token-2022-interface`'s real
-/// `TokenInstruction::InitializePermanentDelegate { delegate: Address }`
-/// (discriminant `35`, no presence tag, 32 raw bytes), and independently
-/// cross-checked against `pinocchio-token-2022`'s own
-/// `InitializePermanentDelegate::invoke` — both agree.
+/// Initializes `PermanentDelegate` on a mint. Must be called before `initialize_mint(_signed)`.
+/// Wire encoding: discriminant `35` followed by a non-optional 32-byte `delegate`.
 pub fn initialize_permanent_delegate(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

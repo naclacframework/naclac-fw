@@ -24,14 +24,9 @@
 //! rather than building a CPI that would fail on-chain. The PDA-payer mode
 //! needs the *same* underlying account referenced twice in one
 //! instruction — once read-only as `asset_signer`, once writable as
-//! `payer` (the fee is subtracted from it) — which is safe here: the real
-//! `solana_program::invoke_signed`'s own safety check only takes
-//! sequential, transient borrows (one `AccountMeta` at a time, each
-//! immediately dropped before the next), never two overlapping ones, and
-//! `CpiHandle`/`CpiHandleMut`'s `info` field is `pub`, so a second handle
-//! for the same account is built by cloning it directly — the exact
-//! pattern the real processor itself uses (`ctx.accounts.payer.clone()`)
-//! for this same "same account, two roles" case.
+//! `payer` (the fee is subtracted from it) — which is safe here: the CPI
+//! borrow check looks at one account at a time and holds nothing between
+//! them, so two handles for the same account do not conflict.
 
 use crate::prelude::*;
 
@@ -75,12 +70,6 @@ pub struct ExecuteAssetAccounts<'a> {
     pub target_program: CpiHandle<'a>,
 }
 
-/// Duplicates an `UncheckedAccount` for the "same account, two roles" case (see
-/// this file's header).
-fn clone_unchecked_account(info: &UncheckedAccount) -> UncheckedAccount {
-    *info
-}
-
 /// Runs `instruction_data` as a CPI to `accounts.target_program`, signed by
 /// the asset's own derived PDA, via a real `ExecuteV1` CPI.
 pub fn execute_signed(
@@ -100,10 +89,7 @@ pub fn execute_signed(
     let (payer_handle_mut, payer_is_signer): (CpiHandleMut<'_>, bool) = match accounts.payer {
         ExecutePayer::Wallet(handle) => (handle, true),
         ExecutePayer::AssetSignerPda => (
-            CpiHandleMut {
-                info: clone_unchecked_account(&accounts.asset_signer.info),
-                _phantom: core::marker::PhantomData,
-            },
+            CpiHandleMut::new(accounts.asset_signer.info),
             false,
         ),
     };

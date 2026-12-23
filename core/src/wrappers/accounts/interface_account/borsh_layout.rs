@@ -11,7 +11,6 @@ use {
 };
 
 /// Borsh `InterfaceAccount<T>`: accepts any owner in `T::OWNERS`, skipping `T::validate_account`.
-#[derive(Clone)]
 pub struct InterfaceAccount<T: BorshDeserialize + BorshSerialize + crate::wrappers::Discriminator> {
     pub info: UncheckedAccount,
     pub data: T,
@@ -60,6 +59,13 @@ impl<
         Self::try_from(info, index)
     }
 
+    /// Runs `f` on the account. This layout holds no borrow of the data between calls, so there
+    /// is none to release.
+    #[inline(always)]
+    pub fn with_borrow_released<R>(&mut self, f: impl FnOnce(&UncheckedAccount) -> R) -> R {
+        f(&self.info)
+    }
+
     /// Re-checks owner and re-deserializes `self.info` (call after a CPI that may modify it).
     pub fn reload(&mut self) -> Result<()> {
         super::owner_check::check_interface_owner::<T>(&self.info)
@@ -85,6 +91,9 @@ impl<
     }
 
     pub fn exit(&self) -> Result<()> {
+        if !self.data.within_max_len() {
+            return Err(NaclacError::CapacityExceeded.err(self.index));
+        }
         let mut data = self.info.try_borrow_mut_data()?;
         let disc_len = T::DISCRIMINATOR.len();
         let (discriminator, mut writer) = data

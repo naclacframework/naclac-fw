@@ -4,25 +4,23 @@ use {
     super::*,
     crate::prelude::{Address, CpiHandle, ProgramError, UncheckedAccount, UncheckedAccountData},
     alloc::{boxed::Box, rc::Rc, vec},
-    core::{cell::RefCell, marker::PhantomData},
+    core::cell::RefCell,
     solana_instruction::{AccountMeta, Instruction},
 };
 
 fn handle(key: u8) -> CpiHandle<'static> {
     let data: &'static mut [u8] = Box::leak(Box::new([0u8; 4]));
-    CpiHandle {
-        info: UncheckedAccount::from_data(Box::leak(Box::new(UncheckedAccountData {
-            key: Box::leak(Box::new(Address::new_from_array([key; 32]))),
-            lamports: Rc::new(RefCell::new(Box::leak(Box::new(1u64)))),
-            data: Rc::new(RefCell::new(data)),
-            owner: Box::leak(Box::new(Address::new_from_array([0xAA; 32]))),
-            _unused: 0,
-            is_signer: false,
-            is_writable: true,
-            executable: false,
-        }))),
-        _phantom: PhantomData,
-    }
+    let account = UncheckedAccountData {
+        key: Box::leak(Box::new(Address::new_from_array([key; 32]))),
+        lamports: Rc::new(RefCell::new(Box::leak(Box::new(1u64)))),
+        data: Rc::new(RefCell::new(data)),
+        owner: Box::leak(Box::new(Address::new_from_array([0xAA; 32]))),
+        _unused: 0,
+        is_signer: false,
+        is_writable: true,
+        executable: false,
+    };
+    CpiHandle::new(UncheckedAccount::from_data(Box::leak(Box::new(account))))
 }
 
 fn account(handle: CpiHandle<'static>, is_writable: bool) -> CpiAccount<'static> {

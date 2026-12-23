@@ -91,7 +91,7 @@ pub trait TokenCpi {
         B: ToCpiHandleMut<'a>,
         C: ToCpiHandle<'a>;
 
-    /// Permissionless (no authority to sign for) — no `_signed` counterpart.
+    /// Permissionless (no authority to sign for); no `_signed` counterpart.
     fn sync_native<'a, A>(&self, accounts: SyncNativeAccounts<'a, A>) -> Result<()>
     where
         A: ToCpiHandleMut<'a>;

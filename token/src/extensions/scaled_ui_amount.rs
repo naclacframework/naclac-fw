@@ -1,15 +1,4 @@
-// ===========================================================================
-// extensions/scaled_ui_amount.rs — ScaledUiAmountConfig
-// ===========================================================================
-
-//! `ScaledUiAmountConfig` (mint extension), plus every CPI naclac-token
-//! supports against it: `initialize_scaled_ui_amount_config`/
-//! `update_scaled_ui_amount_multiplier`. Present in neither the official
-//! `anchor-spl` crate nor the local pinocchio-native `anchor-spl-v2` —
-//! confirmed by a crate-wide search of both — so there is no existing
-//! parity target; this mirrors `InterestBearingConfig`'s own shape (an
-//! authority plus a current/scheduled value pair), the closest real
-//! precedent in this crate for a scheduled-value mint extension.
+//! `ScaledUiAmountConfig` mint extension and its initialize/update CPIs.
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::prelude::vec;
@@ -20,15 +9,8 @@ use {
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
-/// Raw Token-2022 `ScaledUiAmountConfig` mint extension (56 bytes): the
-/// authority allowed to change the multiplier, the current multiplier, and
-/// a scheduled next multiplier plus the timestamp it takes effect at.
-/// Layout verified against
-/// `spl-token-2022-interface::extension::scaled_ui_amount::ScaledUiAmountConfig`'s
-/// real field order/sizes (`authority: MaybeNull<Address>` (32),
-/// `multiplier: PodF64` (8), `new_multiplier_effective_timestamp: UnixTimestamp`
-/// (8), `new_multiplier: PodF64` (8)) — `multiplier`/`new_multiplier` are
-/// raw little-endian `f64` bytes, not a naclac-invented encoding.
+/// Raw 56-byte `ScaledUiAmountConfig` extension (`authority`, `multiplier`, `new_timestamp`,
+/// `new_multiplier`; multipliers are LE `f64`).
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct ScaledUiAmountConfig(pub [u8; 56]);
@@ -67,16 +49,9 @@ impl ScaledUiAmountConfig {
     }
 }
 
-/// Initializes the `ScaledUiAmountConfig` extension on a not-yet-initialized
-/// mint. Must be called before `initialize_mint`/`initialize_mint_signed`,
-/// same as the other extension initializers. Instruction encoding (top-level
-/// discriminant `43` = `ScaledUiAmountExtension`, sub-discriminant `0` =
-/// `Initialize`, then `authority` as a fixed 32 bytes (all-zero meaning
-/// `None`) followed by `multiplier` as 8 raw little-endian `f64` bytes)
-/// verified against `spl-token-2022-interface`'s real
-/// `ScaledUiAmountMintInstruction::Initialize`/`initialize`, cross-checked
-/// against `pinocchio-token-2022`'s own
-/// `extensions::scaled_ui_amount::Initialize::invoke`.
+/// Initializes `ScaledUiAmountConfig` on a mint. Must be called before
+/// `initialize_mint(_signed)`. Wire encoding: `[43, 0]`, 32-byte `authority` (zero = `None`),
+/// LE `f64` `multiplier`.
 pub fn initialize_scaled_ui_amount_config(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -125,22 +100,9 @@ pub fn initialize_scaled_ui_amount_config_signed(
     }
 }
 
-/// Updates an already-initialized mint's multiplier, scheduled to take
-/// effect at `effective_timestamp` (immediately, if already in the past).
-/// Signed by the mint's multiplier authority. Instruction encoding
-/// (top-level discriminant `43`, sub-discriminant `1` = `UpdateMultiplier`,
-/// then `multiplier` as 8 raw little-endian `f64` bytes followed by
-/// `effective_timestamp` as 8 raw little-endian bytes) verified against
-/// `spl-token-2022-interface`'s real
-/// `ScaledUiAmountMintInstruction::UpdateMultiplier`/`update_multiplier`,
-/// cross-checked against `pinocchio-token-2022`'s own
-/// `extensions::scaled_ui_amount::UpdateMultiplier::invoke_signed`.
-///
-/// Doesn't go through `pinocchio-token-2022`'s own `UpdateMultiplier`
-/// struct — it's generic over a multisig-signer type, and naclac-token
-/// supports only a single fixed authority everywhere else (see
-/// `transfer_fee.rs`'s own note on the same tradeoff for its ongoing-action
-/// CPIs). The raw `InstructionView` is hand-built instead.
+/// Schedules a new UI multiplier at `effective_timestamp` (signed by the multiplier authority).
+/// Wire encoding: `[43, 1]`, LE `f64` `multiplier`, LE `i64` `effective_timestamp`.
+/// Builds raw `InstructionView` on pinocchio to avoid multisig generics.
 pub fn update_scaled_ui_amount_multiplier(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

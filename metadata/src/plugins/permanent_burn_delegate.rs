@@ -113,12 +113,13 @@ pub fn collection_has_permanent_burn_delegate(info: &UncheckedAccount) -> Result
 /// Callable identically on both backends.
 #[cfg(feature = "pinocchio")]
 pub fn asset_has_permanent_burn_delegate(info: &UncheckedAccount) -> Result<bool> {
-    let asset_view = crate::asset::AssetView::try_from(info)?;
+    let account = crate::core_data::CoreData::borrow(info)?;
+    let asset_view = crate::asset::AssetView::try_from(&account)?;
     let Some(plugin_header_offset) = asset_view.plugin_header_offset() else {
         return Ok(false);
     };
     Ok(find_plugin_offset(
-        info.data(),
+        account.bytes(),
         plugin_header_offset,
         plugin_type::PERMANENT_BURN_DELEGATE,
     )?
@@ -129,12 +130,13 @@ pub fn asset_has_permanent_burn_delegate(info: &UncheckedAccount) -> Result<bool
 /// Callable identically on both backends.
 #[cfg(feature = "pinocchio")]
 pub fn collection_has_permanent_burn_delegate(info: &UncheckedAccount) -> Result<bool> {
-    let collection_view = crate::collection::CollectionView::try_from(info)?;
+    let account = crate::core_data::CoreData::borrow(info)?;
+    let collection_view = crate::collection::CollectionView::try_from(&account)?;
     let Some(plugin_header_offset) = collection_view.plugin_header_offset() else {
         return Ok(false);
     };
     Ok(find_plugin_offset(
-        info.data(),
+        account.bytes(),
         plugin_header_offset,
         plugin_type::PERMANENT_BURN_DELEGATE,
     )?

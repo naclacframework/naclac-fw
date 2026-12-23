@@ -1,53 +1,13 @@
-// ===========================================================================
-// extensions/token_metadata.rs — TokenMetadata (spl-token-metadata-interface)
-// ===========================================================================
-
-//! CPI wrappers for the `spl-token-metadata-interface` instructions
-//! Token-2022 processes directly against a `MetadataPointer`-linked metadata
-//! account: `Initialize`, `UpdateField`, `RemoveKey`, `UpdateAuthority`,
-//! `Emit`. Each instruction's account list is built here directly, and its
-//! data payload uses `spl-token-metadata-interface`'s own real
-//! `Initialize`/`UpdateField`/`RemoveKey`/`UpdateAuthority`/`Emit` structs and
-//! `SPL_DISCRIMINATOR_SLICE` constants, Borsh-serialized via
-//! `pack_metadata_instruction` below rather than that crate's own
-//! `instruction::*` constructor functions or `TokenMetadataInstruction::pack()`
-//! — both panic in a way that requires `Debug` and pulls `core::fmt` into the
-//! on-chain binary (see `docs/naclac_token_audit_progress.md` finding #3).
-//!
-//! `UpdateField`/`RemoveKey` may grow or shrink the metadata account;
-//! Token-2022's own processor (`extension::token_metadata::processor`)
-//! reallocs it directly via `AccountInfo::resize` as part of handling the
-//! instruction — callers don't pass a payer or `system_program` to any of
-//! these CPIs, and none is needed. `resize` only changes the account's data
-//! length, not its lamports, and Solana only checks rent-exemption once, at
-//! the end of the transaction — so the account must already hold enough
-//! lamports to stay rent-exempt at whatever size it may grow to, funded
-//! up front (e.g. by over-funding at `create_account` time), since there's
-//! no other lamport source available mid-instruction here.
-//!
-//! Both backends: `pinocchio-token-2022` itself covers only the
-//! `MetadataPointer` extension (not the content instructions it points at),
-//! but every instruction here is built as a data-only `Instruction` value
-//! with no `UncheckedAccount` involved, so `super::invoke_interface_instruction`
-//! (`extensions/mod.rs`) can dispatch it under either backend — see that
-//! function's own doc comment for how the pinocchio conversion is verified
-//! safe. Beyond the official `anchor-spl` crate's own
-//! `token_2022_extensions::token_metadata` module (which exposes only
-//! `initialize`/`update_authority`/`update_field`), this also covers
-//! `RemoveKey`/`Emit`, both real, separately-dispatched interface
-//! instructions it omits.
+//! CPI wrappers for `spl-token-metadata-interface` (`Initialize`, `UpdateField`, `RemoveKey`,
+//! `UpdateAuthority`, `Emit`), dispatched via `invoke_interface_instruction` on both runtimes.
+//! `UpdateField` and `RemoveKey` resize the metadata account in place without a payer, so it must
+//! be pre-funded for rent exemption at its maximum size.
 
 use crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result, String};
 pub use spl_token_metadata_interface::state::Field;
 
-/// Borsh-serializes `data`, prefixed by its real `SPL_DISCRIMINATOR_SLICE` —
-/// replicates exactly what `spl_token_metadata_interface::instruction::TokenMetadataInstruction::pack()`
-/// produces, without going through it: that function calls
-/// `borsh::to_vec(data).unwrap()` internally, which requires `Debug` on
-/// borsh's `io::Error` and pulls `core::fmt` into the on-chain binary (see
-/// `docs/naclac_token_audit_progress.md` finding #3). `data`'s own real,
-/// unmodified struct and derived `BorshSerialize` impl are used here — only
-/// the panic path changes.
+/// Borsh-serializes `data` with its `SPL_DISCRIMINATOR_SLICE` without `TokenMetadataInstruction`'s
+/// `.unwrap()`, avoiding `core::fmt` in on-chain binaries.
 fn pack_metadata_instruction<T>(data: &T) -> crate::prelude::Vec<u8>
 where
     T: borsh::BorshSerialize + spl_discriminator::SplDiscriminate,
@@ -59,21 +19,14 @@ where
     buf
 }
 
-/// Bundles `TokenMetadata::Initialize`'s three string fields — keeps
-/// `initialize_token_metadata(_signed)` under `clippy::too_many_arguments`
-/// alongside its five account handles, the same fix `CheckedTransferParams`
-/// (`token.rs`) applies to `transfer_checked`'s own instruction data.
 pub struct TokenMetadataInitializeParams {
     pub name: String,
     pub symbol: String,
     pub uri: String,
 }
 
-/// Initializes a `TokenMetadata` TLV entry on an already-allocated,
-/// rent-exempt metadata account (the mint itself, when `MetadataPointer`
-/// points at it — see `initialize_metadata_pointer` in `metadata_pointer.rs`).
-/// Must be called after `initialize_mint`/`initialize_mint_signed`, since it
-/// assumes the mint it references is already initialized.
+/// Initializes `TokenMetadata` on an allocated, rent-exempt account after
+/// `initialize_mint(_signed)`.
 pub fn initialize_token_metadata(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
@@ -125,9 +78,7 @@ pub fn initialize_token_metadata_signed(
     super::invoke_interface_instruction(&ix, &accounts, signer_seeds)
 }
 
-/// Overwrites (or creates, if absent) one field of an already-initialized
-/// `TokenMetadata` entry. `field` selects `name`/`symbol`/`uri`, or an
-/// arbitrary `additional_metadata` key via `Field::Key`.
+/// Sets or replaces a base field or `Field::Key` entry in `TokenMetadata`.
 pub fn update_token_metadata_field(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
@@ -160,10 +111,7 @@ pub fn update_token_metadata_field_signed(
     super::invoke_interface_instruction(&ix, &accounts, signer_seeds)
 }
 
-/// Removes a key from `TokenMetadata`'s `additional_metadata`. Only applies
-/// to additional keys, not the base `name`/`symbol`/`uri` fields. If
-/// `idempotent` is `false`, the underlying instruction errors when `key`
-/// isn't present.
+/// Removes a key from `additional_metadata` (errors if absent when `idempotent` is `false`).
 pub fn remove_token_metadata_key(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
@@ -196,8 +144,7 @@ pub fn remove_token_metadata_key_signed(
     super::invoke_interface_instruction(&ix, &accounts, signer_seeds)
 }
 
-/// Updates `TokenMetadata`'s update authority. `new_authority` of `None`
-/// permanently removes update authority from the metadata.
+/// Updates `TokenMetadata`'s update authority (`None` removes it permanently).
 pub fn update_token_metadata_authority(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
@@ -230,9 +177,7 @@ pub fn update_token_metadata_authority_signed(
     super::invoke_interface_instruction(&ix, &accounts, signer_seeds)
 }
 
-/// Emits `TokenMetadata` as return data (`set_return_data`), scoped to the
-/// `[start, end)` byte range of its Borsh encoding when given. Requires no
-/// signer — `metadata` is read-only.
+/// Emits `TokenMetadata` as return data, optionally sliced to `[start, end)`. No signer needed.
 pub fn emit_token_metadata(
     program: CpiHandle<'_>,
     metadata: CpiHandle<'_>,

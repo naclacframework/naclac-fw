@@ -1,34 +1,28 @@
-//! The `token::`, `mint::` and `associated_token::` account constraints, one
-//! module per namespace, each exporting the `Args`, `Constraint` and `RULES`
-//! that `#[derive(Accounts)]` calls (see `naclac_core::constraint`). Kept out
-//! of every prelude so the module names cannot collide with a program's own.
+//! The `token::`, `mint::`, and `associated_token::` account constraints used by
+//! `#[derive(Accounts)]`. Kept out of preludes so module names do not shadow user modules.
 
 use crate::prelude::{
     Address, NaclacError, UncheckedAccount, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
 };
 
-/// Binds `$info: UncheckedAccount` and `$data: &[u8]` (the account's raw data) for
-/// the statements that follow, in the calling function (a borrow failure
-/// returns from it). The constraints here check the fixed SPL layout on the
-/// bytes, so they work on any field whose account data can be read, whatever
-/// its declared type.
+/// Binds `$info: UncheckedAccount` and `$data: &[u8]`; returns early on borrow failure.
 macro_rules! account_data {
     ($account:expr => $info:ident, $data:ident) => {
         let $info = $crate::wrappers::ToUncheckedAccount::to_unchecked_account($account);
-        #[cfg(not(feature = "pinocchio"))]
-        let borrowed = $info
-            .try_borrow_data()
-            .map_err(|_| $crate::prelude::NaclacError::AccountBorrowFailed)?;
-        #[cfg(not(feature = "pinocchio"))]
-        let $data: &[u8] = &borrowed;
-        #[cfg(feature = "pinocchio")]
-        let $data = $info.data();
+        let borrowed;
+        let $data: &[u8] = match $crate::wrappers::NaclacAccount::held_data($account) {
+            Some(held) => held,
+            None => {
+                borrowed = $info
+                    .try_borrow_data()
+                    .map_err(|_| $crate::prelude::NaclacError::AccountBorrowFailed)?;
+                &borrowed
+            }
+        };
     };
 }
 
-/// Errors unless `info` is owned by the Token or Token-2022 program. The
-/// layout checks read raw bytes, which prove nothing about an account any
-/// other program could have written.
+/// Fails with `ConstraintOwner` unless `info` is owned by Token or Token-2022.
 #[inline(always)]
 fn require_token_program_owner(info: &UncheckedAccount) -> core::result::Result<(), NaclacError> {
     let owner = crate::prelude::Owner::program_owner(info);
@@ -38,10 +32,8 @@ fn require_token_program_owner(info: &UncheckedAccount) -> core::result::Result<
     Ok(())
 }
 
-/// Errors unless `info` is owned by `token_program`, when a token program is
-/// named. Callers run it before any check that reads the account's data or
-/// tests its owner against the Token programs, so a named program that does
-/// not own the account is always reported as `ProgramIdMismatch`.
+/// Fails with `ProgramIdMismatch` when `token_program` is given and does not own `info`.
+/// Must run before data or generic Token-owner checks.
 #[inline(always)]
 fn require_owned_by(
     info: &UncheckedAccount,
@@ -56,8 +48,7 @@ fn require_owned_by(
     Ok(())
 }
 
-/// The address of `token_program`, which must be the Token or Token-2022
-/// program: the owner of an account created for one of these namespaces.
+/// Returns `token_program`'s address if it is Token or Token-2022, else `ProgramIdMismatch`.
 #[inline(always)]
 fn token_program_address(
     token_program: Option<&UncheckedAccount>,
@@ -72,10 +63,7 @@ fn token_program_address(
     Ok(address)
 }
 
-/// `token::mint` / `token::authority` on a token account: its stored mint and
-/// owner must equal the given accounts. `token_program` is the program a
-/// created account is assigned to. An account whose type does not already
-/// prove its owner must be owned by the Token or Token-2022 program.
+/// `token::mint` / `token::authority` / `token::token_program` constraint for token accounts.
 pub mod token {
     use {
         super::{require_owned_by, require_token_program_owner, token_program_address},
@@ -147,18 +135,9 @@ pub mod token {
             };
             // `InitializeAccount3` takes no signer, so the account's seeds are not forwarded.
             initialize_account_with_owner_signed(
-                CpiHandle {
-                    info: token_program,
-                    _phantom: core::marker::PhantomData,
-                },
-                CpiHandleMut {
-                    info: *account,
-                    _phantom: core::marker::PhantomData,
-                },
-                CpiHandle {
-                    info: mint,
-                    _phantom: core::marker::PhantomData,
-                },
+                CpiHandle::new(token_program),
+                CpiHandleMut::new(*account),
+                CpiHandle::new(mint),
                 authority,
                 &[],
             )
@@ -166,11 +145,7 @@ pub mod token {
     }
 }
 
-/// `mint::decimals` / `mint::authority` / `mint::freeze_authority` on a mint:
-/// its stored decimals and authorities must equal the given values (an
-/// authority key fails on a mint whose authority is unset). `token_program` is
-/// the program a created mint is assigned to. A mint whose type does not
-/// already prove its owner must be owned by the Token or Token-2022 program.
+/// `mint::decimals` / `mint::authority` / `mint::freeze_authority` / `mint::token_program`.
 pub mod mint {
     use {
         super::{require_owned_by, require_token_program_owner, token_program_address},
@@ -246,14 +221,8 @@ pub mod mint {
             };
             // `InitializeMint2` takes no signer, so the account's seeds are not forwarded.
             initialize_mint_signed(
-                CpiHandle {
-                    info: token_program,
-                    _phantom: core::marker::PhantomData,
-                },
-                CpiHandleMut {
-                    info: *account,
-                    _phantom: core::marker::PhantomData,
-                },
+                CpiHandle::new(token_program),
+                CpiHandleMut::new(*account),
                 decimals,
                 authority,
                 args.freeze_authority.as_ref(),
@@ -263,13 +232,7 @@ pub mod mint {
     }
 }
 
-/// `associated_token::mint` / `associated_token::authority` (and optionally
-/// `associated_token::bump`) on an associated token account: its stored mint
-/// and owner must equal the given accounts, it must be owned by
-/// `token_program`, and its address must be the associated token address of
-/// (authority, token program, mint), using `bump` when given and otherwise
-/// searching for it. A created account is made by the Associated Token
-/// program, which derives and checks the address itself.
+/// `associated_token::mint` / `authority` / `bump` / `token_program` / `associated_token_program`.
 pub mod associated_token {
     use {
         super::token_program_address,
@@ -368,35 +331,14 @@ pub mod associated_token {
                 return Err(NaclacError::ProgramIdMismatch.err(index));
             }
 
-            let program = CpiHandle {
-                info: program,
-                _phantom: core::marker::PhantomData,
-            };
+            let program = CpiHandle::new(program);
             let accounts = AtaCpiAccounts {
-                payer: CpiHandleMut {
-                    info: creation.payer,
-                    _phantom: core::marker::PhantomData,
-                },
-                associated_token: CpiHandleMut {
-                    info: creation.account,
-                    _phantom: core::marker::PhantomData,
-                },
-                authority: CpiHandle {
-                    info: authority,
-                    _phantom: core::marker::PhantomData,
-                },
-                mint: CpiHandle {
-                    info: mint,
-                    _phantom: core::marker::PhantomData,
-                },
-                system_program: CpiHandle {
-                    info: creation.system_program,
-                    _phantom: core::marker::PhantomData,
-                },
-                token_program: CpiHandle {
-                    info: token_program,
-                    _phantom: core::marker::PhantomData,
-                },
+                payer: CpiHandleMut::new(creation.payer),
+                associated_token: CpiHandleMut::new(creation.account),
+                authority: CpiHandle::new(authority),
+                mint: CpiHandle::new(mint),
+                system_program: CpiHandle::new(creation.system_program),
+                token_program: CpiHandle::new(token_program),
             };
             match creation.extra_accounts {
                 Some(extra_accounts) => create_idempotent_with_extra_accounts_signed(

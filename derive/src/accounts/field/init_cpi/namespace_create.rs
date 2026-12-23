@@ -78,9 +78,11 @@ pub(super) fn tokens(ctx: &InitCtx, namespace: &Namespace, create: &Create) -> T
                 .map(|expr| {
                     let account_ref = get_account_reference(expr, all_fields);
                     quote! {
-                        naclac_lang::prelude::CpiHandle {
-                            info: naclac_lang::prelude::ToUncheckedAccount::to_unchecked_account(#account_ref),
-                            _phantom: core::marker::PhantomData,
+                        // SAFETY: the fields are still being loaded, so nothing refers to their data.
+                        unsafe {
+                            naclac_lang::prelude::CpiHandle::new_lent(
+                                naclac_lang::prelude::ToUncheckedAccount::to_unchecked_account(#account_ref),
+                            )
                         }
                     }
                 })

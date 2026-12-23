@@ -1,11 +1,4 @@
-// ===========================================================================
-// associated_token.rs — Associated Token Program CPI helpers
-// ===========================================================================
-
-//! # Associated Token Program CPI Abstractions
-//!
-//! Provides dual-backend wrappers for invoking the SPL Associated Token Program.
-//! Enforces borrow-checking via CPI handles.
+//! Dual-backend Associated Token Program CPI helpers and address-derivation checks.
 
 use crate::{
     prelude::{
@@ -15,15 +8,7 @@ use crate::{
     wrappers::{ToAddress, ToCpiHandle, ToCpiHandleMut},
 };
 
-/// Validates the three CPI-target program accounts for a `Create`/
-/// `CreateIdempotent` invocation: `program` must genuinely be the
-/// Associated Token Program, `system_program` the real System program, and
-/// `token_program` either Token or Token-2022 — none of these are checked
-/// anywhere else on this path (unlike `Program<Token>`/`Interface<TokenInterface>`-
-/// typed instruction fields, these are raw `CpiHandle`s with no load-time
-/// validation of their own), so without this a caller could pass an
-/// attacker-controlled program for any of the three and this function would
-/// build and invoke a CPI against it unconditionally.
+/// Validates raw CPI handles for Associated Token, System, and Token/Token-2022 programs.
 fn validate_ata_cpi_programs(
     program: &CpiHandle<'_>,
     system_program: &CpiHandle<'_>,
@@ -44,9 +29,7 @@ fn validate_ata_cpi_programs(
     Ok(())
 }
 
-/// Derives the Associated Token Account address for
-/// `(authority, token_program, mint)` at the given `bump`. Backs the
-/// `associated_token::bump =` constraint when the app supplies the bump.
+/// Derives the ATA address for `(authority, token_program, mint)` at `bump`.
 pub fn derive_ata_address(
     authority: &Address,
     token_program: &Address,
@@ -60,10 +43,7 @@ pub fn derive_ata_address(
     )
 }
 
-/// Validates that `actual` is the canonical Associated Token Account address
-/// for `(authority, token_program, mint)` at `bump`. Backs the
-/// `associated_token::mint =`/`associated_token::authority =`/
-/// `associated_token::bump =` constraint on existing (non-`init`) accounts.
+/// Verifies that `actual` is the ATA for `(authority, token_program, mint)` at `bump`.
 pub fn check_associated_token_address(
     actual: &Address,
     authority: &Address,
@@ -78,12 +58,7 @@ pub fn check_associated_token_address(
     Ok(())
 }
 
-/// Returns the bump at which `actual` is the Associated Token Account address
-/// for `(authority, token_program, mint)`, or `None` if no bump derives it.
-/// Backs the `associated_token::mint =`/`associated_token::authority =`
-/// constraint on existing accounts when no `associated_token::bump =` is
-/// given. Same soundness requirement as `find_bump_for_address`: `actual`'s
-/// owner must already be verified as the token program.
+/// Finds the ATA bump for `actual`; `actual`'s owner must already be verified as a token program.
 pub fn find_associated_token_bump(
     actual: &Address,
     authority: &Address,
@@ -97,12 +72,7 @@ pub fn find_associated_token_bump(
     )
 }
 
-/// Resolved CPI account handles for an Associated Token Program `Create`/
-/// `CreateIdempotent` invocation. Bundles what would otherwise be six
-/// separate parameters into one — the same fix this project's comment
-/// policy calls for on a `clippy::too_many_arguments` warning (see e.g.
-/// `CheckedTransferParams` in `token.rs`), applied here to account handles
-/// rather than instruction data.
+/// CPI account handles for `Create` / `CreateIdempotent`.
 pub struct AtaCpiAccounts<'a> {
     pub payer: CpiHandleMut<'a>,
     pub associated_token: CpiHandleMut<'a>,
@@ -155,26 +125,19 @@ pub fn create_signed(
 
     #[cfg(feature = "pinocchio")]
     {
-        use pinocchio_associated_token_account::instructions::Create as PinocchioCreate;
-
-        let ix = PinocchioCreate {
-            funding_account: &payer.info.view,
-            account: &associated_token.info.view,
-            wallet: &authority.info.view,
-            mint: &mint.info.view,
-            system_program: &system_program.info.view,
-            token_program: &token_program.info.view,
-        };
-
-        invoke_ata_ix(ix, signer_seeds)
+        let handles = [
+            CpiHandle::from(payer),
+            CpiHandle::from(associated_token),
+            authority,
+            mint,
+            system_program,
+            token_program,
+        ];
+        invoke_create(&program, &handles, CREATE, signer_seeds)
     }
 }
 
-/// Like [`create`], but a no-op (instead of erroring) if the associated
-/// token account already exists — the SPL Associated Token Program's own
-/// `CreateIdempotent` instruction, confirmed as what the real `pump_fees`
-/// program uses for `claim_social_fee_pda_v2`'s `associated_recipient` (a
-/// plain `Create` would fail on a recipient's second claim).
+/// Like [`create`], but succeeds as a no-op if the ATA already exists (`CreateIdempotent`).
 pub fn create_idempotent(program: CpiHandle<'_>, accounts: AtaCpiAccounts<'_>) -> Result<()> {
     create_idempotent_signed(program, accounts, &[])
 }
@@ -219,40 +182,22 @@ pub fn create_idempotent_signed(
 
     #[cfg(feature = "pinocchio")]
     {
-        use pinocchio_associated_token_account::instructions::CreateIdempotent as PinocchioCreateIdempotent;
-
-        let ix = PinocchioCreateIdempotent {
-            funding_account: &payer.info.view,
-            account: &associated_token.info.view,
-            wallet: &authority.info.view,
-            mint: &mint.info.view,
-            system_program: &system_program.info.view,
-            token_program: &token_program.info.view,
-        };
-
-        invoke_ata_ix(ix, signer_seeds)
+        let handles = [
+            CpiHandle::from(payer),
+            CpiHandle::from(associated_token),
+            authority,
+            mint,
+            system_program,
+            token_program,
+        ];
+        invoke_create(&program, &handles, CREATE_IDEMPOTENT, signer_seeds)
     }
 }
 
-/// Maximum accounts `create_idempotent_with_extra_accounts_signed` can pad
-/// onto the real `CreateIdempotent` CPI beyond its own six accounts.
 pub const MAX_ATA_CREATE_EXTRA_ACCOUNTS: usize = 4;
 
-/// Same as `create_idempotent_signed`, but appends `extra_accounts` to the
-/// CPI's account list as harmless, functionally-unused pass-through
-/// entries.
-///
-/// Needed whenever a preceding raw (`sub_lamports`/`add_lamports`) lamport
-/// mutation touched `accounts.payer` (or an account whose balance must be
-/// reconciled alongside it, such as the source `payer`'s lamports were
-/// credited from) — see `naclac_token::token::sync_native_with_extra_accounts`
-/// for the full explanation of why: Solana's runtime only reconciles a raw
-/// lamport write into its own tracked bookkeeping for accounts present in
-/// whatever CPI is entered next, so a raw credit to `payer` right before it
-/// pays this CPI's rent is invisible unless the debit side is passed here
-/// too, as `extra_accounts` — the standard Solana "remaining accounts"
-/// idiom, threaded through an inner CPI instead of the top-level
-/// instruction.
+/// Like `create_idempotent_signed`, appending `extra_accounts` so the runtime reconciles prior
+/// raw lamport writes touching `payer` or its funding source during this CPI.
 pub fn create_idempotent_with_extra_accounts_signed(
     program: CpiHandle<'_>,
     accounts: AtaCpiAccounts<'_>,
@@ -329,7 +274,7 @@ pub fn create_idempotent_with_extra_accounts_signed(
         let instruction = ::pinocchio::instruction::InstructionView {
             program_id: &::pinocchio_associated_token_account::ID,
             accounts: ix_accounts,
-            data: &[1u8],
+            data: &[CREATE_IDEMPOTENT],
         };
 
         let payer_handle: CpiHandle<'_> = CpiHandle::from(payer);
@@ -351,34 +296,36 @@ pub fn create_idempotent_with_extra_accounts_signed(
 }
 
 #[cfg(feature = "pinocchio")]
-fn invoke_ata_ix<I: PinocchioAtaInstruction>(
-    ix: I,
+const CREATE: u8 = 0;
+#[cfg(feature = "pinocchio")]
+const CREATE_IDEMPOTENT: u8 = 1;
+
+/// Sends `Create` or `CreateIdempotent`, whose accounts are `[payer, associated token, wallet,
+/// mint, system program, token program]`.
+#[cfg(feature = "pinocchio")]
+fn invoke_create(
+    program: &CpiHandle<'_>,
+    handles: &[CpiHandle<'_>; 6],
+    discriminator: u8,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    ix.invoke_signed(CpiSigner::as_pinocchio(signer_seeds))
-}
+    use ::pinocchio::instruction::InstructionAccount;
 
-#[cfg(feature = "pinocchio")]
-trait PinocchioAtaInstruction {
-    fn invoke_signed(&self, signers: &[::pinocchio::cpi::Signer]) -> Result<()>;
-}
-
-#[cfg(feature = "pinocchio")]
-impl PinocchioAtaInstruction for pinocchio_associated_token_account::instructions::Create<'_> {
-    fn invoke_signed(&self, signers: &[::pinocchio::cpi::Signer]) -> Result<()> {
-        pinocchio_associated_token_account::instructions::Create::invoke_signed(self, signers)
-    }
-}
-
-#[cfg(feature = "pinocchio")]
-impl PinocchioAtaInstruction
-    for pinocchio_associated_token_account::instructions::CreateIdempotent<'_>
-{
-    fn invoke_signed(&self, signers: &[::pinocchio::cpi::Signer]) -> Result<()> {
-        pinocchio_associated_token_account::instructions::CreateIdempotent::invoke_signed(
-            self, signers,
-        )
-    }
+    let ix_accounts = [
+        InstructionAccount::writable_signer(handles[0].info.view.address()),
+        InstructionAccount::writable(handles[1].info.view.address()),
+        InstructionAccount::readonly(handles[2].info.view.address()),
+        InstructionAccount::readonly(handles[3].info.view.address()),
+        InstructionAccount::readonly(handles[4].info.view.address()),
+        InstructionAccount::readonly(handles[5].info.view.address()),
+    ];
+    crate::cpi::invoke_signed_pinocchio_paired_array(
+        program,
+        &ix_accounts,
+        handles,
+        &[discriminator],
+        signer_seeds,
+    )
 }
 
 #[derive(Debug)]

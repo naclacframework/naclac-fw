@@ -44,18 +44,13 @@ const ATTACH_APP_DATA_IX_LEN: usize = 1 + APP_DATA_KEY_ENCODED_LEN + 1 + 2;
 const UPDATE_APP_DATA_IX_LEN: usize = 1 + APP_DATA_KEY_ENCODED_LEN + 3;
 
 /// A fully-read `AppData` instance — header fields plus the actual data
-/// bytes. On `solana`, `data` is a heap-copied `Vec<u8>` (the account is
-/// only borrowed for the duration of the read). On `pinocchio`, `data` is a
-/// zero-copy `RecordList<u8>` view directly into the account's own live bytes —
-/// no heap allocation, no artificial size cap, since it reflects however
-/// many bytes are actually stored on-chain.
+/// bytes. `data` is a zero-copy `RecordList<u8>` view directly into the
+/// account's own live bytes — no heap allocation, no artificial size cap,
+/// since it reflects however many bytes are actually stored on-chain.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AppDataInfo<#[cfg(feature = "pinocchio")] 'a> {
+pub struct AppDataInfo<'a> {
     pub data_authority: PluginAuthorityArg,
     pub schema: ExternalPluginAdapterSchemaArg,
-    #[cfg(not(feature = "pinocchio"))]
-    pub data: crate::prelude::Vec<u8>,
-    #[cfg(feature = "pinocchio")]
     pub data: RecordList<'a, u8>,
 }
 
@@ -269,111 +264,16 @@ pub fn remove_collection_app_data_signed(
 }
 
 /// Reads an `Asset`'s `AppData` adapter identified by `data_authority`, if
-/// attached. Callable identically on both backends.
-#[cfg(not(feature = "pinocchio"))]
-pub fn fetch_asset_app_data(
-    info: &UncheckedAccount,
+/// attached.
+pub fn fetch_asset_app_data<'a>(
+    account: &'a CoreData<'_>,
     data_authority: PluginAuthorityArg,
-) -> Result<Option<AppDataInfo>> {
-    if Owner::program_owner(info) != crate::ID {
-        return Err(NaclacError::ConstraintOwner.into());
-    }
-    let solana_info = unsafe { info.to_lifetime() };
-    let raw = solana_info
-        .try_borrow_data()
-        .map_err(|_| NaclacError::AccountBorrowFailed.err(0))?;
-    let asset_view = crate::asset::AssetView::from_bytes(&raw)?;
+) -> Result<Option<AppDataInfo<'a>>> {
+    let asset_view = crate::asset::AssetView::try_from(account)?;
     let Some(plugin_header_offset) = asset_view.plugin_header_offset() else {
         return Ok(None);
     };
-    read_app_data(&raw, plugin_header_offset, data_authority)
-}
-
-/// Reads a `Collection`'s `AppData` adapter identified by `data_authority`,
-/// if attached. Callable identically on both backends.
-#[cfg(not(feature = "pinocchio"))]
-pub fn fetch_collection_app_data(
-    info: &UncheckedAccount,
-    data_authority: PluginAuthorityArg,
-) -> Result<Option<AppDataInfo>> {
-    if Owner::program_owner(info) != crate::ID {
-        return Err(NaclacError::ConstraintOwner.into());
-    }
-    let solana_info = unsafe { info.to_lifetime() };
-    let raw = solana_info
-        .try_borrow_data()
-        .map_err(|_| NaclacError::AccountBorrowFailed.err(0))?;
-    let collection_view = crate::collection::CollectionView::from_bytes(&raw)?;
-    let Some(plugin_header_offset) = collection_view.plugin_header_offset() else {
-        return Ok(None);
-    };
-    read_app_data(&raw, plugin_header_offset, data_authority)
-}
-
-/// `solana`-only: `AppDataInfo::data` is a heap `Vec<u8>` on this backend
-/// (see the struct's own doc comment), so this walks the same external
-/// registry `find_external_registry_match` does on `pinocchio`, but copies
-/// the matched data bytes into an owned `Vec` instead of a `RecordList`.
-#[cfg(not(feature = "pinocchio"))]
-fn read_app_data(
-    data: &[u8],
-    plugin_header_offset: usize,
-    data_authority: PluginAuthorityArg,
-) -> Result<Option<AppDataInfo>> {
-    let Some(m) = crate::external_plugin_registry::find_external_registry_match(
-        data,
-        plugin_header_offset,
-        external_plugin_type::APP_DATA,
-        |candidate, data| {
-            let (candidate_authority, _) = read_plugin_authority(data, candidate.header_offset)?;
-            Ok(candidate_authority == data_authority)
-        },
-    )?
-    else {
-        return Ok(None);
-    };
-
-    let (_, authority_width) = read_plugin_authority(data, m.header_offset)?;
-    let schema_offset = checked_end(m.header_offset, authority_width)?;
-    if data.len() <= schema_offset {
-        return Err(NaclacError::AccountDataTooSmall.err(0));
-    }
-    let schema = match data[schema_offset] {
-        0 => ExternalPluginAdapterSchemaArg::Binary,
-        1 => ExternalPluginAdapterSchemaArg::Json,
-        2 => ExternalPluginAdapterSchemaArg::MsgPack,
-        _ => return Err(NaclacError::InvalidInstructionData.err(0)),
-    };
-    let (Some(data_offset), Some(data_len)) = (m.data_offset, m.data_len) else {
-        return Ok(Some(AppDataInfo {
-            data_authority,
-            schema,
-            data: crate::prelude::Vec::new(),
-        }));
-    };
-    let end = checked_end(data_offset, data_len)?;
-    if data.len() < end {
-        return Err(NaclacError::AccountDataTooSmall.err(0));
-    }
-    Ok(Some(AppDataInfo {
-        data_authority,
-        schema,
-        data: data[data_offset..end].to_vec(),
-    }))
-}
-
-/// Reads an `Asset`'s `AppData` adapter identified by `data_authority`, if
-/// attached. Callable identically on both backends.
-#[cfg(feature = "pinocchio")]
-pub fn fetch_asset_app_data(
-    info: &UncheckedAccount,
-    data_authority: PluginAuthorityArg,
-) -> Result<Option<AppDataInfo<'_>>> {
-    let asset_view = crate::asset::AssetView::try_from(info)?;
-    let Some(plugin_header_offset) = asset_view.plugin_header_offset() else {
-        return Ok(None);
-    };
-    let data = info.data();
+    let data = account.bytes();
     let Some(m) = crate::external_plugin_registry::find_external_registry_match(
         data,
         plugin_header_offset,
@@ -417,17 +317,16 @@ pub fn fetch_asset_app_data(
 }
 
 /// Reads a `Collection`'s `AppData` adapter identified by `data_authority`,
-/// if attached. Callable identically on both backends.
-#[cfg(feature = "pinocchio")]
-pub fn fetch_collection_app_data(
-    info: &UncheckedAccount,
+/// if attached.
+pub fn fetch_collection_app_data<'a>(
+    account: &'a CoreData<'_>,
     data_authority: PluginAuthorityArg,
-) -> Result<Option<AppDataInfo<'_>>> {
-    let collection_view = crate::collection::CollectionView::try_from(info)?;
+) -> Result<Option<AppDataInfo<'a>>> {
+    let collection_view = crate::collection::CollectionView::try_from(account)?;
     let Some(plugin_header_offset) = collection_view.plugin_header_offset() else {
         return Ok(None);
     };
-    let data = info.data();
+    let data = account.bytes();
     let Some(m) = crate::external_plugin_registry::find_external_registry_match(
         data,
         plugin_header_offset,

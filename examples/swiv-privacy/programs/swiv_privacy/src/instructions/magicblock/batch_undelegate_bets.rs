@@ -58,13 +58,12 @@ pub fn batch_undelegate_bets(ctx: Context<BatchUndelegateBets>) -> Result {
     let payer = accounts.payer.to_unchecked_account().view;
 
     for bet in accounts.bets.iter() {
-        let bet = bet?;
-        let info = bet.to_unchecked_account();
+        let mut bet = bet?;
 
         let user = bet.user_pubkey;
         let seeds = Bet::seeds(&pool_key, &user);
         let expected = derive_program_address(&seeds.as_slices(), bet.bump, ctx.program_id);
-        require!(expected == info.address(), CustomError::SeedMismatch);
+        require!(expected == bet.address(), CustomError::SeedMismatch);
 
         let status = bet.status.get().map_err(|_| CustomError::InvalidBet)?;
         require!(
@@ -72,14 +71,16 @@ pub fn batch_undelegate_bets(ctx: Context<BatchUndelegateBets>) -> Result {
             CustomError::UndelegationNotAllowed
         );
 
-        commit_and_undelegate_accounts(
-            &payer,
-            &[info.view],
-            &accounts.magic_context.view,
-            &accounts.magic_program.view,
-            None,
-            None,
-        )?;
+        bet.with_borrow_released(|bet| {
+            commit_and_undelegate_accounts(
+                &payer,
+                &[bet.view],
+                &accounts.magic_context.view,
+                &accounts.magic_program.view,
+                None,
+                None,
+            )
+        })?;
     }
 
     Ok(())

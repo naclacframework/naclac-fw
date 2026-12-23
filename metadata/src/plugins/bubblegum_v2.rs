@@ -59,9 +59,11 @@ pub fn asset_has_bubblegum_v2(info: &UncheckedAccount) -> Result<bool> {
 /// identically on both backends.
 #[cfg(feature = "pinocchio")]
 pub fn asset_has_bubblegum_v2(info: &UncheckedAccount) -> Result<bool> {
-    let asset_view = crate::asset::AssetView::try_from(info)?;
+    let account = crate::core_data::CoreData::borrow(info)?;
+    let asset_view = crate::asset::AssetView::try_from(&account)?;
     let Some(plugin_header_offset) = asset_view.plugin_header_offset() else {
         return Ok(false);
     };
-    Ok(find_plugin_offset(info.data(), plugin_header_offset, plugin_type::BUBBLEGUM_V2)?.is_some())
+    let data = account.bytes();
+    Ok(find_plugin_offset(data, plugin_header_offset, plugin_type::BUBBLEGUM_V2)?.is_some())
 }

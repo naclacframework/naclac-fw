@@ -75,14 +75,27 @@ impl UncheckedAccount {
         *self.0.owner
     }
 
-    /// Inherent so `Deref` cannot reach the panicking SDK method; returns `AccountBorrowFailed`.
     pub fn data_is_empty(&self) -> Result<bool> {
-        Ok(self.try_borrow_data()?.is_empty())
+        Ok(self.data_raw().is_empty())
     }
 
-    /// Inherent so `Deref` cannot reach the panicking SDK method; returns `AccountBorrowFailed`.
     pub fn data_len(&self) -> Result<usize> {
-        Ok(self.try_borrow_data()?.len())
+        Ok(self.data_raw().len())
+    }
+
+    /// Pointer to the account's data, read without a borrow check. It creates no reference, so it
+    /// leaves every live borrow of the data valid.
+    #[inline(always)]
+    pub(crate) fn data_raw(&self) -> *mut [u8] {
+        // SAFETY: the cell holds a `&mut [u8]`, which has the layout of `*mut [u8]`. Only
+        // `resize` replaces it, and never while a borrow is live on this single thread.
+        unsafe { *(self.data.as_ptr() as *const *mut [u8]) }
+    }
+
+    /// The identity of the account this handle refers to.
+    #[inline(always)]
+    pub(crate) fn raw(&self) -> *const () {
+        (self.0 as *const UncheckedAccountData).cast()
     }
 
     pub fn try_borrow_data(
@@ -160,5 +173,41 @@ impl UncheckedAccount {
     pub fn resize(&self, new_len: usize) -> Result<()> {
         unsafe { self.to_lifetime().resize(new_len) }
             .map_err(|_| crate::error::NaclacError::InvalidRealloc.err(0))
+    }
+
+    /// [`resize`](Self::resize) without the borrow check. Pointers into the data stay valid.
+    ///
+    /// # Safety
+    ///
+    /// No reference to the account's data may be live, and the account must come from the
+    /// entrypoint, which leaves room after the data for it to grow.
+    pub(crate) unsafe fn resize_unchecked(&self, new_len: usize) -> Result<()> {
+        let raw = self.data_raw();
+        let old_len = raw.len();
+        if new_len == old_len {
+            return Ok(());
+        }
+        let info = self.0 as *const UncheckedAccountData as *const solana_account_info::AccountInfo;
+        // SAFETY: `UncheckedAccountData` has `AccountInfo`'s layout, and the caller guarantees an
+        // entrypoint account, whose original length is stored where this reads it.
+        let original_len = unsafe { (*info).original_data_len() };
+        if new_len.saturating_sub(original_len) > solana_account_info::MAX_PERMITTED_DATA_INCREASE {
+            return Err(crate::error::NaclacError::InvalidRealloc.err(0));
+        }
+        let start = raw.cast::<u8>();
+        let resized = core::ptr::slice_from_raw_parts_mut(start, new_len);
+        // SAFETY: the serialized length is the 8 bytes before the data, the length check above
+        // keeps the new end inside the region reserved for growth, and the caller guarantees
+        // that no reference to the data is live.
+        unsafe {
+            start.sub(8).cast::<u64>().write(new_len as u64);
+            if new_len > old_len {
+                start
+                    .add(old_len)
+                    .write_bytes(0, new_len.wrapping_sub(old_len));
+            }
+            (self.data.as_ptr() as *mut *mut [u8]).write(resized);
+        }
+        Ok(())
     }
 }

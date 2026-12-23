@@ -1,17 +1,5 @@
-// ===========================================================================
-// extensions/permissioned_burn.rs — PermissionedBurnConfig
-// ===========================================================================
-
-//! `PermissionedBurnConfig` (mint extension), plus the CPIs naclac-token
-//! supports against it: `initialize_permissioned_burn`/`permissioned_burn`/
-//! `permissioned_burn_checked`. Present in neither the official `anchor-spl`
-//! crate nor the local pinocchio-native `anchor-spl-v2` — confirmed by a
-//! crate-wide search of both — so there is no existing parity target; this
-//! mirrors `PermanentDelegate`'s own shape (a single required authority, no
-//! `Option`) for `Initialize`. The real protocol's fourth action,
-//! `ConfidentialBurn`, is deliberately not implemented — it requires the
-//! same ElGamal/zero-knowledge-proof machinery as `ConfidentialTransfer`,
-//! out of scope for the same reason.
+//! `PermissionedBurnConfig` mint extension and its initialize/burn CPIs (`ConfidentialBurn` is
+//! out of scope).
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::prelude::vec;
@@ -22,10 +10,7 @@ use {
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
-/// Raw Token-2022 `PermissionedBurnConfig` mint extension (32 bytes): the
-/// authority that must co-sign any burn of this mint's tokens, alongside
-/// the token account's own owner/delegate. Layout verified against
-/// `spl-token-2022-interface::extension::permissioned_burn::PermissionedBurnConfig`.
+/// Raw 32-byte `PermissionedBurnConfig` extension (authority required to co-sign burns).
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct PermissionedBurnConfig(pub [u8; 32]);
@@ -43,17 +28,8 @@ impl PermissionedBurnConfig {
     }
 }
 
-/// Initializes the `PermissionedBurnConfig` extension on a not-yet-initialized
-/// mint. Must be called before `initialize_mint`/`initialize_mint_signed`,
-/// same as the other extension initializers. Unlike most other extension
-/// initializers, `authority` is a required, non-optional 32 bytes — the
-/// real `InitializeInstructionData` has no `None` encoding, same shape as
-/// `PermanentDelegate`'s own initializer. Instruction encoding (top-level
-/// discriminant `46` = `PermissionedBurnExtension`, sub-discriminant `0` =
-/// `Initialize`) verified against `spl-token-2022-interface`'s real
-/// `PermissionedBurnInstruction::Initialize`/`initialize`, cross-checked
-/// against `pinocchio-token-2022`'s own
-/// `extensions::permissioned_burn::Initialize::invoke`.
+/// Initializes `PermissionedBurnConfig` on a mint. Must be called before
+/// `initialize_mint(_signed)`. Wire encoding: `[46, 0]` plus non-optional 32-byte `authority`.
 pub fn initialize_permissioned_burn(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -98,20 +74,9 @@ pub fn initialize_permissioned_burn_signed(
     }
 }
 
-/// Burns tokens from `source` on a mint with `PermissionedBurnConfig`
-/// enabled. Requires *both* the mint's permissioned-burn authority and the
-/// token account's own owner/delegate to sign — real Token-2022 rejects the
-/// burn if either is missing. Instruction encoding (top-level discriminant
-/// `46`, sub-discriminant `1` = `Burn`, then `amount` as 8 raw
-/// little-endian bytes) verified against `spl-token-2022-interface`'s real
-/// `PermissionedBurnInstruction::Burn`/`burn`, cross-checked against
-/// `pinocchio-token-2022`'s own `extensions::permissioned_burn::Burn::invoke_signed`.
-///
-/// Doesn't go through `pinocchio-token-2022`'s own `Burn` struct — it's
-/// generic over a multisig-signer type, and naclac-token supports only a
-/// single fixed authority everywhere else (see `transfer_fee.rs`'s own note
-/// on the same tradeoff for its ongoing-action CPIs). The raw
-/// `InstructionView` is hand-built instead.
+/// Burns tokens on a `PermissionedBurnConfig` mint; both `permissioned_burn_authority` and
+/// `authority` must sign. Wire encoding: `[46, 1]` plus LE `u64` `amount`.
+/// Builds raw `InstructionView` on pinocchio to avoid multisig generics.
 pub fn permissioned_burn(
     program: CpiHandle<'_>,
     source: CpiHandleMut<'_>,
@@ -205,18 +170,7 @@ pub fn permissioned_burn_signed(
     }
 }
 
-/// Same as [`permissioned_burn`], but additionally validates the mint and
-/// `decimals` — the real SPL Token `BurnChecked`-style safety check.
-/// Instruction encoding (top-level discriminant `46`, sub-discriminant `2`
-/// = `BurnChecked`, then `amount` as 8 raw little-endian bytes followed by
-/// `decimals` as 1 byte) verified against `spl-token-2022-interface`'s real
-/// `PermissionedBurnInstruction::BurnChecked`/`burn_checked`, cross-checked
-/// against `pinocchio-token-2022`'s own
-/// `extensions::permissioned_burn::BurnChecked::invoke_signed`.
-/// Numeric parameters for a checked permissioned burn.
-/// Grouping amount + decimals keeps `permissioned_burn_checked_signed` under
-/// clippy's argument-count limit while remaining fully explicit at call
-/// sites (mirrors `naclac-token::token::CheckedTransferParams`).
+/// Numeric parameters for `permissioned_burn_checked(_signed)` (`[46, 2]`, LE `u64`, `u8`).
 #[derive(Copy, Clone, Debug)]
 pub struct PermissionedBurnCheckedParams {
     pub amount: u64,

@@ -137,11 +137,12 @@ pub fn fetch_collection_master_edition(
 pub fn fetch_collection_master_edition(
     info: &UncheckedAccount,
 ) -> Result<Option<MasterEditionData>> {
-    let collection_view = crate::collection::CollectionView::try_from(info)?;
+    let account = crate::core_data::CoreData::borrow(info)?;
+    let collection_view = crate::collection::CollectionView::try_from(&account)?;
     let Some(plugin_header_offset) = collection_view.plugin_header_offset() else {
         return Ok(None);
     };
-    match read_master_edition(info.data(), plugin_header_offset)? {
+    match read_master_edition(account.bytes(), plugin_header_offset)? {
         Some(view) => Ok(Some(MasterEditionData {
             max_supply: view.max_supply(),
             name: view.name().map(|s| s.into()),

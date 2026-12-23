@@ -1,12 +1,4 @@
-// ===========================================================================
-// extensions/default_account_state.rs — DefaultAccountState
-// ===========================================================================
-
-//! `DefaultAccountState` (mint extension), plus every CPI naclac-token
-//! supports against it: `initialize_default_account_state`/
-//! `update_default_account_state` — confirmed against anchor-spl-v2's own
-//! `token_2022_extensions::default_account_state` module as the parity
-//! target, which exposes exactly these two functions.
+//! `DefaultAccountState` mint extension and its initialize/update CPIs.
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::prelude::vec;
@@ -17,10 +9,7 @@ use {
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
-/// Raw Token-2022 `DefaultAccountState` mint extension (1 byte): the
-/// `AccountState` every new token account of this mint is created in.
-/// Layout verified against
-/// `spl-token-2022-interface::extension::default_account_state::DefaultAccountState`.
+/// Raw 1-byte `DefaultAccountState` extension (`AccountState` for new token accounts).
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct DefaultAccountState(pub [u8; 1]);
@@ -39,15 +28,7 @@ impl DefaultAccountState {
     }
 }
 
-/// Initializes the `DefaultAccountState` extension on a not-yet-initialized
-/// mint. Must be called before `initialize_mint`/`initialize_mint_signed`,
-/// same as the other extension initializers. Instruction encoding (top-level
-/// discriminant `28` = `DefaultAccountStateExtension`, sub-discriminant `0`
-/// = `Initialize`, then the raw `AccountState` byte) verified against
-/// `spl-token-2022-interface`'s real
-/// `extension::default_account_state::instruction::{DefaultAccountStateInstruction::Initialize, initialize_default_account_state}`,
-/// cross-checked against `pinocchio-token-2022`'s own
-/// `extensions::default_account_state::Initialize::invoke`.
+/// Initializes `DefaultAccountState` (`[28, 0, state]`); call before `initialize_mint`.
 pub fn initialize_default_account_state(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -97,19 +78,7 @@ pub fn initialize_default_account_state_signed(
     }
 }
 
-/// Updates an already-initialized mint's default account state. Signed by
-/// the mint's freeze authority. Instruction encoding (top-level discriminant
-/// `28`, sub-discriminant `1` = `Update`, then the raw `AccountState` byte)
-/// verified against `spl-token-2022-interface`'s real
-/// `DefaultAccountStateInstruction::Update`/`update_default_account_state`,
-/// cross-checked against `pinocchio-token-2022`'s own
-/// `extensions::default_account_state::Update::invoke_signed`.
-///
-/// Doesn't go through `pinocchio-token-2022`'s own `Update` struct — it's
-/// generic over a multisig-signer type, and naclac-token supports only a
-/// single fixed authority everywhere else (see `transfer_fee.rs`'s own note
-/// on the same tradeoff for its ongoing-action CPIs). The raw
-/// `InstructionView` is hand-built instead.
+/// Updates the default account state (discriminant `[28, 1, state]`), signed by freeze authority.
 pub fn update_default_account_state(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

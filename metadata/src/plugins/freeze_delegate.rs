@@ -58,11 +58,12 @@ pub fn fetch_asset_freeze_delegate(info: &UncheckedAccount) -> Result<Option<boo
 /// attached. Callable identically on both backends.
 #[cfg(feature = "pinocchio")]
 pub fn fetch_asset_freeze_delegate(info: &UncheckedAccount) -> Result<Option<bool>> {
-    let asset_view = crate::asset::AssetView::try_from(info)?;
+    let account = crate::core_data::CoreData::borrow(info)?;
+    let asset_view = crate::asset::AssetView::try_from(&account)?;
     let Some(plugin_header_offset) = asset_view.plugin_header_offset() else {
         return Ok(None);
     };
-    read_freeze_delegate(info.data(), plugin_header_offset)
+    read_freeze_delegate(account.bytes(), plugin_header_offset)
 }
 
 /// Lower-level variant of `fetch_asset_freeze_delegate`, shared by both

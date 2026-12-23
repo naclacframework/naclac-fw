@@ -49,9 +49,9 @@ impl PluginInit<'_> {
             quote! { naclac_lang::prelude::system_program::create_account_signed },
             quote! { naclac_lang::prelude::system_program::create_account_signed_unchecked },
             quote! {
-                naclac_lang::prelude::CpiHandleMut { info: __payer_info.clone(), _phantom: core::marker::PhantomData },
-                naclac_lang::prelude::CpiHandleMut { info: info.clone(), _phantom: core::marker::PhantomData },
-                naclac_lang::prelude::CpiHandle { info: __sys_info.clone(), _phantom: core::marker::PhantomData },
+                naclac_lang::prelude::CpiHandleMut::new(__payer_info),
+                naclac_lang::prelude::CpiHandleMut::new(*info),
+                naclac_lang::prelude::CpiHandle::new(*__sys_info),
                 lamports,
                 __space as u64,
                 &__owner,

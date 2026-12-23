@@ -51,11 +51,8 @@ pub trait AssetLike {
 }
 
 /// Owned, backend-uniform snapshot of an `Asset` account's base (non-plugin)
-/// fields — what `fetch_asset` returns on both backends, built from
-/// `AssetView` either way (`solana`'s real `AccountInfo` only hands out
-/// `Ref`-guarded borrows via `try_borrow_data()`, so returning a borrowed
-/// `AssetView<'_>` isn't possible there without extending its lifetime past
-/// the guard; an owned snapshot sidesteps that entirely).
+/// fields — what `fetch_asset` returns. It outlives the account's borrow; use
+/// `AssetView::try_from` with a `CoreData` to read without copying.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AssetData {
     pub owner: Address,
@@ -68,31 +65,9 @@ pub struct AssetData {
 /// Reads and fully deserializes a Metaplex Core `Asset` account's base
 /// fields. Fails if the account isn't owned by the Core program, or isn't a
 /// valid `AssetV1`-keyed account.
-#[cfg(not(feature = "pinocchio"))]
 pub fn fetch_asset(info: &UncheckedAccount) -> Result<AssetData> {
-    if Owner::program_owner(info) != crate::ID {
-        return Err(NaclacError::ConstraintOwner.into());
-    }
-    let solana_info = unsafe { info.to_lifetime() };
-    let data = solana_info
-        .try_borrow_data()
-        .map_err(|_| NaclacError::AccountBorrowFailed.err(0))?;
-    let view = AssetView::from_bytes(&data)?;
-    Ok(AssetData {
-        owner: view.owner(),
-        update_authority: view.update_authority(),
-        name: view.name().into(),
-        uri: view.uri().into(),
-        seq: view.seq(),
-    })
-}
-
-/// Reads and fully deserializes a Metaplex Core `Asset` account's base
-/// fields. Fails if the account isn't owned by the Core program, or isn't a
-/// valid `AssetV1`-keyed account.
-#[cfg(feature = "pinocchio")]
-pub fn fetch_asset(info: &UncheckedAccount) -> Result<AssetData> {
-    let view = AssetView::try_from(info)?;
+    let account = CoreData::borrow(info)?;
+    let view = AssetView::try_from(&account)?;
     Ok(AssetData {
         owner: view.owner(),
         update_authority: view.update_authority(),
@@ -132,17 +107,8 @@ pub struct AssetView<'a> {
 }
 
 impl<'a> AssetView<'a> {
-    /// `pinocchio`-only: `UncheckedAccount::data()` (a plain, un-guarded `&[u8]`)
-    /// only exists on that backend. On `solana`, callers must go through
-    /// `try_borrow_data()` themselves (a `Ref`-guarded borrow) and construct
-    /// via `from_bytes` directly instead — see e.g. `plugins/attributes.rs`'s
-    /// `fetch_asset_attributes`.
-    #[cfg(feature = "pinocchio")]
-    pub fn try_from(info: &'a UncheckedAccount) -> Result<Self> {
-        if Owner::program_owner(info) != crate::ID {
-            return Err(NaclacError::ConstraintOwner.into());
-        }
-        Self::from_bytes(info.data())
+    pub fn try_from(account: &'a CoreData<'_>) -> Result<Self> {
+        Self::from_bytes(account.bytes())
     }
 
     pub(crate) fn from_bytes(data: &'a [u8]) -> Result<Self> {

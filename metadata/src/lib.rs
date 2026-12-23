@@ -52,6 +52,9 @@ pub mod plugin_type;
 pub mod view;
 
 #[cfg(any(feature = "solana", feature = "pinocchio"))]
+pub mod core_data;
+
+#[cfg(any(feature = "solana", feature = "pinocchio"))]
 pub(crate) mod read;
 
 #[cfg(any(feature = "solana", feature = "pinocchio"))]
@@ -99,6 +102,9 @@ pub mod prelude {
 
     #[cfg(feature = "pinocchio")]
     pub(crate) use crate::fixed_buf::ByteSink;
+
+    #[cfg(any(feature = "solana", feature = "pinocchio"))]
+    pub use crate::core_data::CoreData;
 
     pub use crate::view::{Record, RecordIter, RecordList};
 

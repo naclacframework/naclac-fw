@@ -46,16 +46,12 @@ const UPDATE_LINKED_APP_DATA_IX_LEN: usize = 1 + LINKED_APP_DATA_KEY_ENCODED_LEN
 /// A fully-read `LinkedAppData` instance — header fields plus the actual
 /// data bytes, fetched from its linked `DataSection`. `data` is empty if
 /// the adapter is attached but nothing has been written to it yet (no
-/// `DataSection` exists). On `solana`, `data` is a heap-copied `Vec<u8>`.
-/// On `pinocchio`, `data` is a zero-copy `RecordList<u8>` view into the
-/// account's own live bytes — see `AppDataInfo`'s doc comment for why.
+/// `DataSection` exists), and is otherwise a zero-copy view into the
+/// account's own live bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LinkedAppDataInfo<#[cfg(feature = "pinocchio")] 'a> {
+pub struct LinkedAppDataInfo<'a> {
     pub data_authority: PluginAuthorityArg,
     pub schema: ExternalPluginAdapterSchemaArg,
-    #[cfg(not(feature = "pinocchio"))]
-    pub data: crate::prelude::Vec<u8>,
-    #[cfg(feature = "pinocchio")]
     pub data: RecordList<'a, u8>,
 }
 
@@ -168,81 +164,16 @@ pub fn remove_collection_linked_app_data_signed(
 
 /// Reads a `Collection`'s `LinkedAppData` adapter identified by
 /// `data_authority`, if attached. `data` is empty if attached but nothing's
-/// been written yet. Callable identically on both backends.
-#[cfg(not(feature = "pinocchio"))]
-pub fn fetch_collection_linked_app_data(
-    info: &UncheckedAccount,
+/// been written yet.
+pub fn fetch_collection_linked_app_data<'a>(
+    account: &'a CoreData<'_>,
     data_authority: PluginAuthorityArg,
-) -> Result<Option<LinkedAppDataInfo>> {
-    if Owner::program_owner(info) != crate::ID {
-        return Err(NaclacError::ConstraintOwner.into());
-    }
-    let schema = {
-        let solana_info = unsafe { info.to_lifetime() };
-        let raw = solana_info
-            .try_borrow_data()
-            .map_err(|_| NaclacError::AccountBorrowFailed.err(0))?;
-        let collection_view = crate::collection::CollectionView::from_bytes(&raw)?;
-        let Some(plugin_header_offset) = collection_view.plugin_header_offset() else {
-            return Ok(None);
-        };
-        let Some(m) = crate::external_plugin_registry::find_external_registry_match(
-            &raw,
-            plugin_header_offset,
-            external_plugin_type::LINKED_APP_DATA,
-            |candidate, data| {
-                let (candidate_authority, _) =
-                    crate::external_plugins::app_data::read_plugin_authority(
-                        data,
-                        candidate.header_offset,
-                    )?;
-                Ok(candidate_authority == data_authority)
-            },
-        )?
-        else {
-            return Ok(None);
-        };
-        let (_, authority_width) =
-            crate::external_plugins::app_data::read_plugin_authority(&raw, m.header_offset)?;
-        let schema_offset = m.header_offset + authority_width;
-        if raw.len() <= schema_offset {
-            return Err(NaclacError::AccountDataTooSmall.err(0));
-        }
-        match raw[schema_offset] {
-            0 => ExternalPluginAdapterSchemaArg::Binary,
-            1 => ExternalPluginAdapterSchemaArg::Json,
-            2 => ExternalPluginAdapterSchemaArg::MsgPack,
-            _ => return Err(NaclacError::InvalidInstructionData.err(0)),
-        }
-    };
-
-    let parent_key = LinkedDataKeyArg::LinkedAppData(data_authority);
-    let data = match crate::external_plugins::data_section::fetch_collection_data_section(
-        info, parent_key,
-    )? {
-        Some(section) => section.data,
-        None => crate::prelude::Vec::new(),
-    };
-    Ok(Some(LinkedAppDataInfo {
-        data_authority,
-        schema,
-        data,
-    }))
-}
-
-/// Reads a `Collection`'s `LinkedAppData` adapter identified by
-/// `data_authority`, if attached. `data` is empty if attached but nothing's
-/// been written yet. Callable identically on both backends.
-#[cfg(feature = "pinocchio")]
-pub fn fetch_collection_linked_app_data(
-    info: &UncheckedAccount,
-    data_authority: PluginAuthorityArg,
-) -> Result<Option<LinkedAppDataInfo<'_>>> {
-    let collection_view = crate::collection::CollectionView::try_from(info)?;
+) -> Result<Option<LinkedAppDataInfo<'a>>> {
+    let collection_view = crate::collection::CollectionView::try_from(account)?;
     let Some(plugin_header_offset) = collection_view.plugin_header_offset() else {
         return Ok(None);
     };
-    let data = info.data();
+    let data = account.bytes();
     let Some(m) = crate::external_plugin_registry::find_external_registry_match(
         data,
         plugin_header_offset,
@@ -275,7 +206,7 @@ pub fn fetch_collection_linked_app_data(
 
     let parent_key = LinkedDataKeyArg::LinkedAppData(data_authority);
     let section_data = match crate::external_plugins::data_section::fetch_collection_data_section(
-        info, parent_key,
+        account, parent_key,
     )? {
         Some(section) => section.data,
         None => RecordList::new(&[]),

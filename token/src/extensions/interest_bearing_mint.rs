@@ -1,12 +1,4 @@
-// ===========================================================================
-// extensions/interest_bearing_mint.rs — InterestBearingConfig
-// ===========================================================================
-
-//! `InterestBearingConfig` (mint extension), plus every CPI naclac-token
-//! supports against it: `initialize_interest_bearing_mint`/
-//! `update_interest_bearing_mint_rate` — confirmed against anchor-spl-v2's
-//! own `token_2022_extensions::interest_bearing_mint` module as the parity
-//! target, which exposes exactly these two functions.
+//! `InterestBearingConfig` mint extension and its initialize/update-rate CPIs.
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::prelude::vec;
@@ -17,18 +9,8 @@ use {
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
-/// Raw Token-2022 `InterestBearingConfig` mint extension (52 bytes): the
-/// authority allowed to change the rate, plus the timestamps/rates needed
-/// to compute continuously-compounded interest since initialization. Layout
-/// verified against
-/// `spl-token-2022-interface::extension::interest_bearing_mint::InterestBearingConfig`'s
-/// real field order/sizes (`rate_authority: MaybeNull<Address>` (32),
-/// `initialization_timestamp: I64` (8), `pre_update_average_rate: I16` (2),
-/// `last_update_timestamp: I64` (8), `current_rate: I16` (2)); `MaybeNull<Address>`
-/// reserves the all-zero address for `None`, the same convention
-/// `read_optional_address` already handles for `PermanentDelegate`/
-/// `TransferHook`, confirmed against `solana_address`'s real
-/// `impl Nullable for Address`.
+/// Raw 52-byte `InterestBearingConfig`: `[rate_authority: 32, init_ts: i64, avg_rate: i16,
+/// last_update_ts: i64, current_rate: i16]`.
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct InterestBearingConfig(pub [u8; 52]);
@@ -74,16 +56,7 @@ impl InterestBearingConfig {
     }
 }
 
-/// Initializes the `InterestBearingConfig` extension on a not-yet-initialized
-/// mint. Must be called before `initialize_mint`/`initialize_mint_signed`,
-/// same as the other extension initializers. Instruction encoding (top-level
-/// discriminant `33` = `InterestBearingMintExtension`, sub-discriminant `0`
-/// = `Initialize`, then `rate_authority` as a fixed 32 bytes (all-zero
-/// meaning `None`) followed by `rate` as 2 raw little-endian bytes) verified
-/// against `spl-token-2022-interface`'s real
-/// `InterestBearingMintInstruction::Initialize`/`initialize`, cross-checked
-/// against `pinocchio-token-2022`'s own
-/// `extensions::interest_bearing_mint::Initialize::invoke`.
+/// Initializes `InterestBearingConfig` (`[33, 0, rate_authority, rate]`) before `initialize_mint`.
 pub fn initialize_interest_bearing_mint(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -132,19 +105,7 @@ pub fn initialize_interest_bearing_mint_signed(
     }
 }
 
-/// Updates an already-initialized mint's interest rate. Signed by the
-/// mint's rate authority. Instruction encoding (top-level discriminant
-/// `33`, sub-discriminant `1` = `UpdateRate`, then `rate` as 2 raw
-/// little-endian bytes) verified against `spl-token-2022-interface`'s real
-/// `InterestBearingMintInstruction::UpdateRate`/`update_rate`, cross-checked
-/// against `pinocchio-token-2022`'s own
-/// `extensions::interest_bearing_mint::Update::invoke_signed`.
-///
-/// Doesn't go through `pinocchio-token-2022`'s own `Update` struct — it's
-/// generic over a multisig-signer type, and naclac-token supports only a
-/// single fixed authority everywhere else (see `transfer_fee.rs`'s own note
-/// on the same tradeoff for its ongoing-action CPIs). The raw
-/// `InstructionView` is hand-built instead.
+/// Updates the interest rate (`[33, 1, rate]`), signed by rate authority.
 pub fn update_interest_bearing_mint_rate(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

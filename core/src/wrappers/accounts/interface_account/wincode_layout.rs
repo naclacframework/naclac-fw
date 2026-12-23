@@ -8,7 +8,6 @@ use {
     core::ops::{Deref, DerefMut},
 };
 
-#[derive(Clone)]
 pub struct InterfaceAccount<
     T: crate::prelude::wincode::SchemaReadOwned<crate::wincode_config::Config, Dst = T>
         + crate::prelude::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>
@@ -61,6 +60,13 @@ impl<
         Self::try_from(info, index)
     }
 
+    /// Runs `f` on the account. This layout holds no borrow of the data between calls, so there
+    /// is none to release.
+    #[inline(always)]
+    pub fn with_borrow_released<R>(&mut self, f: impl FnOnce(&UncheckedAccount) -> R) -> R {
+        f(&self.info)
+    }
+
     pub fn reload(&mut self) -> Result<()> {
         super::owner_check::check_interface_owner::<T>(&self.info)
             .map_err(|e| e.err(self.index))?;
@@ -86,6 +92,9 @@ impl<
     }
 
     pub fn exit(&self) -> Result<()> {
+        if !self.data.within_max_len() {
+            return Err(NaclacError::CapacityExceeded.err(self.index));
+        }
         let mut data = self.info.try_borrow_mut_data()?;
         let disc_len = T::DISCRIMINATOR.len();
         let (discriminator, mut writer) = data
