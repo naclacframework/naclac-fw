@@ -127,7 +127,7 @@ impl<T> Remaining<T> {
 
 impl<T: NaclacAccount> Remaining<T> {
     #[inline(always)]
-    pub fn get(&self, index: usize) -> Option<Result<T>> {
+    pub fn get(&self, index: usize) -> Option<Result<T::Item>> {
         let info = self.views.get(index)?;
         Some(self.loader.load(info, self.slot(index)))
     }
@@ -145,7 +145,7 @@ impl<T: NaclacAccount> Remaining<T> {
 impl<T: NaclacAccount> ItemLoader<T> {
     /// Checks `T::PROGRAM_OWNED` (unless `owner_checked`), runs `T::try_from[_mut]`, then `check`.
     #[inline(always)]
-    fn load(&self, info: &AccountType, slot: usize) -> Result<T> {
+    fn load(&self, info: &AccountType, slot: usize) -> Result<T::Item> {
         if !self.owner_checked
             && T::PROGRAM_OWNED
             && Owner::program_owner(info) != ToAddress::address(self.program_id)
@@ -158,9 +158,12 @@ impl<T: NaclacAccount> ItemLoader<T> {
             T::try_from(info, slot)?
         };
         if let Some(check) = self.check {
-            check(&item, self.declared, slot)?;
+            if let Err(error) = check(&item, self.declared, slot) {
+                drop(item.into_item());
+                return Err(error);
+            }
         }
-        Ok(item)
+        Ok(item.into_item())
     }
 }
 
@@ -172,7 +175,7 @@ pub struct RemainingIter<T> {
 }
 
 impl<T: NaclacAccount> Iterator for RemainingIter<T> {
-    type Item = Result<T>;
+    type Item = Result<T::Item>;
 
     #[inline(always)]
     fn next(&mut self) -> Option<Self::Item> {

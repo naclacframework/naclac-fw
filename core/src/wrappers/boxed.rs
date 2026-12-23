@@ -17,6 +17,13 @@ impl<T: NaclacAccount> NaclacAccount for Box<T> {
     const UNCHECKED: bool = T::UNCHECKED;
     const CARRIES_DATA: bool = T::CARRIES_DATA;
 
+    type Item = Box<T::Item>;
+
+    #[inline(always)]
+    fn into_item(self) -> Box<T::Item> {
+        Box::new((*self).into_item())
+    }
+
     #[inline(always)]
     fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
         Ok(Box::new(T::try_from(info, index)?))

@@ -9,15 +9,11 @@ use crate::prelude::{
 macro_rules! account_data {
     ($account:expr => $info:ident, $data:ident) => {
         let $info = $crate::wrappers::ToUncheckedAccount::to_unchecked_account($account);
-        let borrowed;
         let $data: &[u8] = match $crate::wrappers::NaclacAccount::held_data($account) {
             Some(held) => held,
-            None => {
-                borrowed = $info
-                    .try_borrow_data()
-                    .map_err(|_| $crate::prelude::NaclacError::AccountBorrowFailed)?;
-                &borrowed
-            }
+            // SAFETY: the checks that use this macro only read the bytes.
+            None => unsafe { $info.read_data() }
+                .map_err(|_| $crate::prelude::NaclacError::AccountBorrowFailed)?,
         };
     };
 }

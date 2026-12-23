@@ -52,6 +52,21 @@ impl UncheckedAccount {
         self.view.executable()
     }
 
+    /// The account's data, read without taking a borrow. Fails if it is mutably borrowed.
+    ///
+    /// # Safety
+    ///
+    /// Nothing may write to the account's data while the slice is in use.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub unsafe fn read_data(&self) -> Result<&[u8]> {
+        if self.view.check_borrow().is_err() {
+            return Err(NaclacError::AccountBorrowFailed.err(0));
+        }
+        // SAFETY: no mutable borrow is held, and the caller guarantees that nothing writes.
+        Ok(unsafe { self.view.borrow_unchecked() })
+    }
+
     pub fn try_borrow_data(&self) -> Result<account::Ref<'_, [u8]>> {
         self.view
             .try_borrow()

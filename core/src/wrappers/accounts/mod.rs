@@ -5,6 +5,8 @@ pub mod account;
 #[cfg(feature = "bytemuck")]
 mod data_borrow;
 pub mod interface_account;
+#[cfg(feature = "bytemuck")]
+mod loaded;
 
 #[cfg(feature = "bytemuck")]
 use crate::prelude::NaclacError;
@@ -12,6 +14,8 @@ use crate::prelude::NaclacError;
 pub use account::Account;
 #[cfg(any(feature = "bytemuck", feature = "borsh", feature = "wincode"))]
 pub use interface_account::InterfaceAccount;
+#[cfg(feature = "bytemuck")]
+pub use loaded::{HoldsBorrow, Loaded};
 
 /// Forgets a serializer error on a failing transaction so its destructor stays out of the binary.
 #[cfg(feature = "borsh")]

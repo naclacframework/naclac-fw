@@ -98,6 +98,21 @@ impl UncheckedAccount {
         (self.0 as *const UncheckedAccountData).cast()
     }
 
+    /// The account's data, read without taking a borrow. Fails if it is mutably borrowed.
+    ///
+    /// # Safety
+    ///
+    /// Nothing may write to the account's data while the slice is in use.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub unsafe fn read_data(&self) -> Result<&[u8]> {
+        // SAFETY: the caller upholds this function's contract, which is the callee's.
+        match unsafe { self.data.try_borrow_unguarded() } {
+            Ok(data) => Ok(data),
+            Err(_) => Err(crate::error::NaclacError::AccountBorrowFailed.err(0)),
+        }
+    }
+
     pub fn try_borrow_data(
         &self,
     ) -> Result<core::cell::Ref<'_, [u8]>, solana_program_error::ProgramError> {

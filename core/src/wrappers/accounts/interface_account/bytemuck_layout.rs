@@ -6,7 +6,7 @@ use {
         wrappers::{
             accounts::{
                 data_borrow::{Access, DataBorrow},
-                NaclacZeroCopy,
+                HoldsBorrow, Loaded, NaclacZeroCopy,
             },
             ToUncheckedAccount,
         },
@@ -18,13 +18,10 @@ use {
 };
 
 /// Zero-copy `InterfaceAccount<T>`: accepts any owner in `T::OWNERS` instead of
-/// `T::validate_account`. It keeps the account's data borrowed for as long as it lives, as
-/// `Account<T>` does.
+/// `T::validate_account`. It keeps the account's data borrowed, as `Account<T>` does.
 pub struct InterfaceAccount<T: NaclacZeroCopy> {
     pub info: UncheckedAccount,
-    /// Points `disc_len` bytes into the data `borrow` covers.
-    header_ptr: *mut T,
-    borrow: DataBorrow,
+    borrow: DataBorrow<T>,
     // Private so `Deref` fields on `T` are never shadowed.
     index: usize,
     pub _phantom: PhantomData<T>,
@@ -34,24 +31,26 @@ unsafe impl<T: NaclacZeroCopy + Send> Send for InterfaceAccount<T> {}
 unsafe impl<T: NaclacZeroCopy + Sync> Sync for InterfaceAccount<T> {}
 
 impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> InterfaceAccount<T> {
-    pub fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
-        Self::load(info, Access::Shared, index)
+    pub fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Loaded<Self>> {
+        Self::load(info, Access::Shared, index).map(Loaded::new)
     }
 
     /// `try_from` for an account to write to.
-    pub fn try_from_mut(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
-        Self::load(info, Access::Exclusive, index)
+    pub fn try_from_mut(
+        info: &UncheckedAccount,
+        index: usize,
+    ) -> crate::prelude::Result<Loaded<Self>> {
+        Self::load(info, Access::Exclusive, index).map(Loaded::new)
     }
 
     #[inline(always)]
     fn load(info: &UncheckedAccount, access: Access, index: usize) -> crate::prelude::Result<Self> {
         super::owner_check::check_interface_owner::<T>(info).map_err(|e| e.err(index))?;
-        let (borrow, header_ptr) = DataBorrow::load::<T>(info, access, index, |data| {
+        let borrow = DataBorrow::<T>::load(info, access, index, |data| {
             T::validate_interface_layout(&data[T::DISCRIMINATOR.len()..]).map_err(|e| e.err(index))
         })?;
         Ok(Self {
             info: *info,
-            header_ptr,
             borrow,
             index,
             _phantom: PhantomData,
@@ -63,12 +62,19 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> InterfaceAcco
     /// borrowed.
     #[inline(always)]
     pub fn with_borrow_released<R>(&mut self, f: impl FnOnce(&UncheckedAccount) -> R) -> R {
-        self.borrow.released(f)
+        self.borrow.released(self.info, f)
     }
 
     /// Re-checks owner after a CPI that may have closed or reassigned the account.
     pub fn reload(&mut self) -> crate::prelude::Result<()> {
         super::owner_check::check_interface_owner::<T>(&self.info).map_err(|e| e.err(self.index))
+    }
+}
+
+impl<T: NaclacZeroCopy> HoldsBorrow for InterfaceAccount<T> {
+    #[inline(always)]
+    unsafe fn release_borrow(&mut self) {
+        self.borrow.release(&self.info)
     }
 }
 
@@ -78,7 +84,7 @@ impl<T: NaclacZeroCopy> Deref for InterfaceAccount<T> {
     #[inline(always)]
     fn deref(&self) -> &T {
         // SAFETY: validated in `try_from`; account data stays unmoved for the instruction.
-        unsafe { &*self.header_ptr }
+        unsafe { &*self.borrow.header_ptr() }
     }
 }
 
@@ -88,7 +94,7 @@ impl<T: NaclacZeroCopy> DerefMut for InterfaceAccount<T> {
     fn deref_mut(&mut self) -> &mut T {
         self.borrow.assert_writable();
         // SAFETY: as in `Deref`, and no shared borrow of the data is held.
-        unsafe { &mut *self.header_ptr }
+        unsafe { &mut *self.borrow.header_ptr() }
     }
 }
 
@@ -180,14 +186,21 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> crate::wrappe
         <T as crate::wrappers::Discriminator>::store_bump(self, bump)
     }
 
+    type Item = Loaded<Self>;
+
+    #[inline(always)]
+    fn into_item(self) -> Loaded<Self> {
+        Loaded::new(self)
+    }
+
     #[inline(always)]
     fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
-        Self::try_from(info, index)
+        Self::load(info, Access::Shared, index)
     }
 
     #[inline(always)]
     fn try_from_mut(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
-        Self::try_from_mut(info, index)
+        Self::load(info, Access::Exclusive, index)
     }
 
     #[inline(always)]
@@ -200,6 +213,6 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> crate::wrappe
 
     #[inline(always)]
     fn held_data(&self) -> Option<&[u8]> {
-        self.borrow.data()
+        self.borrow.data(&self.info)
     }
 }

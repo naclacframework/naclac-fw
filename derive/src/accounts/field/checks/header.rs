@@ -54,7 +54,7 @@ pub(super) fn header_checks(field: &ParsedField) -> Vec<TokenStream> {
     if field.is_rent_exempt {
         checks.push(quote! {
             let __rent_exempt_lamports = info.lamports()?;
-            let __rent_exempt_data_len = info.try_borrow_data()?.len();
+            let __rent_exempt_data_len = info.data_len()?;
 
             let __is_rent_exempt = __rent_exempt_lamports
                 >= __naclac_rent.minimum_balance(__rent_exempt_data_len)?;

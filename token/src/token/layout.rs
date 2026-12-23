@@ -366,8 +366,9 @@ fn validate_token_account_bytes(
     index: usize,
     exact_len: bool,
 ) -> crate::prelude::Result<()> {
-    let data = info.try_borrow_data()?;
-    validate_token_account_layout(&data, exact_len).map_err(|e| e.err(index))
+    // SAFETY: the check only reads the bytes.
+    let data = unsafe { info.read_data() }?;
+    validate_token_account_layout(data, exact_len).map_err(|e| e.err(index))
 }
 
 fn validate_mint_bytes(
@@ -375,8 +376,9 @@ fn validate_mint_bytes(
     index: usize,
     exact_len: bool,
 ) -> crate::prelude::Result<()> {
-    let data = info.try_borrow_data()?;
-    validate_mint_layout(&data, exact_len).map_err(|e| e.err(index))
+    // SAFETY: the check only reads the bytes.
+    let data = unsafe { info.read_data() }?;
+    validate_mint_layout(data, exact_len).map_err(|e| e.err(index))
 }
 
 #[cfg(kani)]

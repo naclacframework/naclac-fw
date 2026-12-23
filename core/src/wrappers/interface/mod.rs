@@ -39,6 +39,13 @@ impl Ids for TokenInterface {
 impl<T: Ids + Clone> crate::wrappers::NaclacAccount for Interface<T> {
     const CHECKS_PROGRAM_ID: bool = true;
 
+    type Item = Self;
+
+    #[inline(always)]
+    fn into_item(self) -> Self {
+        self
+    }
+
     #[inline(always)]
     fn try_from(info: &UncheckedAccount, index: usize) -> Result<Self> {
         Self::try_from(info, T::ids(), index)

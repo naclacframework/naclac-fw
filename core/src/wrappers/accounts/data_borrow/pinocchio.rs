@@ -1,66 +1,52 @@
-//! `DataBorrow` on the pinocchio runtime, where the borrow is a count in the account's own
-//! `borrow_state` byte.
+//! Taking and releasing a data borrow on the pinocchio runtime, where it is a count in the
+//! account's own `borrow_state` byte.
 
-use {
-    super::Access,
-    crate::prelude::{Result, UncheckedAccount},
-    ::pinocchio::account::NOT_BORROWED,
-};
+use {super::Access, crate::prelude::UncheckedAccount, ::pinocchio::account::NOT_BORROWED};
 
-/// Keeps its own handle to the account, so reassigning a wrapper's public `info` cannot make it
-/// release another account's borrow.
-pub(in crate::wrappers::accounts) struct DataBorrow {
-    account: UncheckedAccount,
-    access: Access,
+#[inline(always)]
+pub(super) fn is_free(info: &UncheckedAccount, access: Access) -> bool {
+    match access {
+        Access::Exclusive => info.view.check_borrow_mut().is_ok(),
+        Access::Shared | Access::Aliased => info.view.check_borrow().is_ok(),
+    }
 }
 
-impl DataBorrow {
-    #[inline(always)]
-    pub(super) fn acquire(info: &UncheckedAccount, access: Access) -> Result<Self> {
+/// # Safety
+///
+/// `is_free` must have accepted `access`, with no borrow taken since.
+#[inline(always)]
+pub(super) unsafe fn take(info: &UncheckedAccount, access: Access) {
+    let mut view = info.view;
+    let account = view.account_mut_ptr();
+    // SAFETY: the view points at a live account, and the state becomes what a guard of this
+    // access would set.
+    unsafe {
         match access {
-            Access::Shared => core::mem::forget(info.try_borrow_data()?),
-            Access::Exclusive => core::mem::forget(info.try_borrow_mut_data()?),
-            Access::Aliased => info.view.check_borrow()?,
+            Access::Shared => {
+                (*account).borrow_state = (*account).borrow_state.wrapping_sub(1);
+            }
+            Access::Exclusive => (*account).borrow_state = 0,
+            Access::Aliased => {}
         }
-        Ok(Self {
-            account: *info,
-            access,
-        })
-    }
-
-    #[inline(always)]
-    pub(super) fn unheld(info: &UncheckedAccount) -> Self {
-        Self {
-            account: *info,
-            access: Access::Aliased,
-        }
-    }
-
-    #[inline(always)]
-    pub(super) fn access(&self) -> Access {
-        self.access
-    }
-
-    #[inline(always)]
-    pub(super) fn account(&self) -> UncheckedAccount {
-        self.account
     }
 }
 
-impl Drop for DataBorrow {
-    #[inline(always)]
-    fn drop(&mut self) {
-        let account = self.account.view.account_mut_ptr();
-        // SAFETY: `acquire` took the borrow and forgot its guard, so it is released only here,
-        // the way the guard's own `Drop` does it.
-        unsafe {
-            match self.access {
-                Access::Shared => {
-                    (*account).borrow_state = (*account).borrow_state.wrapping_add(1);
-                }
-                Access::Exclusive => (*account).borrow_state = NOT_BORROWED,
-                Access::Aliased => {}
+/// # Safety
+///
+/// `take` must have been called with this `access`, and not released since.
+#[inline(always)]
+pub(super) unsafe fn release(info: &UncheckedAccount, access: Access) {
+    let mut view = info.view;
+    let account = view.account_mut_ptr();
+    // SAFETY: the view points at a live account, and the state goes back to what it was before
+    // `take`.
+    unsafe {
+        match access {
+            Access::Shared => {
+                (*account).borrow_state = (*account).borrow_state.wrapping_add(1);
             }
+            Access::Exclusive => (*account).borrow_state = NOT_BORROWED,
+            Access::Aliased => {}
         }
     }
 }

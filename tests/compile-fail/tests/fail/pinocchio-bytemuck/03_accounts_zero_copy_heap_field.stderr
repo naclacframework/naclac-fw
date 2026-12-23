@@ -25,6 +25,7 @@ error[E0277]: the trait bound `std::vec::Vec<u8>: NaclacAccount` is not satisfie
   = help: the following other types implement trait `NaclacAccount`:
             Interface<T>
             InterfaceAccount<T>
+            Loaded<T>
             Program<T>
             UncheckedAccount
             naclac_lang::prelude::Account<T>
@@ -40,6 +41,7 @@ error[E0277]: the trait bound `std::vec::Vec<u8>: ToUncheckedAccount` is not sat
             AccountView
             Interface<T>
             InterfaceAccount<T>
+            Loaded<T>
             Program<T>
             UncheckedAccount
             naclac_lang::prelude::Account<T>
@@ -55,6 +57,7 @@ error[E0277]: the trait bound `std::vec::Vec<u8>: NaclacAccount` is not satisfie
   = help: the following other types implement trait `NaclacAccount`:
             Interface<T>
             InterfaceAccount<T>
+            Loaded<T>
             Program<T>
             UncheckedAccount
             naclac_lang::prelude::Account<T>

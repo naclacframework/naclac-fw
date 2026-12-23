@@ -1,68 +1,53 @@
-//! `DataBorrow` on the solana runtime, where the borrow is the `RefCell` guard itself.
+//! Taking and releasing a data borrow on the solana runtime, where it is the state of the
+//! account's `RefCell`.
 
 use {
     super::Access,
-    crate::prelude::{NaclacError, Result, UncheckedAccount},
-    core::cell::{Ref, RefMut},
+    crate::prelude::UncheckedAccount,
+    alloc::rc::Rc,
+    core::{cell::RefCell, mem::forget},
 };
 
-type Data = &'static mut [u8];
-
-enum Guard {
-    Shared { _guard: Ref<'static, Data> },
-    Exclusive { _guard: RefMut<'static, Data> },
-    Aliased,
+#[inline(always)]
+pub(super) fn is_free(info: &UncheckedAccount, access: Access) -> bool {
+    match access {
+        Access::Exclusive => info.data.try_borrow_mut().is_ok(),
+        Access::Shared | Access::Aliased => info.data.try_borrow().is_ok(),
+    }
 }
 
-/// Keeps its own handle to the account, so a wrapper's public `info` can be reassigned without
-/// changing which account the borrow belongs to.
-pub(in crate::wrappers::accounts) struct DataBorrow {
-    account: UncheckedAccount,
-    guard: Guard,
+/// # Safety
+///
+/// `is_free` must have accepted `access`, with no borrow taken since.
+#[inline(always)]
+pub(super) unsafe fn take(info: &UncheckedAccount, access: Access) {
+    match access {
+        Access::Shared => forget(info.data.try_borrow()),
+        Access::Exclusive => forget(info.data.try_borrow_mut()),
+        Access::Aliased => {}
+    }
 }
 
-impl DataBorrow {
-    #[inline(always)]
-    pub(super) fn acquire(info: &UncheckedAccount, access: Access) -> Result<Self> {
-        let cell = &info.data_ref().data;
-        let failed = NaclacError::AccountBorrowFailed.err(0);
-        let guard = match access {
-            Access::Shared => Guard::Shared {
-                _guard: cell.try_borrow().map_err(|_| failed)?,
-            },
-            Access::Exclusive => Guard::Exclusive {
-                _guard: cell.try_borrow_mut().map_err(|_| failed)?,
-            },
-            Access::Aliased => {
-                drop(cell.try_borrow().map_err(|_| failed)?);
-                Guard::Aliased
+/// # Safety
+///
+/// `take` must have been called with this `access`, and not released since. After an exclusive
+/// release, pointers into the data must be read again from the account.
+#[inline(always)]
+pub(super) unsafe fn release(info: &UncheckedAccount, access: Access) {
+    match access {
+        Access::Shared => {
+            if let Ok(guard) = info.data.try_borrow() {
+                // SAFETY: dropping this copy releases the borrow whose guard `take` forgot.
+                drop(unsafe { core::ptr::read(&guard) });
+                drop(guard);
             }
-        };
-        Ok(Self {
-            account: *info,
-            guard,
-        })
-    }
-
-    #[inline(always)]
-    pub(super) fn unheld(info: &UncheckedAccount) -> Self {
-        Self {
-            account: *info,
-            guard: Guard::Aliased,
         }
-    }
-
-    #[inline(always)]
-    pub(super) fn access(&self) -> Access {
-        match self.guard {
-            Guard::Shared { .. } => Access::Shared,
-            Guard::Exclusive { .. } => Access::Exclusive,
-            Guard::Aliased => Access::Aliased,
+        Access::Exclusive => {
+            let cell = Rc::as_ptr(&info.data).cast_mut();
+            // SAFETY: the only borrow is the one `take` forgot, so nothing refers to the cell's
+            // value. Writing the cell again leaves it unborrowed with the same slice.
+            unsafe { cell.write(RefCell::new(core::ptr::read(info.data.as_ptr()))) };
         }
-    }
-
-    #[inline(always)]
-    pub(super) fn account(&self) -> UncheckedAccount {
-        self.account
+        Access::Aliased => {}
     }
 }

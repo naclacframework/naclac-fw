@@ -62,6 +62,13 @@ impl Id for AssociatedToken {
 impl<T: Id + Clone> crate::wrappers::NaclacAccount for Program<T> {
     const CHECKS_PROGRAM_ID: bool = true;
 
+    type Item = Self;
+
+    #[inline(always)]
+    fn into_item(self) -> Self {
+        self
+    }
+
     #[inline(always)]
     fn try_from(info: &UncheckedAccount, index: usize) -> Result<Self> {
         Self::try_from(info, &T::id(), index)

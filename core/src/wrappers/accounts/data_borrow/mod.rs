@@ -1,5 +1,8 @@
-//! `DataBorrow`: the borrow a zero-copy account wrapper holds on its account's data for as long
-//! as it lives, so no other borrow of the same bytes can be taken while the wrapper is in use.
+//! `DataBorrow`: the borrow a zero-copy account wrapper holds on its account's data, so no other
+//! borrow of the same bytes can be taken while the wrapper is in use.
+//!
+//! Dropping a wrapper does not release its borrow: the accounts an Accounts struct loads live
+//! until the program exits. `Loaded` releases it for an account a handler loads itself.
 
 #[cfg(feature = "pinocchio")]
 mod pinocchio;
@@ -7,9 +10,9 @@ mod pinocchio;
 mod solana;
 
 #[cfg(feature = "pinocchio")]
-pub(super) use self::pinocchio::DataBorrow;
+use self::pinocchio as runtime;
 #[cfg(not(feature = "pinocchio"))]
-pub(super) use self::solana::DataBorrow;
+use self::solana as runtime;
 use crate::{
     prelude::{CpiHandleMut, NaclacError, Result, UncheckedAccount},
     wrappers::accounts::NaclacZeroCopy,
@@ -23,72 +26,125 @@ pub(super) enum Access {
     Aliased,
 }
 
-impl DataBorrow {
-    /// Takes the borrow, then checks the stored bytes as a `T` and with `validate`. The returned
-    /// pointer stays valid for the instruction: the runtime does not move account data during one.
+/// The borrow belongs to the account `header_ptr` points into. A wrapper's public `info` can be
+/// reassigned, so every method that takes it compares the two before it relies on the borrow.
+pub(super) struct DataBorrow<T> {
+    header_ptr: *mut T,
+    access: Access,
+}
+
+/// Where the `T` of `info`'s data starts.
+#[inline(always)]
+fn header_of<T: NaclacZeroCopy>(info: &UncheckedAccount) -> *mut T {
+    info.data_raw()
+        .cast::<u8>()
+        .wrapping_add(T::DISCRIMINATOR.len())
+        .cast()
+}
+
+impl<T: NaclacZeroCopy> DataBorrow<T> {
+    /// Checks the stored bytes as a `T` and with `validate`, then takes the borrow. A failed load
+    /// takes none.
     #[inline(always)]
-    pub(super) fn load<T: NaclacZeroCopy>(
+    pub(super) fn load(
         info: &UncheckedAccount,
         access: Access,
         index: usize,
         validate: impl FnOnce(&[u8]) -> Result<()>,
-    ) -> Result<(Self, *mut T)> {
-        let borrow =
-            Self::acquire(info, access).map_err(|_| NaclacError::AccountBorrowFailed.err(index))?;
-        let raw = info.data_raw();
-        // SAFETY: `acquire` found no exclusive borrow, and nothing below can start one.
-        let data = unsafe { &*raw };
+    ) -> Result<Self> {
+        if !runtime::is_free(info, access) {
+            return Err(NaclacError::AccountBorrowFailed.err(index));
+        }
+        // SAFETY: no exclusive borrow is held, and nothing below writes to the data.
+        let data = unsafe { &*info.data_raw() };
         if T::load(data).is_err() {
             return Err(NaclacError::InvalidAccountDiscriminator.err(index));
         }
         T::check_stored(data)?;
         validate(data)?;
-        // SAFETY: `T::load` checked that the data is longer than the discriminator.
-        let header_ptr = unsafe { raw.cast::<u8>().add(T::DISCRIMINATOR.len()) } as *mut T;
-        Ok((borrow, header_ptr))
+        // SAFETY: `is_free` accepted this access, and no borrow was taken since.
+        unsafe { runtime::take(info, access) };
+        Ok(Self {
+            header_ptr: header_of(info),
+            access,
+        })
     }
 
-    /// The account's data, or `None` when this wrapper holds no borrow of it.
+    /// The stored `T`, valid for the instruction: the runtime does not move account data during
+    /// one.
     #[inline(always)]
-    pub(super) fn data(&self) -> Option<&[u8]> {
-        if self.access() == Access::Aliased {
+    pub(super) fn header_ptr(&self) -> *mut T {
+        self.header_ptr
+    }
+
+    #[inline(always)]
+    fn holds(&self, info: &UncheckedAccount) -> bool {
+        self.access != Access::Aliased && self.header_ptr == header_of(info)
+    }
+
+    /// The data of `info`, or `None` when this wrapper holds no borrow of it.
+    #[inline(always)]
+    pub(super) fn data(&self, info: &UncheckedAccount) -> Option<&[u8]> {
+        if !self.holds(info) {
             return None;
         }
         // SAFETY: the held borrow excludes every writer but the wrapper itself, and the wrapper
         // needs `&mut self` to write.
-        Some(unsafe { &*self.account().data_raw() })
+        Some(unsafe { &*info.data_raw() })
     }
 
     /// Panics on a wrapper that was loaded read-only: other shared borrows may be live.
     #[inline(always)]
     pub(super) fn assert_writable(&self) {
-        if self.access() == Access::Shared {
+        if self.access == Access::Shared {
             loaded_read_only();
         }
     }
 
-    /// A handle for `info` that lends it the exclusive borrow, when this is one.
+    /// A handle for `info` that lends it the exclusive borrow, when this holds one.
     #[inline(always)]
     pub(super) fn cpi_handle_mut(&mut self, info: UncheckedAccount) -> CpiHandleMut<'_> {
-        if self.access() == Access::Exclusive {
-            CpiHandleMut::lending(info, &self.account())
+        if self.access == Access::Exclusive && self.holds(&info) {
+            CpiHandleMut::lending(info)
         } else {
             CpiHandleMut::new(info)
         }
     }
 
-    /// Runs `f` with the borrow released, then takes it again.
+    /// Runs `f` with the borrow of `info` released, then takes it again.
     #[inline(always)]
-    pub(super) fn released<R>(&mut self, f: impl FnOnce(&UncheckedAccount) -> R) -> R {
-        let account = self.account();
-        let access = self.access();
-        *self = Self::unheld(&account);
-        let result = f(&account);
-        match Self::acquire(&account, access) {
-            Ok(borrow) => *self = borrow,
-            Err(_) => still_borrowed(),
+    pub(super) fn released<R>(
+        &mut self,
+        info: UncheckedAccount,
+        f: impl FnOnce(&UncheckedAccount) -> R,
+    ) -> R {
+        if !self.holds(&info) {
+            return f(&info);
         }
+        let access = self.access;
+        self.release(&info);
+        let result = f(&info);
+        if !runtime::is_free(&info, access) {
+            still_borrowed();
+        }
+        // SAFETY: `is_free` just accepted this access.
+        unsafe { runtime::take(&info, access) };
+        *self = Self {
+            header_ptr: header_of(&info),
+            access,
+        };
         result
+    }
+
+    /// Gives the borrow of `info` back, leaving this wrapper with none. The caller must not let
+    /// the wrapper's `T` be used until it holds a borrow again.
+    #[inline(always)]
+    pub(super) fn release(&mut self, info: &UncheckedAccount) {
+        if self.holds(info) {
+            // SAFETY: `load` took this borrow, and `access` is cleared so it is released once.
+            unsafe { runtime::release(info, self.access) };
+            self.access = Access::Aliased;
+        }
     }
 }
 

@@ -190,8 +190,9 @@ fn with_account_data<A: NaclacAccount + ToUncheckedAccount, R>(
         return read(data).map_err(|e| e.into());
     }
     let info = account.to_unchecked_account();
-    let data = info.try_borrow_data()?;
-    read(&data).map_err(|e| e.into())
+    // SAFETY: `read` gets only the bytes, so it cannot write to the account.
+    let data = unsafe { info.read_data() }?;
+    read(data).map_err(|e| e.into())
 }
 
 fn read_extension<A: NaclacAccount + ToUncheckedAccount + Owner, Ext: Extension>(

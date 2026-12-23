@@ -26,6 +26,7 @@ error[E0277]: the trait bound `std::vec::Vec<u8>: NaclacAccount` is not satisfie
             Box<T>
             Interface<T>
             InterfaceAccount<T>
+            Loaded<T>
             Program<T>
             Signer
             UncheckedAccount
@@ -41,6 +42,7 @@ error[E0277]: the trait bound `std::vec::Vec<u8>: ToUncheckedAccount` is not sat
             Box<T>
             Interface<T>
             InterfaceAccount<T>
+            Loaded<T>
             Program<T>
             Signer
             UncheckedAccount
@@ -57,6 +59,7 @@ error[E0277]: the trait bound `std::vec::Vec<u8>: NaclacAccount` is not satisfie
             Box<T>
             Interface<T>
             InterfaceAccount<T>
+            Loaded<T>
             Program<T>
             Signer
             UncheckedAccount

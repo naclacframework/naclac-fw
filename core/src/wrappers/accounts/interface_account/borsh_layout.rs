@@ -28,7 +28,8 @@ impl<
 {
     pub fn try_from(info: &UncheckedAccount, index: usize) -> Result<Self> {
         super::owner_check::check_interface_owner::<T>(info).map_err(|e| e.err(index))?;
-        let raw = info.try_borrow_data()?;
+        // SAFETY: decoding only reads the bytes, and copies what it keeps.
+        let raw = unsafe { info.read_data() }?;
         let disc_len = T::DISCRIMINATOR.len();
         if raw.len() < disc_len {
             return Err(NaclacError::AccountDataTooSmall.err(index));
@@ -70,7 +71,8 @@ impl<
     pub fn reload(&mut self) -> Result<()> {
         super::owner_check::check_interface_owner::<T>(&self.info)
             .map_err(|e| e.err(self.index))?;
-        let raw = self.info.try_borrow_data()?;
+        // SAFETY: decoding only reads the bytes, and copies what it keeps.
+        let raw = unsafe { self.info.read_data() }?;
         let disc_len = T::DISCRIMINATOR.len();
         if raw.len() < disc_len {
             return Err(NaclacError::AccountDataTooSmall.err(self.index));
@@ -219,6 +221,13 @@ impl<
     #[inline(always)]
     fn store_bump(&mut self, bump: u8) {
         <T as crate::wrappers::Discriminator>::store_bump(&mut self.data, bump)
+    }
+
+    type Item = Self;
+
+    #[inline(always)]
+    fn into_item(self) -> Self {
+        self
     }
 
     #[inline(always)]

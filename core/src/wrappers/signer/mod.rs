@@ -17,6 +17,13 @@ pub struct Signer {
 impl crate::wrappers::NaclacAccount for Signer {
     const IS_SIGNER: bool = true;
 
+    type Item = Self;
+
+    #[inline(always)]
+    fn into_item(self) -> Self {
+        self
+    }
+
     #[inline(always)]
     fn try_from(info: &UncheckedAccount, index: usize) -> Result<Self> {
         Self::try_from(info, index)

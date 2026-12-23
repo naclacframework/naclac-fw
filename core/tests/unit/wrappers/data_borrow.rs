@@ -3,10 +3,11 @@
 
 use {
     crate::{
-        prelude::{CpiHandle, CpiHandleMut, UncheckedAccount},
+        prelude::{Address, CpiHandle, CpiHandleMut, LazyRent, UncheckedAccount},
         unchecked_account::tests::account_with,
         wrappers::{
-            Account, Discriminator, NaclacAccount, NaclacZeroCopy, ToCpiHandle, ToCpiHandleMut,
+            Account, Discriminator, NaclacAccount, NaclacZeroCopy, Remaining, RemainingRules,
+            ToCpiHandle, ToCpiHandleMut,
         },
     },
     naclac_pod::{PodError, PodValidate},
@@ -76,7 +77,37 @@ fn read_only_wrappers_coexist_and_block_a_mutable_borrow() {
 }
 
 #[test]
-fn a_failed_load_releases_the_borrow() {
+fn a_wrapper_loaded_for_an_accounts_struct_is_never_released() {
+    let info = writable();
+    let pair = <Account<Pair> as NaclacAccount>::try_from_mut(&info, 0);
+    assert!(pair.is_ok());
+    drop(pair);
+    assert!(info.try_borrow_data().is_err());
+}
+
+#[test]
+fn a_remaining_item_releases_its_borrow_before_the_next_load() {
+    let views = [writable()];
+    let (program_id, rent) = (Address::new_from_array([1; 32]), LazyRent::default());
+    let rules = RemainingRules {
+        mutable: true,
+        ..RemainingRules::default()
+    };
+    // SAFETY: `views` and `program_id` outlive the list.
+    let list = unsafe {
+        Remaining::<Account<Pair>>::new(&program_id, &[], &views, 0, rules, None, &rent)
+    };
+    let list = list.ok().unwrap();
+    for _ in 0..2 {
+        let mut pair = list.get(0).unwrap().ok().unwrap();
+        pair.first += 1;
+        assert!(list.get(0).unwrap().is_err());
+    }
+    assert!(views[0].try_borrow_mut_data().unwrap()[1] == 4);
+}
+
+#[test]
+fn a_failed_load_takes_no_borrow() {
     let info = writable();
     info.try_borrow_mut_data().unwrap()[0] = 7;
     assert!(Account::<Pair>::try_from_mut(&info, 0).is_err());
@@ -120,7 +151,7 @@ fn a_wrapper_reads_all_of_its_own_data() {
 }
 
 #[test]
-fn reassigning_info_does_not_move_the_borrow() {
+fn reassigning_info_never_frees_or_lends_either_account() {
     let (info, other) = (writable(), writable());
     let mut pair = Account::<Pair>::try_from_mut(&info, 0).ok().unwrap();
     pair.info = other;
@@ -128,8 +159,9 @@ fn reassigning_info_does_not_move_the_borrow() {
     assert!(CpiHandle::from(pair.to_cpi_handle_mut())
         .check_writable()
         .is_err());
+    assert!(pair.held_data().is_none());
     drop(pair);
-    assert!(info.try_borrow_mut_data().is_ok());
+    assert!(info.try_borrow_data().is_err());
     assert!(other.try_borrow_data().is_err());
 }
 

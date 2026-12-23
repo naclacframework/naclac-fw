@@ -99,6 +99,12 @@ pub trait NaclacAccount: Sized {
     /// True when the wrapper holds deserialized data affecting `load_and_validate` stack size.
     const CARRIES_DATA: bool = false;
 
+    /// What a handler gets for an account it loads itself: `Self`, or `Loaded<Self>` for a
+    /// wrapper that holds a data borrow.
+    type Item;
+
+    fn into_item(self) -> Self::Item;
+
     /// Builds and validates from `info` at `index`. Callers must enforce `PROGRAM_OWNED`.
     fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self>;
 
