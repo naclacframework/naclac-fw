@@ -2,11 +2,24 @@
 # runs that program's harness over the built programs, and uploads results.json
 # with the git revisions each framework resolved to. Runs on pushes to pending
 # that touch a bench program or the core, derive or lang crates, or by hand.
+#
+# `[bench: escrow]` or `[bench: escrow, counter]` in the commit message runs
+# only those programs. `[trace]` also records LiteSVM's register trace of every
+# program invocation the harness makes and uploads it as `<program>-trace`.
 
 name: Bench
 
 on:
   workflow_dispatch:
+    inputs:
+      program:
+        description: Run only these programs, comma separated (empty runs all)
+        required: false
+        default: ""
+      trace:
+        description: Upload the register traces
+        type: boolean
+        default: false
   push:
     branches:
       - pending
@@ -28,62 +41,64 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    outputs:
+      programs: ${{ steps.pick.outputs.programs }}
+      builds: ${{ steps.pick.outputs.builds }}
+      trace: ${{ steps.pick.outputs.trace }}
+    steps:
+      - id: pick
+        shell: python
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+          INPUT: ${{ inputs.program }}
+          TRACE: ${{ inputs.trace }}
+        run: |
+          import json
+          import os
+          import re
+          import sys
+
+          programs = ["counter", "escrow", "treasury", "types-lab"]
+          message = os.environ["MESSAGE"]
+          requested = os.environ["INPUT"]
+          if not requested and "[bench" in message:
+              tag = re.search(r"\[bench: *([a-z, -]+)\]", message)
+              if not tag:
+                  sys.exit("The bench tag is malformed: write [bench: escrow] or [bench: escrow, counter].")
+              requested = tag.group(1)
+          picked = [name.strip() for name in requested.split(",") if name.strip()]
+          unknown = [name for name in picked if name not in programs]
+          if unknown:
+              sys.exit(f"No bench program named {', '.join(unknown)}. The programs are {', '.join(programs)}.")
+          picked = picked or programs
+
+          builds = []
+          for program in picked:
+              crate = program.replace("-", "_")
+              suffixes = ["", "_zc", "_borsh", "_wincode", "_wincode_pinocchio"]
+              naclac = " ".join(f"programs/{crate}{suffix}" for suffix in suffixes)
+              builds.append({"program": program, "framework": "naclac", "members": naclac})
+              for framework in ["anchor-v1", "anchor-v2", "quasar"]:
+                  builds.append({"program": program, "framework": framework, "members": "."})
+
+          trace = os.environ["TRACE"] == "true" or "[trace]" in message
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"programs={json.dumps(picked)}\n")
+              output.write(f"builds={json.dumps(builds)}\n")
+              output.write(f"trace={'true' if trace else 'false'}\n")
+
   build:
     name: build (${{ matrix.program }}, ${{ matrix.framework }})
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - program: counter
-            framework: naclac
-            members: programs/counter programs/counter_zc programs/counter_borsh programs/counter_wincode programs/counter_wincode_pinocchio
-          - program: counter
-            framework: anchor-v1
-            members: .
-          - program: counter
-            framework: anchor-v2
-            members: .
-          - program: counter
-            framework: quasar
-            members: .
-          - program: escrow
-            framework: naclac
-            members: programs/escrow programs/escrow_zc programs/escrow_borsh programs/escrow_wincode programs/escrow_wincode_pinocchio
-          - program: escrow
-            framework: anchor-v1
-            members: .
-          - program: escrow
-            framework: anchor-v2
-            members: .
-          - program: escrow
-            framework: quasar
-            members: .
-          - program: treasury
-            framework: naclac
-            members: programs/treasury programs/treasury_zc programs/treasury_borsh programs/treasury_wincode programs/treasury_wincode_pinocchio
-          - program: treasury
-            framework: anchor-v1
-            members: .
-          - program: treasury
-            framework: anchor-v2
-            members: .
-          - program: treasury
-            framework: quasar
-            members: .
-          - program: types-lab
-            framework: naclac
-            members: programs/types_lab programs/types_lab_zc programs/types_lab_borsh programs/types_lab_wincode programs/types_lab_wincode_pinocchio
-          - program: types-lab
-            framework: anchor-v1
-            members: .
-          - program: types-lab
-            framework: anchor-v2
-            members: .
-          - program: types-lab
-            framework: quasar
-            members: .
+        include: ${{ fromJSON(needs.plan.outputs.builds) }}
     defaults:
       run:
         shell: bash
@@ -142,13 +157,13 @@ jobs:
 
   harness:
     name: harness (${{ matrix.program }})
-    needs: build
+    needs: [plan, build]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        program: [counter, escrow, treasury, types-lab]
+        program: ${{ fromJSON(needs.plan.outputs.programs) }}
     defaults:
       run:
         shell: bash
@@ -189,8 +204,13 @@ jobs:
             --all-targets -- -D warnings
 
       - name: Run the harness
+        env:
+          TRACE: ${{ needs.plan.outputs.trace }}
         run: |
           mkdir -p bench-results
+          if [ "$TRACE" = true ]; then
+            export SBF_TRACE_DIR="$PWD/bench-traces" SBF_TRACE_DISASSEMBLE=1
+          fi
           cargo run --release --manifest-path bench/${{ matrix.program }}/harness/Cargo.toml -- \
             bench/${{ matrix.program }} bench-results/${{ matrix.program }}.json
 
@@ -223,4 +243,12 @@ jobs:
           name: ${{ matrix.program }}-results
           path: bench-results/
           retention-days: 30
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: needs.plan.outputs.trace == 'true'
+        with:
+          name: ${{ matrix.program }}-trace
+          path: bench-traces/
+          retention-days: 7
           if-no-files-found: error
