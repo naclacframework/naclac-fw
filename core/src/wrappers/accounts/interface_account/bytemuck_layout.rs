@@ -45,15 +45,12 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> InterfaceAcco
 
     #[inline(always)]
     fn load(info: &UncheckedAccount, access: Access, index: usize) -> crate::prelude::Result<Self> {
-        // Copied before the borrow is taken: that write goes through a raw pointer, after which the
-        // compiler would have to read `info` again.
-        let info = *info;
-        super::owner_check::check_interface_owner::<T>(&info).map_err(|e| e.err(index))?;
-        let borrow = DataBorrow::<T>::load(&info, access, index, |data| {
+        super::owner_check::check_interface_owner::<T>(info).map_err(|e| e.err(index))?;
+        let borrow = DataBorrow::<T>::load(info, access, index, |data| {
             T::validate_interface_layout(&data[T::DISCRIMINATOR.len()..]).map_err(|e| e.err(index))
         })?;
         Ok(Self {
-            info,
+            info: *info,
             borrow,
             index,
             _phantom: PhantomData,

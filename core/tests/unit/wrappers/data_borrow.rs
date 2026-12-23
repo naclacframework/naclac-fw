@@ -158,7 +158,6 @@ fn reassigning_info_never_frees_or_lends_either_account() {
     assert!(CpiHandle::from(pair.to_cpi_handle_mut())
         .check_writable()
         .is_err());
-    assert!(pair.held_data().is_none());
     drop(pair);
     assert!(info.try_borrow_data().is_err());
     assert!(other.try_borrow_data().is_err());

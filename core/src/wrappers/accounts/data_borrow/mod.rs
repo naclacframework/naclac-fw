@@ -27,7 +27,7 @@ pub(super) enum Access {
 }
 
 /// The borrow belongs to the account `header_ptr` points into. A wrapper's public `info` can be
-/// reassigned, so every method that takes it compares the two before it relies on the borrow.
+/// reassigned, so no method may use the borrow for `info` without knowing they are the same.
 pub(super) struct DataBorrow<T> {
     header_ptr: *mut T,
     access: Access,
@@ -55,6 +55,7 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
         if !runtime::is_free(info, access) {
             return Err(NaclacError::AccountBorrowFailed.err(index));
         }
+        let header_ptr = header_of(info);
         // SAFETY: no exclusive borrow is held, and nothing below writes to the data.
         let data = unsafe { &*info.data_raw() };
         if T::load(data).is_err() {
@@ -64,10 +65,7 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
         validate(data)?;
         // SAFETY: `is_free` accepted this access, and no borrow was taken since.
         unsafe { runtime::take(info, access) };
-        Ok(Self {
-            header_ptr: header_of(info),
-            access,
-        })
+        Ok(Self { header_ptr, access })
     }
 
     /// The stored `T`, valid for the instruction: the runtime does not move account data during
@@ -77,20 +75,29 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
         self.header_ptr
     }
 
+    /// The first byte of the held account's data.
+    #[inline(always)]
+    fn data_start(&self) -> *mut u8 {
+        self.header_ptr
+            .cast::<u8>()
+            .wrapping_sub(T::DISCRIMINATOR.len())
+    }
+
     #[inline(always)]
     fn holds(&self, info: &UncheckedAccount) -> bool {
         self.access != Access::Aliased && self.header_ptr == header_of(info)
     }
 
-    /// The data of `info`, or `None` when this wrapper holds no borrow of it.
+    /// The held account's data, or `None` when this wrapper holds no borrow. `info` is the
+    /// wrapper's own.
     #[inline(always)]
     pub(super) fn data(&self, info: &UncheckedAccount) -> Option<&[u8]> {
-        if !self.holds(info) {
+        if self.access == Access::Aliased {
             return None;
         }
         // SAFETY: the held borrow excludes every writer but the wrapper itself, and the wrapper
         // needs `&mut self` to write.
-        Some(unsafe { &*info.data_raw() })
+        unsafe { runtime::held_data(self.data_start(), info) }
     }
 
     /// Panics on a wrapper that was loaded read-only: other shared borrows may be live.
@@ -104,8 +111,10 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
     /// A handle for `info` that lends it the exclusive borrow, when this holds one.
     #[inline(always)]
     pub(super) fn cpi_handle_mut(&mut self, info: UncheckedAccount) -> CpiHandleMut<'_> {
-        if self.access == Access::Exclusive && self.holds(&info) {
-            CpiHandleMut::lending(info)
+        if self.access == Access::Exclusive {
+            // SAFETY: `load` took `data_start` from an entrypoint account.
+            let held = unsafe { runtime::identity(self.data_start(), &info) };
+            CpiHandleMut::lending(info, held)
         } else {
             CpiHandleMut::new(info)
         }

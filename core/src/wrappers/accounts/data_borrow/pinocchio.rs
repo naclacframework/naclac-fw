@@ -1,7 +1,11 @@
 //! Taking and releasing a data borrow on the pinocchio runtime, where it is a count in the
 //! account's own `borrow_state` byte.
 
-use {super::Access, crate::prelude::UncheckedAccount, ::pinocchio::account::NOT_BORROWED};
+use {
+    super::Access,
+    crate::prelude::UncheckedAccount,
+    ::pinocchio::account::{RuntimeAccount, NOT_BORROWED},
+};
 
 #[inline(always)]
 pub(super) fn is_free(info: &UncheckedAccount, access: Access) -> bool {
@@ -49,4 +53,39 @@ pub(super) unsafe fn release(info: &UncheckedAccount, access: Access) {
             Access::Aliased => {}
         }
     }
+}
+
+/// The account whose data starts at `data_start`, which the runtime places right before it.
+#[inline(always)]
+fn account_of(data_start: *mut u8) -> *const RuntimeAccount {
+    data_start
+        .wrapping_sub(core::mem::size_of::<RuntimeAccount>())
+        .cast::<RuntimeAccount>()
+}
+
+/// The data that starts at `data_start`.
+///
+/// # Safety
+///
+/// `data_start` must be the start of an account's data, which nothing may write to while the
+/// slice is in use.
+#[inline(always)]
+pub(super) unsafe fn held_data<'a>(
+    data_start: *mut u8,
+    _info: &UncheckedAccount,
+) -> Option<&'a [u8]> {
+    // SAFETY: the caller guarantees that an account comes right before `data_start`.
+    let len = unsafe { (*account_of(data_start)).data_len } as usize;
+    // SAFETY: the caller upholds this function's contract.
+    Some(unsafe { core::slice::from_raw_parts(data_start, len) })
+}
+
+/// The `UncheckedAccount::raw` of the account whose data starts at `data_start`.
+///
+/// # Safety
+///
+/// `data_start` must be the start of an account's data.
+#[inline(always)]
+pub(super) unsafe fn identity(data_start: *mut u8, _info: &UncheckedAccount) -> *const () {
+    account_of(data_start).cast()
 }

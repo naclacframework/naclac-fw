@@ -109,13 +109,14 @@ impl CpiHandleMut<'_> {
         }
     }
 
-    /// A handle for `info` that is lent the exclusive borrow a wrapper holds on it.
+    /// A handle for `info` that is lent the exclusive borrow a wrapper holds on the account
+    /// whose `UncheckedAccount::raw` is `held`.
     #[cfg(feature = "bytemuck")]
     #[inline(always)]
-    pub(crate) fn lending(info: UncheckedAccount) -> Self {
+    pub(crate) fn lending(info: UncheckedAccount, held: *const ()) -> Self {
         Self {
             info,
-            lent: info.raw(),
+            lent: held,
             _phantom: PhantomData,
         }
     }

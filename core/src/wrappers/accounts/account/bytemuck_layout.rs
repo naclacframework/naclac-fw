@@ -46,13 +46,10 @@ impl<T: NaclacZeroCopy> Account<T> {
 
     #[inline(always)]
     fn load(info: &UncheckedAccount, access: Access, index: usize) -> crate::prelude::Result<Self> {
-        // Copied before the borrow is taken: that write goes through a raw pointer, after which the
-        // compiler would have to read `info` again.
-        let info = *info;
-        T::validate_account(&info, index)?;
-        let borrow = DataBorrow::load(&info, access, index, |_| Ok(()))?;
+        T::validate_account(info, index)?;
+        let borrow = DataBorrow::load(info, access, index, |_| Ok(()))?;
         Ok(Self {
-            info,
+            info: *info,
             borrow,
             _phantom: PhantomData,
         })

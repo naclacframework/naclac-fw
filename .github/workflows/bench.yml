@@ -139,6 +139,17 @@ jobs:
         with:
           components: clippy
 
+      # The bench programs take the framework from GitHub's `pending`, not from this checkout.
+      - name: Pin the framework to the baseline commit
+        if: ${{ matrix.ref }}
+        env:
+          DIR: bench/${{ matrix.program }}/${{ matrix.framework }}
+          REF: ${{ matrix.ref }}
+        run: |
+          grep -rlE 'naclac-fw", branch = "pending"' --include=Cargo.toml "$DIR" \
+            | xargs sed -i "s|naclac-fw\", branch = \"pending\"|naclac-fw\", rev = \"$REF\"|"
+          rm -f "$DIR/Cargo.lock"
+
       - name: Clippy the programs
         if: ${{ !matrix.ref }}
         env:
@@ -258,6 +269,10 @@ jobs:
           BASELINE: ${{ needs.plan.outputs.baseline }}
           PROGRAM: ${{ matrix.program }}
         run: |
+          if ! grep -q "naclac-fw?rev=$BASELINE" baseline-naclac/Cargo.lock; then
+            echo "::error::The baseline programs were not built with the framework of $BASELINE."
+            exit 1
+          fi
           cp -r "bench/$PROGRAM" baseline
           rm -rf baseline/naclac/target/deploy
           cp -r baseline-naclac/target/deploy baseline/naclac/target/deploy
