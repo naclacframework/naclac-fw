@@ -12,7 +12,7 @@ error[E0277]: the trait bound `std::vec::Vec<u8>: ToAddress` is not satisfied
             CpiHandleMut<'a>
             Interface<T>
             InterfaceAccount<T>
-            PinocchioAddress
+            Loaded<T>
           and $N others
   = note: this error originates in the derive macro `Accounts` (in Nightly builds, run with -Z macro-backtrace for more info)
 

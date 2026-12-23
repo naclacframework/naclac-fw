@@ -51,8 +51,8 @@ pub use crate::wrappers::{
 #[cfg(feature = "bytemuck")]
 pub use crate::wrappers::{
     decode_pod, decode_validated, encode_pod, Bool, BoolField, FixedString, FixedVec, FixedVecIter,
-    Loaded, NaclacZeroCopy, Opt, PodError, PodValidate, Unaligned, ZcCodec, ZcEnum, ZcEnumKind, ZcField,
-    ZcStorage, ZcString, ZcVec, ZcVecIter,
+    Loaded, NaclacZeroCopy, Opt, PodError, PodValidate, Unaligned, ZcCodec, ZcEnum, ZcEnumKind,
+    ZcField, ZcStorage, ZcString, ZcVec, ZcVecIter,
 };
 
 #[cfg(not(feature = "pinocchio"))]

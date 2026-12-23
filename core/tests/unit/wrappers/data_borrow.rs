@@ -94,9 +94,8 @@ fn a_remaining_item_releases_its_borrow_before_the_next_load() {
         ..RemainingRules::default()
     };
     // SAFETY: `views` and `program_id` outlive the list.
-    let list = unsafe {
-        Remaining::<Account<Pair>>::new(&program_id, &[], &views, 0, rules, None, &rent)
-    };
+    let list =
+        unsafe { Remaining::<Account<Pair>>::new(&program_id, &[], &views, 0, rules, None, &rent) };
     let list = list.ok().unwrap();
     for _ in 0..2 {
         let mut pair = list.get(0).unwrap().ok().unwrap();

@@ -6,6 +6,8 @@
 # `[bench: escrow]` or `[bench: escrow, counter]` in the commit message runs
 # only those programs. `[trace]` also records LiteSVM's register trace of every
 # program invocation the harness makes and uploads it as `<program>-trace`.
+# `[baseline: 63dfe843]` also builds the naclac programs of that commit, runs them
+# through the same harness, and writes a size and compute-unit comparison.
 
 name: Bench
 
@@ -14,6 +16,10 @@ on:
     inputs:
       program:
         description: Run only these programs, comma separated (empty runs all)
+        required: false
+        default: ""
+      baseline:
+        description: Compare the naclac programs with those of this commit (empty compares nothing)
         required: false
         default: ""
       trace:
@@ -48,6 +54,7 @@ jobs:
       programs: ${{ steps.pick.outputs.programs }}
       builds: ${{ steps.pick.outputs.builds }}
       trace: ${{ steps.pick.outputs.trace }}
+      baseline: ${{ steps.pick.outputs.baseline }}
     steps:
       - id: pick
         shell: python
@@ -55,11 +62,15 @@ jobs:
           MESSAGE: ${{ github.event.head_commit.message }}
           INPUT: ${{ inputs.program }}
           TRACE: ${{ inputs.trace }}
+          BASELINE: ${{ inputs.baseline }}
+          TOKEN: ${{ github.token }}
         run: |
           import json
           import os
           import re
           import sys
+          import urllib.error
+          import urllib.request
 
           programs = ["counter", "escrow", "treasury", "types-lab"]
           message = os.environ["MESSAGE"]
@@ -75,12 +86,28 @@ jobs:
               sys.exit(f"No bench program named {', '.join(unknown)}. The programs are {', '.join(programs)}.")
           picked = picked or programs
 
+          baseline = os.environ["BASELINE"]
+          if not baseline and "[baseline" in message:
+              tag = re.search(r"\[baseline: *([0-9a-f]{7,40})\]", message)
+              if not tag:
+                  sys.exit("The baseline tag is malformed: write [baseline: 63dfe843].")
+              baseline = tag.group(1)
+          if baseline:
+              url = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}/commits/{baseline}"
+              request = urllib.request.Request(url, headers={"Authorization": f"Bearer {os.environ['TOKEN']}"})
+              try:
+                  baseline = json.load(urllib.request.urlopen(request))["sha"]
+              except urllib.error.HTTPError as error:
+                  sys.exit(f"Cannot find the baseline commit {baseline}: {error}.")
+
           builds = []
           for program in picked:
               crate = program.replace("-", "_")
               suffixes = ["", "_zc", "_borsh", "_wincode", "_wincode_pinocchio"]
               naclac = " ".join(f"programs/{crate}{suffix}" for suffix in suffixes)
               builds.append({"program": program, "framework": "naclac", "members": naclac})
+              if baseline:
+                  builds.append({"program": program, "framework": "naclac", "members": naclac, "ref": baseline})
               for framework in ["anchor-v1", "anchor-v2", "quasar"]:
                   builds.append({"program": program, "framework": framework, "members": "."})
 
@@ -89,9 +116,10 @@ jobs:
               output.write(f"programs={json.dumps(picked)}\n")
               output.write(f"builds={json.dumps(builds)}\n")
               output.write(f"trace={'true' if trace else 'false'}\n")
+              output.write(f"baseline={baseline}\n")
 
   build:
-    name: build (${{ matrix.program }}, ${{ matrix.framework }})
+    name: build (${{ matrix.program }}, ${{ matrix.framework }}${{ matrix.ref && ' baseline' || '' }})
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -104,12 +132,15 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref || github.sha }}
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
 
       - name: Clippy the programs
+        if: ${{ !matrix.ref }}
         env:
           DIR: bench/${{ matrix.program }}/${{ matrix.framework }}
         run: |
@@ -148,7 +179,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.program }}-${{ matrix.framework }}
+          name: ${{ matrix.program }}-${{ matrix.framework }}${{ matrix.ref && '-baseline' || '' }}
           path: |
             bench/${{ matrix.program }}/${{ matrix.framework }}/target/deploy/*.so
             bench/${{ matrix.program }}/${{ matrix.framework }}/Cargo.lock
@@ -209,10 +240,56 @@ jobs:
         run: |
           mkdir -p bench-results
           if [ "$TRACE" = true ]; then
-            export SBF_TRACE_DIR="$PWD/bench-traces" SBF_TRACE_DISASSEMBLE=1
+            export SBF_TRACE_DIR="$PWD/bench-traces/current" SBF_TRACE_DISASSEMBLE=1
           fi
           cargo run --release --manifest-path bench/${{ matrix.program }}/harness/Cargo.toml -- \
             bench/${{ matrix.program }} bench-results/${{ matrix.program }}.json
+
+      - uses: actions/download-artifact@v8
+        if: needs.plan.outputs.baseline != ''
+        with:
+          name: ${{ matrix.program }}-naclac-baseline
+          path: baseline-naclac
+
+      - name: Compare with the baseline
+        if: needs.plan.outputs.baseline != ''
+        env:
+          TRACE: ${{ needs.plan.outputs.trace }}
+          BASELINE: ${{ needs.plan.outputs.baseline }}
+          PROGRAM: ${{ matrix.program }}
+        run: |
+          cp -r "bench/$PROGRAM" baseline
+          rm -rf baseline/naclac/target/deploy
+          cp -r baseline-naclac/target/deploy baseline/naclac/target/deploy
+          if [ "$TRACE" = true ]; then
+            export SBF_TRACE_DIR="$PWD/bench-traces/baseline" SBF_TRACE_DISASSEMBLE=1
+          fi
+          cargo run --release --manifest-path "bench/$PROGRAM/harness/Cargo.toml" -- \
+            baseline "bench-results/$PROGRAM-baseline.json"
+          python3 - <<'SCRIPT' | tee "bench-results/$PROGRAM-comparison.md" >> "$GITHUB_STEP_SUMMARY"
+          import json
+          import os
+
+          program = os.environ["PROGRAM"]
+
+
+          def load(name):
+              with open(f"bench-results/{name}.json") as report:
+                  return {entry["key"]: entry for entry in json.load(report)["implementations"]}
+
+
+          before, after = load(f"{program}-baseline"), load(program)
+          print(f"### {program}: now against {os.environ['BASELINE'][:8]}\n")
+          print("| Program | Measure | Before | Now | Change |\n|---|---|---|---|---|")
+          for key, new in after.items():
+              if new["framework"] != "naclac":
+                  continue
+              old = before[key]
+              rows = [("size in bytes", old["so_size_bytes"], new["so_size_bytes"])]
+              rows += [(f"{name} CU", old["compute_units"][name], units) for name, units in new["compute_units"].items()]
+              for measure, was, now in rows:
+                  print(f"| {key} | {measure} | {was} | {now} | {now - was:+} |")
+          SCRIPT
 
       - name: Record the resolved sources
         run: |
