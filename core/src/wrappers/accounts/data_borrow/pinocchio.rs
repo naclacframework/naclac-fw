@@ -4,6 +4,7 @@
 use {
     super::Access,
     crate::prelude::{Result, UncheckedAccount},
+    ::pinocchio::account::NOT_BORROWED,
 };
 
 /// Keeps its own handle to the account, so reassigning a wrapper's public `info` cannot make it
@@ -43,5 +44,23 @@ impl DataBorrow {
     #[inline(always)]
     pub(super) fn account(&self) -> UncheckedAccount {
         self.account
+    }
+}
+
+impl Drop for DataBorrow {
+    #[inline(always)]
+    fn drop(&mut self) {
+        let account = self.account.view.account_mut_ptr();
+        // SAFETY: `acquire` took the borrow and forgot its guard, so it is released only here,
+        // the way the guard's own `Drop` does it.
+        unsafe {
+            match self.access {
+                Access::Shared => {
+                    (*account).borrow_state = (*account).borrow_state.wrapping_add(1);
+                }
+                Access::Exclusive => (*account).borrow_state = NOT_BORROWED,
+                Access::Aliased => {}
+            }
+        }
     }
 }

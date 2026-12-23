@@ -3,10 +3,7 @@
 use {
     super::Access,
     crate::prelude::{NaclacError, Result, UncheckedAccount},
-    core::{
-        cell::{Ref, RefMut},
-        mem::ManuallyDrop,
-    },
+    core::cell::{Ref, RefMut},
 };
 
 type Data = &'static mut [u8];
@@ -21,7 +18,7 @@ enum Guard {
 /// changing which account the borrow belongs to.
 pub(in crate::wrappers::accounts) struct DataBorrow {
     account: UncheckedAccount,
-    guard: ManuallyDrop<Guard>,
+    guard: Guard,
 }
 
 impl DataBorrow {
@@ -43,7 +40,7 @@ impl DataBorrow {
         };
         Ok(Self {
             account: *info,
-            guard: ManuallyDrop::new(guard),
+            guard,
         })
     }
 
@@ -51,13 +48,13 @@ impl DataBorrow {
     pub(super) fn unheld(info: &UncheckedAccount) -> Self {
         Self {
             account: *info,
-            guard: ManuallyDrop::new(Guard::Aliased),
+            guard: Guard::Aliased,
         }
     }
 
     #[inline(always)]
     pub(super) fn access(&self) -> Access {
-        match *self.guard {
+        match self.guard {
             Guard::Shared { .. } => Access::Shared,
             Guard::Exclusive { .. } => Access::Exclusive,
             Guard::Aliased => Access::Aliased,

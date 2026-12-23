@@ -167,6 +167,13 @@ fn loadable_impl(shared: &Shared, cfg: &TokenStream, variant: &Variant) -> Token
     } else {
         quote! {}
     };
+    let checked_result = super::field_loaders::checked_result(
+        quote! {
+            #remaining_dup_check
+            #(#relational_checks)*
+        },
+        bumps_instantiation,
+    );
     quote! {
         #cfg
         impl<'a> naclac_lang::prelude::LoadableAccounts<'a> for #struct_name #ty_generics #where_clause {
@@ -196,10 +203,8 @@ fn loadable_impl(shared: &Shared, cfg: &TokenStream, variant: &Variant) -> Token
                 #(#field_loaders)*
                 #remaining_accounts_decl
                 #remaining_build
-                let mut __me = Self { #(#struct_instantiation),* };
-                #remaining_dup_check
-                #(#relational_checks)*
-                Ok((__me, #bumps_instantiation))
+                let __me = Self { #(#struct_instantiation),* };
+                #checked_result
             }
 
             #[inline(always)]

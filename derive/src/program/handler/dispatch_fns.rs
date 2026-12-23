@@ -62,7 +62,7 @@ pub(super) fn dispatch_items(
             };
             #args_deserialization
             // SAFETY: runtime entrypoint pointers and `__lookup` length asserted above.
-            let (mut accounts, bumps) = unsafe {
+            let (accounts, bumps) = unsafe {
                 #ctx_struct::load_and_validate::<#ix_disc_len>(
                     program_id,
                     __input,
@@ -71,7 +71,9 @@ pub(super) fn dispatch_items(
                     instruction_data,
                 )
             }?;
-            let ctx = naclac_lang::prelude::Context::new(program_id, &mut accounts, bumps);
+            // The program exits after the dispatch, so the accounts' borrows are never released.
+            let mut accounts = ::core::mem::ManuallyDrop::new(accounts);
+            let ctx = naclac_lang::prelude::Context::new(program_id, &mut *accounts, bumps);
             let __result = #mod_name::#func_name(ctx #arg_injections);
             #set_return_data_pinocchio
             if __result.is_ok() {
@@ -90,21 +92,22 @@ pub(super) fn dispatch_items(
             __duplicates: Option<&naclac_lang::prelude::DuplicateSlots>,
         ) -> naclac_lang::prelude::Result {
             #args_deserialization
-            let (mut accounts, bumps) = #ctx_struct::load_and_validate::<#ix_disc_len>(
+            let (accounts, bumps) = #ctx_struct::load_and_validate::<#ix_disc_len>(
                 program_id,
                 accounts,
                 instruction_data,
                 __duplicates,
             )?;
+            let mut accounts = ::core::mem::ManuallyDrop::new(accounts);
             let ctx = naclac_lang::prelude::Context::new(
                 program_id,
-                #ctx_struct::as_mut_payload(&mut accounts),
+                #ctx_struct::as_mut_payload(&mut *accounts),
                 bumps,
             );
             let __result = #mod_name::#func_name(ctx #arg_injections);
             #set_return_data_solana
             if __result.is_ok() {
-                #ctx_struct::teardown_payload(&mut accounts, program_id, &bumps)?;
+                #ctx_struct::teardown_payload(&mut *accounts, program_id, &bumps)?;
             }
             __result.map(|_| ())
         }

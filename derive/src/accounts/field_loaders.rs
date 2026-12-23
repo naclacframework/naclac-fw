@@ -8,6 +8,43 @@ use {
     quote::quote,
 };
 
+/// The code of one step of `load_and_validate`: `binding` receives what `body` returns. When
+/// `body` fails, the accounts in `held` are forgotten and the error is returned.
+pub(super) fn guarded_step(
+    binding: TokenStream,
+    body: TokenStream,
+    held: &[&syn::Ident],
+) -> TokenStream {
+    quote! {
+        let __step = naclac_lang::prelude::load_step(|| { #body });
+        let #binding = match __step {
+            Ok(__loaded) => __loaded,
+            Err(__error) => {
+                #(let _ = ::core::mem::ManuallyDrop::new(#held);)*
+                return Err(__error);
+            }
+        };
+    }
+}
+
+/// The end of `load_and_validate`: runs `checks` on the built struct `__me` and returns it with
+/// `bumps`, forgetting it when either fails.
+pub(super) fn checked_result(checks: TokenStream, bumps: &TokenStream) -> TokenStream {
+    quote! {
+        let __checked = naclac_lang::prelude::load_step(|| {
+            #checks
+            Ok(#bumps)
+        });
+        match __checked {
+            Ok(__bumps) => Ok((__me, __bumps)),
+            Err(__error) => {
+                let _ = ::core::mem::ManuallyDrop::new(__me);
+                Err(__error)
+            }
+        }
+    }
+}
+
 /// One loader block per field, in `load_order` (indices into `fields`).
 pub(super) fn build(
     fields: &[parser::ParsedField],
@@ -15,18 +52,25 @@ pub(super) fn build(
     load_order: &[usize],
 ) -> Vec<TokenStream> {
     let runtime_names = checks::runtime_names(fields, instruction_args);
-    let loaders: Vec<TokenStream> = fields
+    let mut held = Vec::new();
+    load_order
         .iter()
-        .map(|field| field_loader(field, fields, &runtime_names))
-        .collect();
-    load_order.iter().map(|&i| loaders[i].clone()).collect()
+        .map(|&i| {
+            let (binding, body) = field_loader(&fields[i], fields, &runtime_names);
+            let step = guarded_step(binding, body, &held);
+            held.push(&fields[i].ident);
+            step
+        })
+        .collect()
 }
 
+/// The `(binding, body)` of a field's `guarded_step`: the body loads and checks the account, and
+/// returns it with its bump when it has seeds.
 fn field_loader(
     field: &parser::ParsedField,
     fields: &[parser::ParsedField],
     runtime_names: &[String],
-) -> TokenStream {
+) -> (TokenStream, TokenStream) {
     let field_name = &field.ident;
     let ty = &field.ty;
     let idx = field.index;
@@ -91,12 +135,12 @@ fn field_loader(
     } else {
         load_call
     };
+    let bump_var = quote::format_ident!("__bump_{}", field_name);
     // `Option<T>` uses `*program_id` as the absent sentinel; skip checks when absent.
     if field.is_optional && field.pda_seed.is_some() {
-        let bump_var = quote::format_ident!("__bump_{}", field_name);
-        quote! {
+        let body = quote! {
             let info = &__views[#idx];
-            let (mut #field_name, #bump_var) = if naclac_lang::prelude::ToAddress::address(info) == *program_id {
+            Ok(if naclac_lang::prelude::ToAddress::address(info) == *program_id {
                 (None, None)
             } else {
                 #metadata_checks
@@ -104,12 +148,13 @@ fn field_loader(
                 let #field_name = #load_expr;
                 #constraint_checks
                 (Some(#field_name), Some(#bump_var))
-            };
-        }
+            })
+        };
+        (quote! { (mut #field_name, #bump_var) }, body)
     } else if field.is_optional {
-        quote! {
+        let body = quote! {
             let info = &__views[#idx];
-            let mut #field_name = if naclac_lang::prelude::ToAddress::address(info) == *program_id {
+            Ok(if naclac_lang::prelude::ToAddress::address(info) == *program_id {
                 None
             } else {
                 #metadata_checks
@@ -117,15 +162,26 @@ fn field_loader(
                 let #field_name = #load_expr;
                 #constraint_checks
                 Some(#field_name)
-            };
-        }
+            })
+        };
+        (quote! { mut #field_name }, body)
     } else {
-        quote! {
+        let (binding, loaded) = if field.pda_seed.is_some() {
+            (
+                quote! { (mut #field_name, #bump_var) },
+                quote! { (#field_name, #bump_var) },
+            )
+        } else {
+            (quote! { mut #field_name }, quote! { #field_name })
+        };
+        let body = quote! {
             let info = &__views[#idx];
             #metadata_checks
             #init_logic
             let mut #field_name = #load_expr;
             #constraint_checks
-        }
+            Ok(#loaded)
+        };
+        (binding, body)
     }
 }

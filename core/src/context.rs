@@ -32,6 +32,17 @@ pub trait EventCpiAuthority: Bumps + 'static {
 
 pub type ValidationResult<P, B> = core::result::Result<(P, B), crate::prelude::ProgramError>;
 
+/// Runs one step of `load_and_validate`. The step's own `?` returns from here, so the caller can
+/// forget the accounts it already loaded: a failed load ends the instruction, and releasing their
+/// borrows would only add code to the program.
+#[doc(hidden)]
+#[inline(always)]
+pub fn load_step<T>(
+    step: impl FnOnce() -> core::result::Result<T, crate::prelude::ProgramError>,
+) -> core::result::Result<T, crate::prelude::ProgramError> {
+    step()
+}
+
 pub trait LoadableAccounts<'a>: Bumps {
     type Payload;
 

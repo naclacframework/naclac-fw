@@ -433,9 +433,8 @@ pub(super) fn build(shared: &Shared, remaining: &TokenStream) -> TokenStream {
     let declared = shared.fields.len();
     let (owner_error, owner) = owner_tokens(shared, owner);
     let check = item_check(shared, field);
-    quote! {
-        #owner_error
-        let #ident = unsafe {
+    let body = quote! {
+        unsafe {
             naclac_lang::prelude::Remaining::<#item_ty>::new(
                 program_id,
                 &accounts[..#declared],
@@ -450,8 +449,14 @@ pub(super) fn build(shared: &Shared, remaining: &TokenStream) -> TokenStream {
                 },
                 #check,
                 &__naclac_rent,
-            )?
-        };
+            )
+        }
+    };
+    let held: Vec<&Ident> = shared.fields.iter().map(|field| &field.ident).collect();
+    let step = super::field_loaders::guarded_step(quote! { #ident }, body, &held);
+    quote! {
+        #owner_error
+        #step
     }
 }
 
