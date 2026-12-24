@@ -4,6 +4,7 @@
 use {
     crate::{
         constants::{MAGIC_ACCOUNT_VAULT_ID, PERMISSION_PROGRAM_ID, SEED_BET},
+        errors::CustomError,
         state::Bet,
     },
     ephemeral_rollups_pinocchio::acl::{
@@ -27,7 +28,7 @@ pub struct CreateBetPermission {
     /// `seeds` pins it to the bet of `user` in `pool`.
     #[account(
         mut,
-        owner = crate::ID,
+        owner = crate::ID @ CustomError::InvalidBet,
         seeds = Bet::seeds(pool.address(), user.address()),
         bump,
     )]

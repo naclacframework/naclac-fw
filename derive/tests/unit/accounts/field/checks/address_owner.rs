@@ -47,3 +47,30 @@ fn an_owner_naming_another_field_is_checked_once_against_its_slot() {
     assert_eq!(code.matches("ConstraintOwner").count(), 1, "{code}");
     assert!(code.contains("& accounts [1usize]"), "{code}");
 }
+
+#[test]
+fn a_custom_error_replaces_the_default_in_every_form_of_address_and_owner() {
+    for value in ["X", "o"] {
+        let attribute = format!("#[account(address = {value} @ MyError::Bad)]");
+        let fields = format!("{attribute} a: Signer, o: Signer");
+        let code = code(&fields, address_checks);
+        assert!(code.contains("Err (MyError :: Bad . into ())"), "{code}");
+        assert!(!code.contains("ConstraintAddress"), "{code}");
+    }
+    for value in ["X", "o", "\"11111111111111111111111111111111\""] {
+        let attribute = format!("#[account(owner = {value} @ MyError::Bad)]");
+        let code = owner_code(&format!("{attribute} a: Account<A>, o: Signer"));
+        assert!(code.contains("Err (MyError :: Bad . into ())"), "{code}");
+        assert!(!code.contains("ConstraintOwner"), "{code}");
+    }
+}
+
+#[test]
+fn an_address_with_a_comma_in_its_generics_still_parses() {
+    let code = code(
+        "#[account(address = Ids::<A, B>::ID @ MyError::Bad, mut)] a: Signer",
+        address_checks,
+    );
+    assert!(code.contains("Ids :: < A , B > :: ID"), "{code}");
+    assert!(code.contains("MyError :: Bad"), "{code}");
+}

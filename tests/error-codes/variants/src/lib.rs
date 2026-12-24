@@ -25,4 +25,8 @@ pub mod error_codes {
     pub fn check_fixed_address(ctx: Context<CheckFixedAddress>) -> Result {
         check_fixed_address::check_fixed_address(ctx)
     }
+
+    pub fn check_custom_constraint(ctx: Context<CheckCustomConstraint>) -> Result {
+        check_custom_constraint::check_custom_constraint(ctx)
+    }
 }

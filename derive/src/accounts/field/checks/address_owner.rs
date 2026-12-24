@@ -1,7 +1,10 @@
 //! The `address = ...` and `owner = ...` checks of a field, including the
 //! default owner check a program-owned account gets when no `owner` is written.
 
-use {crate::accounts::field::parser::ParsedField, proc_macro2::TokenStream, quote::quote};
+use {
+    super::error_or, crate::accounts::field::parser::ParsedField, proc_macro2::TokenStream,
+    quote::quote,
+};
 
 /// Index of the struct field `expr` names as a bare identifier, if any.
 pub(crate) fn relational_field_index(
@@ -32,18 +35,22 @@ pub(super) fn address_checks(field: &ParsedField, all_fields: &[ParsedField]) ->
         Some("Program") | Some("Interface")
     );
     if field.address_written || !is_program_or_interface {
+        let error = error_or(
+            &field.address_error,
+            quote! { naclac_lang::prelude::NaclacError::ConstraintAddress.err(#idx) },
+        );
         if let Some(other_idx) = relational_field_index(address_expr, all_fields) {
             checks.push(quote! {
                 let __key = (info).address();
                 if __key != naclac_lang::prelude::ToAddress::address(&accounts[#other_idx]) {
-                    return Err(naclac_lang::prelude::NaclacError::ConstraintAddress.err(#idx));
+                    return Err(#error);
                 }
             });
         } else {
             checks.push(quote! {
                 let __key = (info).address();
                 if __key != naclac_lang::prelude::ToAddress::address(&(#address_expr)) {
-                    return Err(naclac_lang::prelude::NaclacError::ConstraintAddress.err(#idx));
+                    return Err(#error);
                 }
             });
         }
@@ -77,11 +84,11 @@ pub(crate) fn decode_owner_literal(lit_str: &syn::LitStr) -> Result<Vec<u8>, Tok
     }
 }
 
-fn owner_mismatch(idx: usize, expected: TokenStream) -> TokenStream {
+fn owner_mismatch(expected: TokenStream, error: &TokenStream) -> TokenStream {
     quote! {
         let __owner = naclac_lang::prelude::Owner::program_owner(info);
         if __owner != naclac_lang::prelude::ToAddress::address(#expected) {
-            return Err(naclac_lang::prelude::NaclacError::ConstraintOwner.err(#idx));
+            return Err(#error);
         }
     }
 }
@@ -92,8 +99,12 @@ pub(super) fn owner_checks(field: &ParsedField, all_fields: &[ParsedField]) -> V
     let idx = field.index;
     let mut checks = Vec::new();
     if let Some(owner_expr) = &field.owner {
+        let error = error_or(
+            &field.owner_error,
+            quote! { naclac_lang::prelude::NaclacError::ConstraintOwner.err(#idx) },
+        );
         if let Some(other_idx) = relational_field_index(owner_expr, all_fields) {
-            checks.push(owner_mismatch(idx, quote! { &accounts[#other_idx] }));
+            checks.push(owner_mismatch(quote! { &accounts[#other_idx] }, &error));
         } else if let syn::Expr::Lit(syn::ExprLit {
             lit: syn::Lit::Str(lit_str),
             ..
@@ -106,14 +117,14 @@ pub(super) fn owner_checks(field: &ParsedField, all_fields: &[ParsedField]) -> V
                         let expected_owner = naclac_lang::prelude::Address::new_from_array([ #(#byte_lit),* ]);
                         let __owner = naclac_lang::prelude::Owner::program_owner(info);
                         if __owner != naclac_lang::prelude::ToAddress::address(&expected_owner) {
-                            return Err(naclac_lang::prelude::NaclacError::ConstraintOwner.err(#idx));
+                            return Err(#error);
                         }
                     });
                 }
                 Err(error) => checks.push(error),
             }
         } else {
-            checks.push(owner_mismatch(idx, quote! { &(#owner_expr) }));
+            checks.push(owner_mismatch(quote! { &(#owner_expr) }, &error));
         }
     } else if field.init_config.is_none() {
         let ty = &field.ty;

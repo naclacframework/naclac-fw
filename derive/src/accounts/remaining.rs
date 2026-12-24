@@ -8,11 +8,12 @@ use {
         accounts::field::{
             builtin_namespaces::{self, NAMESPACES, TOKEN_PROGRAM_KEY},
             checks::{
-                args_tokens, constraint_check_tokens, decode_owner_literal, relational_field_index,
+                args_tokens, constraint_check_tokens, decode_owner_literal, error_or,
+                relational_field_index,
             },
             parser::{
-                has_safety_doc_comment, is_reserved_key, parse_relation, PluginConstraint,
-                RelationConfig,
+                has_safety_doc_comment, is_reserved_key, parse_relation, parse_value_with_error,
+                PluginConstraint, RelationConfig,
             },
         },
         type_classify,
@@ -35,6 +36,7 @@ pub(super) struct RemainingField {
     pub(super) executable: bool,
     pub(super) rent_exempt: bool,
     pub(super) owner: Option<Expr>,
+    pub(super) owner_error: Option<Expr>,
     pub(super) slots: Option<Expr>,
     pub(super) relations: Vec<RelationConfig>,
     pub(super) constraints: Vec<PluginConstraint>,
@@ -51,6 +53,7 @@ struct Attrs {
     executable: bool,
     rent_exempt: bool,
     owner: Option<Expr>,
+    owner_error: Option<Expr>,
     slots: Option<Expr>,
     relations: Vec<RelationConfig>,
     constraints: Vec<PluginConstraint>,
@@ -116,6 +119,7 @@ pub(super) fn split(fields: &FieldsNamed) -> syn::Result<(FieldsNamed, Option<Re
             executable: attrs.executable,
             rent_exempt: attrs.rent_exempt,
             owner: attrs.owner,
+            owner_error: attrs.owner_error,
             slots: attrs.slots,
             relations: attrs.relations,
             constraints: attrs.constraints,
@@ -163,7 +167,9 @@ fn parse_attrs(attrs: &[syn::Attribute]) -> syn::Result<Attrs> {
             } else if path.is_ident("rent_exempt") {
                 parsed.rent_exempt = true;
             } else if path.is_ident("owner") {
-                parsed.owner = Some(meta.value()?.parse::<Expr>()?);
+                let (owner, error) = parse_value_with_error(&meta)?;
+                parsed.owner = Some(owner);
+                parsed.owner_error = error;
             } else if path.is_ident("slots") {
                 parsed.slots = Some(meta.value()?.parse::<Expr>()?);
             } else if let Some(namespace) = item_namespace(path) {
@@ -377,10 +383,10 @@ fn relation_item_checks(shared: &Shared, field: &RemainingField) -> Vec<TokenStr
             checks.push(quote! { core::compile_error!(#error_msg); });
             continue;
         }
-        let error = match custom_error {
-            Some(custom_error) => quote! { #custom_error.into() },
-            None => quote! { naclac_lang::prelude::NaclacError::Unauthorized.err(__slot) },
-        };
+        let error = error_or(
+            custom_error,
+            quote! { naclac_lang::prelude::NaclacError::Unauthorized.err(__slot) },
+        );
         checks.push(quote! {
             {
                 let __val = __item.#name;
@@ -428,13 +434,20 @@ pub(super) fn build(shared: &Shared, remaining: &TokenStream) -> TokenStream {
         executable,
         rent_exempt,
         owner,
+        owner_error,
         ..
     } = field;
     let declared = shared.fields.len();
-    let (owner_error, owner) = owner_tokens(shared, owner);
+    let (invalid_owner, owner) = owner_tokens(shared, owner);
+    let owner_error = match owner_error {
+        Some(error) => {
+            quote! { Some((|| #error.into()) as fn() -> naclac_lang::prelude::ProgramError) }
+        }
+        None => quote! { None },
+    };
     let check = item_check(shared, field);
     quote! {
-        #owner_error
+        #invalid_owner
         let #ident = unsafe {
             naclac_lang::prelude::Remaining::<#item_ty>::new(
                 program_id,
@@ -447,6 +460,7 @@ pub(super) fn build(shared: &Shared, remaining: &TokenStream) -> TokenStream {
                     executable: #executable,
                     rent_exempt: #rent_exempt,
                     owner: #owner,
+                    owner_error: #owner_error,
                 },
                 #check,
                 &__naclac_rent,

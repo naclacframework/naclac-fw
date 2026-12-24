@@ -293,3 +293,13 @@ fn namespace_checks_run_before_relations() {
     let relation = code.find("__item . owner_key").unwrap();
     assert!(namespace < relation, "{code}");
 }
+
+#[test]
+fn an_owner_takes_a_custom_error() {
+    let (_, remaining) = split(&fields_of(
+        "struct S { #[account(owner = X @ MyError::Bad)] rest: Remaining<Account<Bet>> }",
+    ))
+    .unwrap();
+    let remaining = remaining.unwrap();
+    assert!(remaining.owner.is_some() && remaining.owner_error.is_some());
+}

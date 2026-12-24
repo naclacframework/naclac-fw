@@ -75,6 +75,19 @@ pub(crate) fn is_reserved_key(path: &syn::Path) -> bool {
     first.ident == "seeds" && path.segments[1].ident == "program"
 }
 
+/// Parses the `value` or `value @ Error` after a key.
+pub(crate) fn parse_value_with_error(
+    meta: &syn::meta::ParseNestedMeta,
+) -> syn::Result<(syn::Expr, Option<syn::Expr>)> {
+    let input = meta.value()?;
+    let value = input.parse()?;
+    if !input.peek(syn::Token![@]) {
+        return Ok((value, None));
+    }
+    input.parse::<syn::Token![@]>()?;
+    Ok((value, Some(input.parse()?)))
+}
+
 /// Parses `name = target` or `name = target @ Error`.
 pub(crate) fn parse_relation(
     path: &syn::Path,
@@ -93,35 +106,7 @@ pub(crate) fn parse_relation(
              `#[account(maker = maker)]`.",
         ));
     }
-    let value = meta.value()?;
-
-    let mut tokens = proc_macro2::TokenStream::new();
-    while !value.is_empty() && !value.peek(syn::Token![,]) {
-        tokens.extend(core::iter::once(value.parse::<proc_macro2::TokenTree>()?));
-    }
-
-    // Split on top-level `@` tokens directly instead of stringifying.
-    let mut target_tokens = proc_macro2::TokenStream::new();
-    let mut error_tokens: Option<proc_macro2::TokenStream> = None;
-    for tt in tokens {
-        if let Some(et) = error_tokens.as_mut() {
-            et.extend(core::iter::once(tt));
-            continue;
-        }
-        if let proc_macro2::TokenTree::Punct(p) = &tt {
-            if p.as_char() == '@' {
-                error_tokens = Some(proc_macro2::TokenStream::new());
-                continue;
-            }
-        }
-        target_tokens.extend(core::iter::once(tt));
-    }
-
-    let target: syn::Expr = syn::parse2(target_tokens)?;
-    let custom_error = match error_tokens {
-        Some(et) => Some(syn::parse2::<syn::Expr>(et)?),
-        None => None,
-    };
+    let (target, custom_error) = parse_value_with_error(meta)?;
     Ok(RelationConfig {
         field,
         target,
@@ -152,7 +137,9 @@ pub(super) struct RawAttrs {
     pub(super) realloc_payer: Option<Ident>,
     pub(super) relations: Vec<RelationConfig>,
     pub(super) owner: Option<syn::Expr>,
+    pub(super) owner_error: Option<syn::Expr>,
     pub(super) address: Option<syn::Expr>,
+    pub(super) address_error: Option<syn::Expr>,
     pub(super) extra_accounts: Option<syn::ExprArray>,
     pub(super) plugin_constraints: Vec<PluginConstraint>,
 }
@@ -181,7 +168,9 @@ impl RawAttrs {
         let mut realloc_payer: Option<Ident> = None;
         let mut relations = Vec::new();
         let mut owner = None;
+        let mut owner_error = None;
         let mut address = None;
+        let mut address_error = None;
         let mut extra_accounts: Option<syn::ExprArray> = None;
         let mut plugin_constraints: Vec<PluginConstraint> = Vec::new();
         let mut written_keys: Vec<String> = Vec::new();
@@ -301,11 +290,15 @@ impl RawAttrs {
                             return Ok(());
                         }
                         if meta.path.is_ident("owner") {
-                            owner = Some(meta.value()?.parse::<syn::Expr>()?);
+                            let (value, error) = parse_value_with_error(&meta)?;
+                            owner = Some(value);
+                            owner_error = error;
                             return Ok(());
                         }
                         if meta.path.is_ident("address") {
-                            address = Some(meta.value()?.parse::<syn::Expr>()?);
+                            let (value, error) = parse_value_with_error(&meta)?;
+                            address = Some(value);
+                            address_error = error;
                             return Ok(());
                         }
 
@@ -444,7 +437,9 @@ impl RawAttrs {
             realloc_payer,
             relations,
             owner,
+            owner_error,
             address,
+            address_error,
             extra_accounts,
             plugin_constraints,
         })

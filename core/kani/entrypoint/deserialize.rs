@@ -1,15 +1,13 @@
-//! Kani proofs for `src/entrypoint/deserialize.rs`, over a buffer laid out as the loader writes it.
+//! Kani proofs for `src/entrypoint/deserialize.rs`, over buffers laid out as the loader writes them.
+//! No proof here reads past a full record: the room to grow behind its data is too large to model.
 
-use {super::*, alloc::rc::Rc, core::mem::MaybeUninit};
+use super::*;
 
-const DATA: usize = 5;
-const UNPADDED_TAIL: usize = DATA + MAX_PERMITTED_DATA_INCREASE + size_of::<u64>();
-const TAIL: usize = UNPADDED_TAIL.next_multiple_of(BPF_ALIGN_OF_U128) - DATA;
+const MAX_DATA: usize = 16;
 
-/// One full record, a duplicate record, and the instruction after them.
+/// The start of a full record, up to the end of its data. Reading the record touches no more.
 #[repr(C)]
-struct Input {
-    num_accounts: u64,
+struct Record {
     marker: u8,
     is_signer: bool,
     is_writable: bool,
@@ -19,69 +17,68 @@ struct Input {
     owner: [u8; 32],
     lamports: u64,
     data_len: u64,
-    data: [u8; DATA],
-    tail: MaybeUninit<[u8; TAIL]>,
-    duplicate: u64,
-    ix_data_len: u64,
-    ix_data: [u8; 4],
-    program_id: [u8; 32],
+    data: [u8; MAX_DATA],
 }
 
-/// Whatever the flags and the duplicate marker are, the account and the instruction are read from
-/// their own places in the buffer, a marker that names no earlier account is refused, and a
-/// repeat is reported unless it is of the program id, which marks an absent account.
+/// Whatever a record holds, each part of the account is read from its own place, the original
+/// length is kept for the growth limit, and the next record starts at the next aligned offset
+/// past the room to grow and the rent epoch.
 #[kani::proof]
-#[kani::unwind(34)]
-fn prove_a_record_and_its_duplicate_are_read_as_the_loader_wrote_them() {
-    let marker: u8 = kani::any();
-    kani::assume(marker != NON_DUP_MARKER);
-    let repeats_program: bool = kani::any();
-    let mut input = Input {
-        num_accounts: 2,
+fn prove_a_record_is_read_as_the_loader_wrote_it() {
+    let data_len: usize = kani::any();
+    kani::assume(data_len <= MAX_DATA);
+    let mut record = Record {
         marker: NON_DUP_MARKER,
         is_signer: kani::any(),
         is_writable: kani::any(),
         executable: kani::any(),
         original_data_len: [0; 4],
-        key: if repeats_program { [7; 32] } else { [9; 32] },
+        key: [9; 32],
         owner: [5; 32],
         lamports: kani::any(),
-        data_len: DATA as u64,
-        data: kani::any(),
-        tail: MaybeUninit::uninit(),
-        duplicate: marker as u64,
-        ix_data_len: 4,
-        ix_data: kani::any(),
-        program_id: [7; 32],
+        data_len: data_len as u64,
+        data: [0; MAX_DATA],
     };
-    let start = &mut input as *mut Input as *mut u8;
-    // SAFETY: `input` is laid out as the loader's buffer for two accounts.
-    let parsed = unsafe { deserialize(start) };
+    let start = &mut record as *mut Record as *mut u8;
+    // SAFETY: the offset is the one after the marker of an 8-byte-aligned record.
+    let (account, next) = unsafe { deserialize_unchecked_account(start, size_of::<u8>()) };
 
-    kani::cover!(parsed.is_some(), "an input can be accepted");
-    kani::cover!(parsed.is_none(), "an input can be refused");
-    assert!(parsed.is_some() == (marker == 0));
-    let Some((program_id, accounts, ix_data, duplicates)) = parsed else {
-        return;
-    };
-    assert!(accounts.len() == 2);
-    let account = &accounts[0];
-    assert!(account.is_signer == input.is_signer);
-    assert!(account.is_writable == input.is_writable);
-    assert!(account.executable == input.executable);
-    assert!(account.key as *const Address as *const u8 == input.key.as_ptr());
-    assert!(account.owner as *const Address as *const u8 == input.owner.as_ptr());
-    assert!(**account.lamports.borrow() == input.lamports);
-    assert!(account.data.borrow().as_ptr() == input.data.as_ptr());
-    assert!(account.data.borrow().len() == DATA);
-    assert!(input.original_data_len == (DATA as u32).to_le_bytes());
+    assert!(account.is_signer == record.is_signer);
+    assert!(account.is_writable == record.is_writable);
+    assert!(account.executable == record.executable);
+    assert!(account.key as *const Address as *const u8 == record.key.as_ptr());
+    assert!(account.owner as *const Address as *const u8 == record.owner.as_ptr());
+    assert!(**account.lamports.borrow() == record.lamports);
+    assert!(account.data.borrow().as_ptr() == record.data.as_ptr());
+    assert!(account.data.borrow().len() == data_len);
+    assert!(record.original_data_len == (data_len as u32).to_le_bytes());
 
-    assert!(Rc::ptr_eq(&account.data, &accounts[1].data));
-    assert!(Rc::ptr_eq(&account.lamports, &accounts[1].lamports));
-    assert!(duplicates.is_some() == !repeats_program);
+    let header = size_of::<Record>() - MAX_DATA;
+    let unpadded = header + data_len + MAX_PERMITTED_DATA_INCREASE + size_of::<u64>();
+    assert!(next == unpadded.next_multiple_of(BPF_ALIGN_OF_U128));
+    core::mem::forget(account);
+}
 
-    assert!(ix_data.as_ptr() == input.ix_data.as_ptr());
-    assert!(ix_data.len() == 4);
-    assert!(program_id as *const Address as *const u8 == input.program_id.as_ptr());
-    core::mem::forget(accounts);
+/// A first record that claims to repeat an earlier account is refused, whatever it names.
+#[kani::proof]
+#[kani::unwind(3)]
+fn prove_a_first_record_is_never_a_duplicate() {
+    let marker: u8 = kani::any();
+    kani::assume(marker != NON_DUP_MARKER);
+    let mut input = [1u64, marker as u64];
+    // SAFETY: a refused marker is the last thing read, and the buffer holds it.
+    let parsed = unsafe { deserialize(input.as_mut_ptr() as *mut u8) };
+    assert!(parsed.is_none());
+}
+
+/// Every account count above the limit is refused before any record is read.
+#[kani::proof]
+#[kani::unwind(3)]
+fn prove_too_many_accounts_are_refused() {
+    let count: u64 = kani::any();
+    kani::assume(count > MAX_ACCOUNT_ENTRIES as u64);
+    let mut input = [count];
+    // SAFETY: a refused count is the last thing read, and the buffer holds it.
+    let parsed = unsafe { deserialize(input.as_mut_ptr() as *mut u8) };
+    assert!(parsed.is_none());
 }

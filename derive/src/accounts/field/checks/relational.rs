@@ -4,6 +4,7 @@
 //! loads (`address_owner`); only its optional-target rejection is here.
 
 use {
+    super::error_or,
     crate::accounts::field::parser::ParsedField,
     proc_macro2::TokenStream,
     quote::{format_ident, quote},
@@ -72,11 +73,10 @@ pub fn generate_relational_checks(fields: &[ParsedField], prefix: TokenStream) -
 
             if field.init_config.is_none() || field.is_init_if_needed {
                 let idx = field.index;
-                let error_logic = if let Some(custom_error) = &config.custom_error {
-                    quote! { #custom_error.into() }
-                } else {
-                    quote! { naclac_lang::prelude::NaclacError::Unauthorized.err(#idx) }
-                };
+                let error_logic = error_or(
+                    &config.custom_error,
+                    quote! { naclac_lang::prelude::NaclacError::Unauthorized.err(#idx) },
+                );
 
                 let check_logic = if field.is_optional {
                     quote! {

@@ -1,9 +1,10 @@
 use naclac_client::*;
 use error_codes_client::{
     instructions::{
-        build_check_amount, build_check_authority, build_check_fixed_address,
-        build_require_signer, CheckAmountAccounts, CheckAuthorityAccounts,
-        CheckFixedAddressAccounts, RequireSignerAccounts,
+        build_check_amount, build_check_authority, build_check_custom_constraint,
+        build_check_fixed_address, build_require_signer, CheckAmountAccounts,
+        CheckAuthorityAccounts, CheckCustomConstraintAccounts, CheckFixedAddressAccounts,
+        RequireSignerAccounts,
     },
     types::PROGRAM_ID,
 };
@@ -167,4 +168,33 @@ fn missing_signer_signature_is_rejected_before_reaching_the_chain() {
     .signer(&authority)
     .send_and_confirm()
     .expect("require_signer should succeed once authority actually signs");
+}
+
+/// `address = X @ Error` and `owner = X @ Error`, on a declared account and on a `Remaining` list,
+/// return the program's own error instead of the framework's.
+#[test]
+fn address_and_owner_return_their_custom_errors() {
+    let provider = setup();
+    let system_owned = provider.payer.address();
+    let other_system_owned = Keypair::new().address();
+    let third = Keypair::new().address();
+    let check = |target: Address, owned: Address, rest: Address| {
+        build_check_custom_constraint(
+            &provider,
+            PROGRAM_ID,
+            CheckCustomConstraintAccounts { target, owned, rest: vec![] },
+        )
+        .remaining_accounts(vec![AccountMeta {
+            address: rest,
+            is_signer: false,
+            is_writable: false,
+        }])
+        .send_and_confirm()
+    };
+
+    check(SYSTEM_PROGRAM_ID, system_owned, other_system_owned)
+        .expect("accounts that meet every constraint should pass");
+    assert_custom_code(check(third, system_owned, other_system_owned), 6001);
+    assert_custom_code(check(SYSTEM_PROGRAM_ID, PROGRAM_ID, other_system_owned), 6002);
+    assert_custom_code(check(SYSTEM_PROGRAM_ID, system_owned, PROGRAM_ID), 6000);
 }

@@ -31,7 +31,7 @@ pub struct DelegateBet {
     /// this pool.
     #[account(
         mut,
-        owner = crate::ID,
+        owner = crate::ID @ CustomError::InvalidBet,
         seeds = Bet::seeds(pool.address(), user.address()),
         bump,
     )]

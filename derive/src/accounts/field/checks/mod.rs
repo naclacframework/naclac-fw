@@ -24,6 +24,14 @@ pub(crate) use {
     seeds::{mentions_any_name, seed_binding_tokens, typed_seeds_call},
 };
 
+/// The error a failed check returns: the `custom` one written after `@`, or `default`.
+pub(crate) fn error_or(custom: &Option<syn::Expr>, default: TokenStream) -> TokenStream {
+    match custom {
+        Some(custom) => quote! { #custom.into() },
+        None => default,
+    }
+}
+
 /// Names unavailable at compile time (fields, `#[instruction(..)]` args, `program_id`).
 pub(crate) fn runtime_names(
     fields: &[ParsedField],

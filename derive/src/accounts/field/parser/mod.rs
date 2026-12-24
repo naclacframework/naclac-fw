@@ -5,7 +5,7 @@
 mod attrs;
 mod validate;
 
-pub(crate) use attrs::{is_reserved_key, parse_relation};
+pub(crate) use attrs::{is_reserved_key, parse_relation, parse_value_with_error};
 pub(crate) use validate::has_safety_doc_comment;
 
 use syn::{FieldsNamed, Ident, Type};
@@ -59,7 +59,11 @@ pub struct ParsedField {
     pub close_destination: Option<Ident>,
     pub relations: Vec<RelationConfig>,
     pub owner: Option<syn::Expr>,
+    /// The `Error` of `owner = .. @ Error`.
+    pub owner_error: Option<syn::Expr>,
     pub address: Option<syn::Expr>,
+    /// The `Error` of `address = .. @ Error`.
+    pub address_error: Option<syn::Expr>,
     /// True for explicit `address = ..`; false for implied `Program<T>`/`Rent` addresses.
     pub address_written: bool,
     pub realloc: Option<ReallocConfig>,
@@ -145,7 +149,9 @@ pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>
                     close_destination: None,
                     relations: Vec::new(),
                     owner: None,
+                    owner_error: None,
                     address: None,
+                    address_error: None,
                     address_written: false,
                     realloc: None,
                     extra_accounts: None,

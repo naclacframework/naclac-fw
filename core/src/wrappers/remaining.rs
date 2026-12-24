@@ -2,7 +2,7 @@
 
 use crate::{
     error::NaclacError,
-    prelude::{AccountType, Address, LazyRent, Result},
+    prelude::{AccountType, Address, LazyRent, ProgramError, Result},
     wrappers::{NaclacAccount, Owner, ToAddress},
 };
 
@@ -14,6 +14,8 @@ pub struct RemainingRules {
     pub executable: bool,
     pub rent_exempt: bool,
     pub owner: Option<Address>,
+    /// Replaces `ConstraintOwner` when an account has another owner.
+    pub owner_error: Option<fn() -> ProgramError>,
 }
 
 /// Data constraint check run on each loaded item: `(item, declared_accounts, item_slot)`.
@@ -81,7 +83,10 @@ impl<T> Remaining<T> {
             }
             if let Some(owner) = &rules.owner {
                 if Owner::program_owner(view) != ToAddress::address(owner) {
-                    return Err(NaclacError::ConstraintOwner.err(slot));
+                    return Err(match rules.owner_error {
+                        Some(error) => error(),
+                        None => NaclacError::ConstraintOwner.err(slot),
+                    });
                 }
             }
             if rules.rent_exempt && view.lamports()? < rent.minimum_balance(view.data_len()?)? {

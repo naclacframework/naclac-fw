@@ -208,3 +208,22 @@ fn the_raw_view_skips_the_item_check() {
     assert!(items.as_slice().len() == 1);
     assert!(failure(items.get(0)).is_some());
 }
+
+#[test]
+fn a_custom_owner_error_replaces_the_default_for_the_owner_rule_only() {
+    let views = [account_with(false, false, false, 1)];
+    let rules = RemainingRules {
+        owner_error: Some(|| ProgramError::Custom(6001)),
+        ..rules()
+    };
+    let (held, other) = ([1; 32], [2; 32]);
+    let owner = |bytes| Some(Address::new_from_array(bytes));
+    assert!(first_failure(&views, rules, owner(other)) == Some(ProgramError::Custom(6001)));
+    assert!(first_failure(&views, rules, owner(held)).is_none());
+    let rules = RemainingRules {
+        signer: true,
+        ..rules
+    };
+    let not_signed = Some(NaclacError::ConstraintSigner.err(3));
+    assert!(first_failure(&views, rules, owner(other)) == not_signed);
+}
