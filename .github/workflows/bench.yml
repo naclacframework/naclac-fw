@@ -1,7 +1,7 @@
 # Builds every implementation of each benchmark program under bench/ for SBF,
 # runs that program's harness over the built programs, and uploads results.json
 # with the git revisions each framework resolved to. Runs on pushes to pending
-# that touch a bench program or the core, derive or lang crates, or by hand.
+# that touch a bench program or the core, derive, lang or token crates, or by hand.
 #
 # `[bench: escrow]` or `[bench: escrow, counter]` in the commit message runs
 # only those programs. `[trace]` also records LiteSVM's register trace of every
@@ -37,6 +37,7 @@ on:
       - core/**
       - derive/**
       - lang/**
+      - token/**
       - .github/workflows/bench.yml
 
 concurrency:
