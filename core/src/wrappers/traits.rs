@@ -160,15 +160,6 @@ pub trait NaclacAccount: Sized {
         None
     }
 
-    /// The start of [`held_data`](Self::held_data) that the load checked, for a zero-copy
-    /// wrapper: its discriminator and value. Its length is a constant, so a check of a field
-    /// inside it needs no length check at runtime.
-    #[doc(hidden)]
-    #[inline(always)]
-    fn held_value(&self) -> Option<&[u8]> {
-        None
-    }
-
     #[inline(always)]
     fn exit(&self, _program_id: &crate::prelude::Address) -> crate::prelude::Result<()> {
         Ok(())

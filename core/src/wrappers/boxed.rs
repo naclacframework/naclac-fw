@@ -55,11 +55,6 @@ impl<T: NaclacAccount> NaclacAccount for Box<T> {
     }
 
     #[inline(always)]
-    fn held_value(&self) -> Option<&[u8]> {
-        (**self).held_value()
-    }
-
-    #[inline(always)]
     fn stored_bump(&self) -> Option<u8> {
         <T as NaclacAccount>::stored_bump(self)
     }

@@ -224,9 +224,4 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> crate::wrappe
     fn held_data(&self) -> Option<&[u8]> {
         self.borrow.data()
     }
-
-    #[inline(always)]
-    fn held_value(&self) -> Option<&[u8]> {
-        self.borrow.value_bytes()
-    }
 }

@@ -141,24 +141,6 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
         Some(unsafe { &*self.account().data_raw() })
     }
 
-    /// The discriminator and the `T` of the data, or `None` when this wrapper holds no borrow of
-    /// it.
-    #[inline(always)]
-    pub(super) fn value_bytes(&self) -> Option<&[u8]> {
-        if self.access == Access::ALIASED {
-            return None;
-        }
-        let disc_len = T::DISCRIMINATOR.len();
-        // SAFETY: `load` found these bytes in the data, and the held borrow excludes writers as in
-        // `data`.
-        Some(unsafe {
-            core::slice::from_raw_parts(
-                self.header_ptr.cast::<u8>().wrapping_sub(disc_len),
-                disc_len + core::mem::size_of::<T>(),
-            )
-        })
-    }
-
     /// Panics on a wrapper that was loaded read-only: other shared borrows may be live.
     #[inline(always)]
     pub(super) fn assert_writable(&self) {

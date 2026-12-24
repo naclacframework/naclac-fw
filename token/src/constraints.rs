@@ -5,15 +5,11 @@ use crate::prelude::{
     Address, NaclacError, UncheckedAccount, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
 };
 
-/// Binds `$info: UncheckedAccount` and `$data: &[u8]`, the account's data or its start when that
-/// holds the whole `$layout`; returns early on borrow failure.
+/// Binds `$info: UncheckedAccount` and `$data: &[u8]`; returns early on borrow failure.
 macro_rules! account_data {
-    ($account:expr => $info:ident, $data:ident: $layout:ty) => {
+    ($account:expr => $info:ident, $data:ident) => {
         let $info = $crate::wrappers::ToUncheckedAccount::to_unchecked_account($account);
-        let value = $crate::wrappers::NaclacAccount::held_value($account)
-            .filter(|value| value.len() >= core::mem::size_of::<$layout>());
-        let held = value.or_else(|| $crate::wrappers::NaclacAccount::held_data($account));
-        let $data: &[u8] = match held {
+        let $data: &[u8] = match $crate::wrappers::NaclacAccount::held_data($account) {
             Some(held) => held,
             // SAFETY: the checks that use this macro only read the bytes.
             None => unsafe { $info.read_data() }
@@ -95,7 +91,7 @@ pub mod token {
 
         #[inline(always)]
         fn check(account: &A, args: &Args) -> core::result::Result<(), NaclacError> {
-            account_data!(account => info, data: TokenAccount);
+            account_data!(account => info, data);
             require_owned_by(&info, args.token_program.as_ref())?;
             if !A::OWNER_VALIDATED {
                 require_token_program_owner(&info)?;
@@ -178,7 +174,7 @@ pub mod mint {
 
         #[inline(always)]
         fn check(account: &A, args: &Args) -> core::result::Result<(), NaclacError> {
-            account_data!(account => info, data: Mint);
+            account_data!(account => info, data);
             require_owned_by(&info, args.token_program.as_ref())?;
             if !A::OWNER_VALIDATED {
                 require_token_program_owner(&info)?;
@@ -276,7 +272,7 @@ pub mod associated_token {
 
         #[inline(always)]
         fn check(account: &A, args: &Args) -> core::result::Result<(), NaclacError> {
-            account_data!(account => info, data: TokenAccount);
+            account_data!(account => info, data);
             let (Some(mint), Some(authority), Some(token_program)) =
                 (&args.mint, &args.authority, &args.token_program)
             else {

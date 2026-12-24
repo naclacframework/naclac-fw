@@ -94,11 +94,6 @@ impl<T: HoldsBorrow + NaclacAccount> NaclacAccount for Loaded<T> {
     }
 
     #[inline(always)]
-    fn held_value(&self) -> Option<&[u8]> {
-        self.0.held_value()
-    }
-
-    #[inline(always)]
     fn stored_bump(&self) -> Option<u8> {
         <T as NaclacAccount>::stored_bump(&self.0)
     }

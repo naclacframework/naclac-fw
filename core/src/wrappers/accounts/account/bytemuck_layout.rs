@@ -209,9 +209,4 @@ impl<T: NaclacZeroCopy> crate::wrappers::NaclacAccount for Account<T> {
     fn held_data(&self) -> Option<&[u8]> {
         self.borrow.data()
     }
-
-    #[inline(always)]
-    fn held_value(&self) -> Option<&[u8]> {
-        self.borrow.value_bytes()
-    }
 }
