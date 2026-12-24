@@ -36,6 +36,7 @@ pub fn set_authority(
     )
 }
 
+#[inline(never)]
 pub fn set_authority_signed(
     program: CpiHandle<'_>,
     account_or_mint: CpiHandleMut<'_>,

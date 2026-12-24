@@ -37,6 +37,7 @@ pub fn transfer_checked(
     )
 }
 
+#[inline(never)]
 pub fn transfer_checked_signed(
     program: CpiHandle<'_>,
     from: CpiHandleMut<'_>,

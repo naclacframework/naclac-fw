@@ -11,6 +11,9 @@
 //! wrappers verify it once when the accounts load, and every `TokenCpi` call
 //! takes its program from one of them. Callers of the free functions that pass
 //! any other handle must verify it themselves.
+//!
+//! The `_signed` functions are never inlined, so a call with signers and one
+//! without share one copy of the instruction.
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::{

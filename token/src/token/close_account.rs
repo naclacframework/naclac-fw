@@ -19,6 +19,7 @@ pub fn close_account(
     close_account_signed(program, account, destination, authority, &[])
 }
 
+#[inline(never)]
 pub fn close_account_signed(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,

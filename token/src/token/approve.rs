@@ -20,6 +20,7 @@ pub fn approve(
     approve_signed(program, to, delegate, authority, amount, &[])
 }
 
+#[inline(never)]
 pub fn approve_signed(
     program: CpiHandle<'_>,
     to: CpiHandleMut<'_>,

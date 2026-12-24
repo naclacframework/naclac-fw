@@ -7,12 +7,60 @@ use crate::prelude::Vec;
 /// because a blanket impl conflicts with `impl<T: Pod>`.
 pub trait NaclacReturnData {
     fn to_return_data(&self) -> Vec<u8>;
+
+    /// Passes the encoding to `send`. The generated dispatch calls this, so a layout that can
+    /// encode without a `Vec` overrides it: a `Vec` links the allocator's error formatting into
+    /// the program.
+    fn with_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R
+    where
+        Self: Sized,
+    {
+        send(&self.to_return_data())
+    }
+
+    /// Passes the encoding of `Some(self)` to `send`: a `1` byte, then the value.
+    fn with_some_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R
+    where
+        Self: Sized,
+    {
+        let encoded = self.to_return_data();
+        let mut data = Vec::with_capacity(1 + encoded.len());
+        data.push(1);
+        data.extend_from_slice(&encoded);
+        send(&data)
+    }
 }
 
 #[cfg(feature = "bytemuck")]
 impl<T: crate::bytemuck::Pod> NaclacReturnData for T {
     fn to_return_data(&self) -> Vec<u8> {
         crate::bytemuck::bytes_of(self).to_vec()
+    }
+
+    #[inline(always)]
+    fn with_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R {
+        send(crate::bytemuck::bytes_of(self))
+    }
+
+    #[inline(always)]
+    fn with_some_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R {
+        #[repr(C, packed)]
+        struct Tagged<T> {
+            tag: u8,
+            value: T,
+        }
+        let tagged = Tagged {
+            tag: 1,
+            value: *self,
+        };
+        // SAFETY: a packed struct has no padding and a `Pod` value has none inside it, so every
+        // byte of `tagged` is initialized. It outlives the slice.
+        send(unsafe {
+            core::slice::from_raw_parts(
+                (&tagged as *const Tagged<T>).cast::<u8>(),
+                core::mem::size_of::<Tagged<T>>(),
+            )
+        })
     }
 }
 
@@ -37,4 +85,33 @@ impl<T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>> Nac
             .unwrap_or_else(|_| panic!("return data serialization failed"));
         buf
     }
+
+    fn with_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R {
+        send_wincode(&[], self, send)
+    }
+
+    fn with_some_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R {
+        send_wincode(&[1], self, send)
+    }
 }
+
+/// Passes `prefix`, then the wincode encoding of `value`, to `send`.
+#[cfg(feature = "wincode")]
+fn send_wincode<T, R>(prefix: &[u8], value: &T, send: impl FnOnce(&[u8]) -> R) -> R
+where
+    T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>,
+{
+    let data = crate::cpi::wincode_cpi_data(prefix, value)
+        .unwrap_or_else(|_| panic!("return data serialization failed"));
+    send(
+        data.bytes()
+            .unwrap_or_else(|_| panic!("return data serialization failed")),
+    )
+}
+
+#[cfg(all(
+    test,
+    any(feature = "bytemuck", feature = "borsh", feature = "wincode")
+))]
+#[path = "../tests/unit/return_data.rs"]
+mod tests;

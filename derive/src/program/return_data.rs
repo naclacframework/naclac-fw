@@ -64,11 +64,10 @@ pub(super) fn set_return_data_tokens(
             if let Ok(__value) = &__result {
                 match __value {
                     Some(__inner) => {
-                        let __encoded = naclac_lang::prelude::NaclacReturnData::to_return_data(__inner);
-                        let mut __return_data = naclac_lang::prelude::Vec::with_capacity(1 + __encoded.len());
-                        __return_data.push(1u8);
-                        __return_data.extend_from_slice(&__encoded);
-                        #set_return_data_call(&__return_data);
+                        naclac_lang::prelude::NaclacReturnData::with_some_return_data(
+                            __inner,
+                            #set_return_data_call,
+                        );
                     }
                     None => {
                         #set_return_data_call(&[0u8]);
@@ -79,8 +78,10 @@ pub(super) fn set_return_data_tokens(
     } else {
         quote! {
             if let Ok(__value) = &__result {
-                let __return_data = naclac_lang::prelude::NaclacReturnData::to_return_data(__value);
-                #set_return_data_call(&__return_data);
+                naclac_lang::prelude::NaclacReturnData::with_return_data(
+                    __value,
+                    #set_return_data_call,
+                );
             }
         }
     }

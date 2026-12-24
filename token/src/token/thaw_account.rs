@@ -19,6 +19,7 @@ pub fn thaw_account(
     thaw_account_signed(program, account, mint, authority, &[])
 }
 
+#[inline(never)]
 pub fn thaw_account_signed(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,

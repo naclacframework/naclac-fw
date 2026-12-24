@@ -35,6 +35,7 @@ pub fn initialize_account_signed(
 
 /// `InitializeAccount3`: the token account's owner is only written into the
 /// instruction data, so it is given as an address, not an account.
+#[inline(never)]
 pub fn initialize_account_with_owner_signed(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,

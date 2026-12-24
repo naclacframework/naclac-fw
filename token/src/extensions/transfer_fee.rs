@@ -349,6 +349,7 @@ pub fn transfer_checked_with_fee(
     transfer_checked_with_fee_signed(program, source, mint, destination, authority, params, &[])
 }
 
+#[inline(never)]
 pub fn transfer_checked_with_fee_signed(
     program: CpiHandle<'_>,
     source: CpiHandleMut<'_>,

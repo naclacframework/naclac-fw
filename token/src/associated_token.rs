@@ -90,6 +90,7 @@ pub fn create(program: CpiHandle<'_>, accounts: AtaCpiAccounts<'_>) -> Result<()
     create_signed(program, accounts, &[])
 }
 
+#[inline(never)]
 pub fn create_signed(
     program: CpiHandle<'_>,
     accounts: AtaCpiAccounts<'_>,
@@ -146,6 +147,7 @@ pub fn create_idempotent(program: CpiHandle<'_>, accounts: AtaCpiAccounts<'_>) -
     create_idempotent_signed(program, accounts, &[])
 }
 
+#[inline(never)]
 pub fn create_idempotent_signed(
     program: CpiHandle<'_>,
     accounts: AtaCpiAccounts<'_>,

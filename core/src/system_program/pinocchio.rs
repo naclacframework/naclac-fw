@@ -1,4 +1,5 @@
-//! The System Program CPIs of the pinocchio runtime.
+//! The System Program CPIs of the pinocchio runtime. `transfer_signed` is never inlined, so every
+//! transfer of a program shares one copy of it.
 
 use {
     super::create_plan::CreatePlan,
@@ -16,6 +17,7 @@ pub fn transfer(from: CpiHandleMut<'_>, to: CpiHandleMut<'_>, lamports: u64) -> 
 }
 
 /// Fails with `AccountBorrowFailed` without invoking if either account's data is borrowed.
+#[inline(never)]
 pub fn transfer_signed(
     from: CpiHandleMut<'_>,
     to: CpiHandleMut<'_>,

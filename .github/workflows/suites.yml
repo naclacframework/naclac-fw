@@ -167,6 +167,15 @@ jobs:
           path: test-output-*.log
           retention-days: 7
 
+      - name: Keep the programs of a failed suite
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: programs-${{ matrix.suite }}
+          path: tests/${{ matrix.suite }}/artifacts/deploy/*.so
+          retention-days: 7
+          if-no-files-found: warn
+
   client-ts:
     name: typescript client
     needs: [plan, cli, suite]

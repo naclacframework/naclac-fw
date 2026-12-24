@@ -19,6 +19,7 @@ pub fn freeze_account(
     freeze_account_signed(program, account, mint, authority, &[])
 }
 
+#[inline(never)]
 pub fn freeze_account_signed(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,

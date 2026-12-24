@@ -19,6 +19,7 @@ pub fn mint_to(
     mint_to_signed(program, mint, to, authority, amount, &[])
 }
 
+#[inline(never)]
 pub fn mint_to_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

@@ -1,4 +1,5 @@
-//! The System Program CPIs of the solana runtime.
+//! The System Program CPIs of the solana runtime. `transfer_signed` is never inlined, so every
+//! transfer of a program shares one copy of it.
 
 use {
     super::create_plan::CreatePlan,
@@ -21,6 +22,7 @@ pub fn transfer(from: CpiHandleMut<'_>, to: CpiHandleMut<'_>, lamports: u64) -> 
 
 /// Hand-encoded `Transfer` to avoid `solana_system_interface`'s `Debug`-pulling serializer.
 /// Must stay byte-identical to `solana_system_interface::instruction::transfer`.
+#[inline(never)]
 pub fn transfer_signed(
     from: CpiHandleMut<'_>,
     to: CpiHandleMut<'_>,

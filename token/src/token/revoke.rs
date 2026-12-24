@@ -17,6 +17,7 @@ pub fn revoke(
     revoke_signed(program, source, authority, &[])
 }
 
+#[inline(never)]
 pub fn revoke_signed(
     program: CpiHandle<'_>,
     source: CpiHandleMut<'_>,

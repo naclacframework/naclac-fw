@@ -27,6 +27,7 @@ pub fn initialize_mint(
     )
 }
 
+#[inline(never)]
 pub fn initialize_mint_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

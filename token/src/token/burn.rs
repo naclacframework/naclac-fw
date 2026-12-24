@@ -20,6 +20,7 @@ pub fn burn(
     burn_signed(program, mint, from, authority, amount, &[])
 }
 
+#[inline(never)]
 pub fn burn_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
