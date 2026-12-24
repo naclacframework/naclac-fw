@@ -140,6 +140,7 @@ fn aliased_wrappers_write_to_the_same_account() {
     right.first += 1;
     assert!(left.first == 4);
     assert!(left.held_data().is_none());
+    assert!(left.held_value().is_none());
 }
 
 #[test]
@@ -233,6 +234,7 @@ fn a_held_account_is_resized_only_through_its_own_handle() {
     assert!(info.resize(5).is_err());
     assert!(pair.to_cpi_handle_mut().resize(5).is_ok());
     assert!(pair.held_data() == Some(&[1u8, 2, 3, 0, 0][..]));
+    assert!(pair.held_value() == Some(&[1u8, 2, 3][..]));
     pair.first = 6;
     drop(pair);
     assert!(info.try_borrow_data().unwrap()[..] == [1u8, 6, 3, 0, 0]);

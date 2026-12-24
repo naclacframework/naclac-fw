@@ -61,7 +61,13 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
             return Err(NaclacError::AccountBorrowFailed.err(index));
         }
         // SAFETY: `is_free` accepted this access, so no exclusive borrow is held.
-        unsafe { Self::check(*info, index, validate) }?;
+        unsafe {
+            if T::SHARE_LOAD_CHECKS {
+                Self::check_shared(*info, index, validate)?;
+            } else {
+                Self::check(*info, index, validate)?;
+            }
+        }
         // SAFETY: `is_free` accepted this access, and no borrow was taken since.
         unsafe { runtime::take(info, access) };
         Ok(Self {
@@ -71,12 +77,28 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
         })
     }
 
-    /// The checks of `load`. It takes the handle by value and finds the data itself, so a call to
-    /// it leaves the caller only the account to keep in a register.
+    /// [`check`](Self::check) as a call. It takes the handle by value and finds the data itself,
+    /// so the caller keeps only the account in a register across it.
+    ///
+    /// # Safety
+    ///
+    /// As for `check`.
+    #[inline(never)]
+    unsafe fn check_shared(
+        info: UncheckedAccount,
+        index: usize,
+        validate: impl FnOnce(&UncheckedAccount, &[u8], usize) -> Result<()>,
+    ) -> Result<()> {
+        // SAFETY: the caller upholds this function's contract, which is the callee's.
+        unsafe { Self::check(info, index, validate) }
+    }
+
+    /// The checks of `load`.
     ///
     /// # Safety
     ///
     /// No exclusive borrow of the account's data may be held.
+    #[inline(always)]
     unsafe fn check(
         info: UncheckedAccount,
         index: usize,
@@ -117,6 +139,24 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
         // SAFETY: the held borrow excludes every writer but the wrapper itself, and the wrapper
         // needs `&mut self` to write.
         Some(unsafe { &*self.account().data_raw() })
+    }
+
+    /// The discriminator and the `T` of the data, or `None` when this wrapper holds no borrow of
+    /// it.
+    #[inline(always)]
+    pub(super) fn value_bytes(&self) -> Option<&[u8]> {
+        if self.access == Access::ALIASED {
+            return None;
+        }
+        let disc_len = T::DISCRIMINATOR.len();
+        // SAFETY: `load` found these bytes in the data, and the held borrow excludes writers as in
+        // `data`.
+        Some(unsafe {
+            core::slice::from_raw_parts(
+                self.header_ptr.cast::<u8>().wrapping_sub(disc_len),
+                disc_len + core::mem::size_of::<T>(),
+            )
+        })
     }
 
     /// Panics on a wrapper that was loaded read-only: other shared borrows may be live.

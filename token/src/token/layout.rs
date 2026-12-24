@@ -46,6 +46,7 @@ unsafe impl crate::prelude::Zeroable for Mint {}
 impl Discriminator for TokenAccount {
     const DISCRIMINATOR: &'static [u8] = &[];
     const PROGRAM_OWNED: bool = false;
+    const SHARE_LOAD_CHECKS: bool = true;
 
     /// Legacy Token program only; use `InterfaceAccount<TokenAccount>` to accept Token-2022.
     fn validate_account(
@@ -71,6 +72,7 @@ impl Discriminator for TokenAccount {
 impl Discriminator for Mint {
     const DISCRIMINATOR: &'static [u8] = &[];
     const PROGRAM_OWNED: bool = false;
+    const SHARE_LOAD_CHECKS: bool = true;
 
     /// Legacy Token program only; use `InterfaceAccount<Mint>` to accept Token-2022.
     fn validate_account(

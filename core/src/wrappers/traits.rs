@@ -26,6 +26,11 @@ pub trait Discriminator {
     /// alone does not prove ownership.
     const PROGRAM_OWNED: bool = true;
 
+    /// True for a type whose load checks are long and which one instruction often loads several
+    /// times: a program then has one copy of them, called, instead of one per field.
+    #[doc(hidden)]
+    const SHARE_LOAD_CHECKS: bool = false;
+
     /// Extra construction-time validation (such as owner checks) beyond discriminator and size.
     #[inline(always)]
     fn validate_account(_info: &UncheckedAccount, _index: usize) -> crate::prelude::Result<()> {
@@ -152,6 +157,15 @@ pub trait NaclacAccount: Sized {
     /// the account fail if the wrapper was loaded `mut`. `None` means to borrow it.
     #[inline(always)]
     fn held_data(&self) -> Option<&[u8]> {
+        None
+    }
+
+    /// The start of [`held_data`](Self::held_data) that the load checked, for a zero-copy
+    /// wrapper: its discriminator and value. Its length is a constant, so a check of a field
+    /// inside it needs no length check at runtime.
+    #[doc(hidden)]
+    #[inline(always)]
+    fn held_value(&self) -> Option<&[u8]> {
         None
     }
 
