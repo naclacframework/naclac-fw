@@ -150,3 +150,7 @@ pub unsafe fn deserialize<'a>(input: *mut u8) -> Option<Deserialized<'a>> {
 #[cfg(test)]
 #[path = "../../tests/unit/entrypoint/deserialize.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../kani/entrypoint/deserialize.rs"]
+mod kani_proofs;

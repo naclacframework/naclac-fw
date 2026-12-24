@@ -363,3 +363,7 @@ pub unsafe fn parse_ix_context(
 #[cfg(test)]
 #[path = "../../tests/unit/cursor/account_cursor.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../kani/cursor/account_cursor.rs"]
+mod kani_proofs;

@@ -27,6 +27,18 @@ jobs:
             harness: "cursor::"
             crate: core
             options: "--features solana,bytemuck"
+          - file: account_cursor
+            harness: "cursor::account_cursor::"
+            crate: core
+            options: "--features pinocchio,bytemuck"
+          - file: data_borrow
+            harness: "data_borrow::"
+            crate: core
+            options: "--features pinocchio,bytemuck"
+          - file: entrypoint
+            harness: "entrypoint::"
+            crate: core
+            options: "--features solana,bytemuck"
           - file: error
             harness: "error::"
             crate: core

@@ -1,7 +1,7 @@
 //! Resizing with rent, as `#[account(realloc = ..)]` does it, and `LazyRent`.
 
 use {
-    crate::prelude::{Rent, Result, Sysvar, ToCpiHandleMut, ToUncheckedAccount},
+    crate::prelude::{CpiHandleMut, Rent, Result, Sysvar, ToCpiHandleMut, ToUncheckedAccount},
     core::cell::OnceCell,
 };
 
@@ -42,29 +42,38 @@ fn minimum_balance_under(rent: &Rent, space: usize) -> Result<u64> {
     Ok((solana_rent::ACCOUNT_STORAGE_OVERHEAD + space as u64) * rent.lamports_per_byte)
 }
 
-/// Transfers what `target` lacks to hold `minimum` lamports from `payer`.
-fn top_up<T, P>(target: &mut T, payer: &mut P, minimum: u64) -> Result<()>
-where
-    T: ToUncheckedAccount + for<'a> ToCpiHandleMut<'a>,
-    P: for<'a> ToCpiHandleMut<'a>,
-{
-    let held = target.to_unchecked_account().lamports()?;
-    if held >= minimum {
-        return Ok(());
-    }
-    crate::system_program::transfer(
-        payer.to_cpi_handle_mut(),
-        target.to_cpi_handle_mut(),
-        minimum - held,
-    )
-}
-
-/// What shrinking returns to the payer: the rent of the removed bytes, less whatever part of it
-/// the account needs to stay at `new_minimum`. Any other lamports are the account's own.
-fn shrink_refund(held: u64, old_minimum: u64, new_minimum: u64) -> u64 {
+/// What a resize returns to the payer: the rent of the removed bytes, less whatever part of it
+/// the account needs to stay at `new_minimum`, so nothing when it grows. Any other lamports are
+/// the account's own.
+fn removed_rent(held: u64, old_minimum: u64, new_minimum: u64) -> u64 {
     old_minimum
         .saturating_sub(new_minimum)
         .min(held.saturating_sub(new_minimum))
+}
+
+/// Resizes `target` and settles the rent with `payer`. Never inlined, so every account type and
+/// both directions share one copy.
+#[inline(never)]
+fn resize_and_settle(
+    mut target: CpiHandleMut<'_>,
+    payer: CpiHandleMut<'_>,
+    new_space: usize,
+) -> Result<()> {
+    let target_info = target.info;
+    let rent = <Rent as Sysvar>::get()?;
+    let new_minimum = minimum_balance_under(&rent, new_space)?;
+    let old_minimum = minimum_balance_under(&rent, target_info.data_len()?)?;
+    let held = target_info.lamports()?;
+    if held < new_minimum {
+        crate::system_program::transfer(payer, target.reborrow(), new_minimum - held)?;
+    } else {
+        let refund = removed_rent(held, old_minimum, new_minimum);
+        if refund > 0 {
+            payer.info.add_lamports(refund)?;
+            target_info.sub_lamports(refund)?;
+        }
+    }
+    target.resize(new_space)
 }
 
 /// Grows `target` to `new_space`, with `payer` paying any missing rent. Does nothing when
@@ -77,9 +86,11 @@ where
     if target.to_unchecked_account().data_len()? >= new_space {
         return Ok(());
     }
-    let minimum = minimum_balance_under(&<Rent as Sysvar>::get()?, new_space)?;
-    top_up(target, payer, minimum)?;
-    target.to_cpi_handle_mut().resize(new_space)
+    resize_and_settle(
+        target.to_cpi_handle_mut(),
+        payer.to_cpi_handle_mut(),
+        new_space,
+    )
 }
 
 /// Shrinks `target` to `new_space` and refunds `payer` the rent of the removed bytes only. Does
@@ -89,30 +100,23 @@ where
 pub fn shrink_with_rent<T, P>(target: &mut T, payer: &mut P, new_space: usize) -> Result<()>
 where
     T: ToUncheckedAccount + for<'a> ToCpiHandleMut<'a>,
-    P: ToUncheckedAccount + for<'a> ToCpiHandleMut<'a>,
+    P: for<'a> ToCpiHandleMut<'a>,
 {
-    let target_info = target.to_unchecked_account();
-    let old_space = target_info.data_len()?;
-    if old_space <= new_space {
+    if target.to_unchecked_account().data_len()? <= new_space {
         return Ok(());
     }
-    let rent = <Rent as Sysvar>::get()?;
-    let new_minimum = minimum_balance_under(&rent, new_space)?;
-    let old_minimum = minimum_balance_under(&rent, old_space)?;
-    top_up(target, payer, new_minimum)?;
-    let refund = shrink_refund(target_info.lamports()?, old_minimum, new_minimum);
-    if refund > 0 {
-        payer.to_unchecked_account().add_lamports(refund)?;
-        target_info.sub_lamports(refund)?;
-    }
-    target.to_cpi_handle_mut().resize(new_space)
+    resize_and_settle(
+        target.to_cpi_handle_mut(),
+        payer.to_cpi_handle_mut(),
+        new_space,
+    )
 }
 
 /// Resizes `target` to `new_space` through [`grow_with_rent`] or [`shrink_with_rent`].
 pub fn resize_with_rent<T, P>(target: &mut T, payer: &mut P, new_space: usize) -> Result<()>
 where
     T: ToUncheckedAccount + for<'a> ToCpiHandleMut<'a>,
-    P: ToUncheckedAccount + for<'a> ToCpiHandleMut<'a>,
+    P: for<'a> ToCpiHandleMut<'a>,
 {
     grow_with_rent(target, payer, new_space)?;
     shrink_with_rent(target, payer, new_space)

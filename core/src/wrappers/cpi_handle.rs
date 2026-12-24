@@ -121,6 +121,16 @@ impl CpiHandleMut<'_> {
         }
     }
 
+    /// A second handle for this account, which cannot be used until that one is gone.
+    #[inline(always)]
+    pub(crate) fn reborrow(&mut self) -> CpiHandleMut<'_> {
+        CpiHandleMut {
+            info: self.info,
+            lent: self.lent,
+            _phantom: PhantomData,
+        }
+    }
+
     /// This account as a `CpiHandle`, for a CPI that takes its accounts by reference.
     #[inline(always)]
     pub fn as_handle(&self) -> CpiHandle<'_> {

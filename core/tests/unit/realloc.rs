@@ -34,13 +34,19 @@ fn the_limits_are_inclusive() {
 
 #[test]
 fn a_shrink_refunds_the_removed_rent_and_leaves_other_lamports() {
-    assert!(shrink_refund(500, 500, 300) == 200);
-    assert!(shrink_refund(5_000_000, 500, 300) == 200);
+    assert!(removed_rent(500, 500, 300) == 200);
+    assert!(removed_rent(5_000_000, 500, 300) == 200);
 }
 
 #[test]
 fn a_shrink_never_takes_the_account_below_its_new_minimum() {
-    assert!(shrink_refund(350, 500, 300) == 50);
-    assert!(shrink_refund(300, 500, 300) == 0);
-    assert!(shrink_refund(100, 500, 300) == 0);
+    assert!(removed_rent(350, 500, 300) == 50);
+    assert!(removed_rent(300, 500, 300) == 0);
+    assert!(removed_rent(100, 500, 300) == 0);
+}
+
+#[test]
+fn a_grow_refunds_nothing() {
+    assert!(removed_rent(5_000_000, 300, 500) == 0);
+    assert!(removed_rent(500, 500, 500) == 0);
 }

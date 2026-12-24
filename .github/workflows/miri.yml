@@ -1,5 +1,6 @@
-# Runs the Miri tests of naclac-core (the `miri::` test modules, which exercise its unsafe code).
-# Started by hand only, never on push: one job per runtime and layout, all started together.
+# Runs the tests that exercise the unsafe code of naclac-core and naclac-pod under Miri. Started by
+# hand only, never on push: one job per runtime and layout of naclac-core and one for naclac-pod,
+# all started together.
 # A job that runs past 20 minutes is cancelled and treated as a problem to fix.
 
 name: Miri
@@ -37,4 +38,18 @@ jobs:
       - name: Tests that leak the memory their accounts live in
         env:
           MIRIFLAGS: -Zmiri-ignore-leaks
-        run: cargo miri test -p naclac-core --no-default-features --features ${{ matrix.features }} --lib -- miri::cpi_accounts cursor::account_cursor
+        run: |
+          cargo miri test -p naclac-core --no-default-features --features ${{ matrix.features }} --lib -- miri::cpi_accounts cursor::account_cursor unchecked_account:: wrappers:: heap:: seeds:: entrypoint:: system_program:: cpi:: return_data::
+
+  pod:
+    name: miri (pod)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo miri setup
+      - run: cargo miri test -p naclac-pod --lib --tests

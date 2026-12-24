@@ -78,3 +78,7 @@ impl Source {
         }
     }
 }
+
+#[cfg(kani)]
+#[path = "../../../../kani/wrappers/data_borrow.rs"]
+mod kani_proofs;
