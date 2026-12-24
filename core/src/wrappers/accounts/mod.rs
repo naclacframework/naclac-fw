@@ -17,6 +17,20 @@ pub use interface_account::InterfaceAccount;
 #[cfg(feature = "bytemuck")]
 pub use loaded::{HoldsBorrow, Loaded};
 
+/// Fails with `ConstraintMut` for an account the transaction passed read-only.
+#[cfg(any(feature = "bytemuck", feature = "borsh", feature = "wincode"))]
+#[inline(always)]
+fn require_writable(
+    info: &crate::prelude::UncheckedAccount,
+    index: usize,
+) -> crate::prelude::Result<()> {
+    if info.is_writable() {
+        Ok(())
+    } else {
+        Err(crate::prelude::NaclacError::ConstraintMut.err(index))
+    }
+}
+
 /// Forgets a serializer error on a failing transaction so its destructor stays out of the binary.
 #[cfg(feature = "borsh")]
 #[inline(always)]

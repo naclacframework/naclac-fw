@@ -110,7 +110,7 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
         quote! { let __cursor }
     };
     let bumps_struct_name = &shared.bumps.struct_name;
-    let bumps_instantiation = &shared.bumps.instantiation;
+    let loaded_result = shared.loaded_result();
     let ix_deserializer = &variant.ix_deserializer;
     let field_loaders = &variant.field_loaders;
     let struct_instantiation = shared.struct_instantiation();
@@ -159,7 +159,7 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
             #remaining_build
             let mut __me = Self { #(#struct_instantiation),* };
             #(#relational_checks)*
-            Ok((__me, #bumps_instantiation))
+            #loaded_result
         }
     }
 }

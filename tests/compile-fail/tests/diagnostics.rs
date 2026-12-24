@@ -287,3 +287,14 @@ fn both_runtimes_together_are_rejected() {
         "Naclac Error: the `solana` and `pinocchio` runtimes are mutually exclusive",
     );
 }
+
+#[test]
+fn an_error_code_offset_past_the_user_range_is_reported_once() {
+    let stderr = check_fails("error_code_offset_too_high");
+    assert!(
+        stderr.contains("`offset = 12000` is outside the user error range"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("overflow"), "{stderr}");
+    assert!(!stderr.contains("must stay below 10000"), "{stderr}");
+}

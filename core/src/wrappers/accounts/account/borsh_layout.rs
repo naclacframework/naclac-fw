@@ -50,8 +50,10 @@ impl<T: BorshDeserialize + BorshSerialize + crate::wrappers::Discriminator> Acco
         })
     }
 
+    /// `try_from` for an account to write to. Fails with `ConstraintMut` if it is read-only.
     #[inline(always)]
     pub fn try_from_mut(info: &UncheckedAccount, index: usize) -> Result<Self> {
+        crate::wrappers::accounts::require_writable(info, index)?;
         Self::try_from(info, index)
     }
 
@@ -202,7 +204,7 @@ impl<T: BorshDeserialize + BorshSerialize + crate::wrappers::Discriminator>
 
     #[inline(always)]
     fn try_from_mut(info: &UncheckedAccount, index: usize) -> Result<Self> {
-        Self::try_from_mut(info, index)
+        Self::try_from(info, index)
     }
 
     #[inline(always)]

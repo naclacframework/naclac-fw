@@ -34,7 +34,7 @@ jobs:
       - name: Tests with leak checking
         run: |
           cargo miri test -p naclac-core --no-default-features --features ${{ matrix.features }} --lib -- miri:: --skip miri::cpi_accounts
-      - name: Tests that build accounts with leaked data
+      - name: Tests that leak the memory their accounts live in
         env:
           MIRIFLAGS: -Zmiri-ignore-leaks
-        run: cargo miri test -p naclac-core --no-default-features --features ${{ matrix.features }} --lib -- miri::cpi_accounts
+        run: cargo miri test -p naclac-core --no-default-features --features ${{ matrix.features }} --lib -- miri::cpi_accounts cursor::account_cursor

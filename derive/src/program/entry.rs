@@ -87,7 +87,8 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
         pub unsafe extern "C" fn entrypoint(input: *mut u8, ix_data_ptr: *const u8) -> u64 {
             let num_accounts = unsafe { *(input as *const u64) } as usize;
             let len = unsafe { *(ix_data_ptr.sub(8) as *const u64) } as usize;
-            // SAFETY: loader places `len` bytes at `ix_data_ptr` plus 32-byte program id.
+            // SAFETY: the loader places `len` bytes at `ix_data_ptr`, then the 32-byte program id,
+            // in the input buffer, which stays mapped until the program exits.
             let (instruction_data, program_id): (&'static [u8], &'static naclac_lang::prelude::Address) = unsafe {
                 (
                     core::slice::from_raw_parts(ix_data_ptr, len),
@@ -114,8 +115,9 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
             let mut __lookup_storage =
                 [core::mem::MaybeUninit::<naclac_lang::pinocchio::AccountView>::uninit();
                     #mod_name::__NACLAC_LOOKUP_SLOTS];
-            // SAFETY: `__lookup_storage` lives in this frame, which outlives every
-            // dispatch call below, and nothing else borrows it.
+            // SAFETY: `'static` stands for "until this frame returns". The dispatch below is the
+            // last use of the storage and nothing else borrows it. The program exits after it, so
+            // a reference a handler kept is never read.
             let __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>;
                 #mod_name::__NACLAC_LOOKUP_SLOTS] =
                 unsafe { &mut *(&mut __lookup_storage as *mut _) };
@@ -161,7 +163,8 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
             instruction_data: &[u8],
             duplicates: Option<&naclac_lang::prelude::DuplicateSlots>,
         ) -> naclac_lang::prelude::Result {
-            // SAFETY: runtime references stay valid for the full invocation.
+            // SAFETY: the references point into the loader's input buffer, which stays mapped until
+            // the program exits. The handles made from them do not outlive the invocation.
             unsafe {
                 let program_id: &'static naclac_lang::prelude::Address = core::mem::transmute(program_id);
                 let accounts: &'static [naclac_lang::prelude::UncheckedAccountData] = core::mem::transmute(accounts);
@@ -204,7 +207,9 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
             let mut __lookup_storage =
                 [core::mem::MaybeUninit::<naclac_lang::pinocchio::AccountView>::uninit();
                     #mod_name::__NACLAC_LOOKUP_SLOTS];
-            // SAFETY: `__lookup_storage` outlives dispatch and is exclusively borrowed.
+            // SAFETY: `'static` stands for "until this frame returns". The dispatch below is the
+            // last use of the storage and nothing else borrows it. The program exits after it, so
+            // a reference a handler kept is never read.
             let __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>;
                 #mod_name::__NACLAC_LOOKUP_SLOTS] =
                 unsafe { &mut *(&mut __lookup_storage as *mut _) };

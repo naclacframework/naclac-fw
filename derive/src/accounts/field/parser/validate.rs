@@ -229,6 +229,14 @@ pub(super) fn finish(
         (None, _) => {}
     }
 
+    if close_destination.is_some() && realloc.is_some() {
+        return Err(syn::Error::new_spanned(
+            &ident,
+            "Naclac Error: `close` and `realloc` can't be used on the same field: closing deletes \
+             the account, so its new size is never used. Remove one of them.",
+        ));
+    }
+
     // Creation always signs as this program, so `seeds::program` cannot be combined.
     if (is_init || is_init_if_needed || is_init_unchecked) && pda_program.is_some() {
         return Err(syn::Error::new_spanned(

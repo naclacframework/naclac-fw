@@ -2,7 +2,8 @@ use naclac_client::*;
 use realloc_client::{
     get_growable_pda,
     instructions::{
-        build_init_growable, build_resize_growable, InitGrowableAccounts, ResizeGrowableAccounts,
+        build_init_growable, build_resize_growable, build_resize_seen, InitGrowableAccounts,
+        ResizeGrowableAccounts, ResizeSeenAccounts,
     },
     types::PROGRAM_ID,
 };
@@ -212,4 +213,87 @@ fn shrinking_below_the_account_type_size_is_rejected() {
             .expect("growable should still exist");
         assert_eq!(account.data.len(), initial_len);
     }
+}
+
+fn init(provider: &NaclacProvider) -> Address {
+    let (growable, _bump) = get_growable_pda(&PROGRAM_ID);
+    build_init_growable(
+        provider,
+        PROGRAM_ID,
+        InitGrowableAccounts {
+            payer: provider.payer.address(),
+            growable,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("init_growable should succeed");
+    growable
+}
+
+fn resize(provider: &NaclacProvider, growable: Address, new_space: u64) {
+    build_resize_growable(
+        provider,
+        PROGRAM_ID,
+        new_space,
+        ResizeGrowableAccounts {
+            payer: provider.payer.address(),
+            growable,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("resize_growable should succeed");
+}
+
+fn resize_seen(provider: &NaclacProvider, growable: Address, new_space: u64, expected_len: u64) {
+    build_resize_seen(
+        provider,
+        PROGRAM_ID,
+        new_space,
+        expected_len,
+        ResizeSeenAccounts {
+            payer: provider.payer.address(),
+            growable,
+            receiver: Address::new_from_array([7; 32]),
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("the handler should see the expected length and be able to make a CPI");
+    let account = provider.get_account(&growable).expect("growable should exist");
+    assert_eq!(account.data.len(), new_space as usize);
+}
+
+/// Growing happens before the handler. Shrinking happens after it, so a CPI in the handler is not
+/// refused for the rent refund.
+#[test]
+fn the_handler_sees_a_grown_account_and_an_account_not_yet_shrunk() {
+    let provider = setup();
+    let growable = init(&provider);
+    resize_seen(&provider, growable, 500, 500);
+    resize_seen(&provider, growable, 100, 500);
+}
+
+/// Lamports the account holds beyond its rent are its own: growing takes none of them, and
+/// shrinking refunds the rent of the removed bytes only.
+#[test]
+fn a_resize_never_pays_out_lamports_that_are_not_rent() {
+    const DEPOSIT: u64 = 5_000_000_000;
+    let provider = setup();
+    let growable = init(&provider);
+    let lamports = || provider.get_account(&growable).unwrap().lamports;
+    let minimum = |space| {
+        provider
+            .get_minimum_balance_for_rent_exemption(space)
+            .unwrap()
+    };
+
+    let funded = lamports() + DEPOSIT;
+    provider.set_account_lamports(&growable, funded).unwrap();
+    resize(&provider, growable, 500);
+    assert_eq!(lamports(), funded);
+
+    resize(&provider, growable, 100);
+    assert_eq!(lamports(), funded - (minimum(500) - minimum(100)));
 }

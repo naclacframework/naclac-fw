@@ -6,57 +6,82 @@ use {
     quote::{format_ident, quote},
 };
 
-/// Emits resize + rent-transfer logic. Rejects sizes below `T::SPACE` on
+/// Grows each `realloc` field of the loaded struct `receiver` to the size `bumps` carries, for
+/// the end of loading, so the handler sees the new space. Rejects sizes below `T::SPACE` on
 /// `Account<T>` fields using `realloc = <expr>`.
-pub fn generate_realloc_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
-    let mut reallocs = Vec::new();
-
-    for field in fields {
-        if let Some(realloc_config) = &field.realloc {
-            let target_ident = &field.ident;
-            let payer_ident = &realloc_config.payer;
-            // Pre-evaluated in `load_and_validate` and carried via `Bumps` because
-            // `teardown` lacks `#[instruction(..)]` locals.
-            let space_var = format_ident!("__realloc_space_{}", target_ident);
-
-            let floor_check = match (
-                &realloc_config.space,
-                crate::type_classify::account_inner_type(&field.ty),
-            ) {
-                (ReallocSpace::Expr(_), Some(inner)) => {
-                    let idx = field.index;
-                    quote! {
-                        if new_space < <#inner>::SPACE {
-                            return Err(naclac_lang::prelude::NaclacError::AccountDataTooSmall.err(#idx));
-                        }
+pub fn generate_grow_logic(
+    fields: &[ParsedField],
+    receiver: &TokenStream,
+    bumps: &TokenStream,
+) -> Vec<TokenStream> {
+    resize_each(fields, receiver, bumps, |field, new_space, resize_args| {
+        let floor_check = match (
+            field.realloc.as_ref().map(|config| &config.space),
+            crate::type_classify::account_inner_type(&field.ty),
+        ) {
+            (Some(ReallocSpace::Expr(_)), Some(inner)) => {
+                let idx = field.index;
+                quote! {
+                    if #new_space < <#inner>::SPACE {
+                        return Err(naclac_lang::prelude::NaclacError::AccountDataTooSmall.err(#idx));
                     }
                 }
-                _ => quote! {},
-            };
-            let realloc_body = quote! {
-                let new_space = bumps.#space_var;
-                #floor_check
-                naclac_lang::prelude::resize_with_rent(__target, &mut self.#payer_ident, new_space)?;
-            };
-
-            if field.is_optional {
-                reallocs.push(quote! {
-                    if let Some(__target) = self.#target_ident.as_mut() {
-                        #realloc_body
-                    }
-                });
-            } else {
-                reallocs.push(quote! {
-                    {
-                        let __target = &mut self.#target_ident;
-                        #realloc_body
-                    }
-                });
             }
+            _ => quote! {},
+        };
+        quote! {
+            #floor_check
+            naclac_lang::prelude::grow_with_rent(#resize_args)?;
         }
-    }
+    })
+}
 
-    reallocs
+/// Shrinks each `realloc` field of `self`, for `teardown`. It runs after the handler because the
+/// rent refund makes any later CPI that is not given both accounts fail.
+pub fn generate_shrink_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
+    let (receiver, bumps) = (quote! { self }, quote! { bumps });
+    resize_each(fields, &receiver, &bumps, |_, _, resize_args| {
+        quote! { naclac_lang::prelude::shrink_with_rent(#resize_args)?; }
+    })
+}
+
+/// `body(field, new_space, resize_args)` for every present `realloc` field.
+fn resize_each(
+    fields: &[ParsedField],
+    receiver: &TokenStream,
+    bumps: &TokenStream,
+    body: impl Fn(&ParsedField, &TokenStream, &TokenStream) -> TokenStream,
+) -> Vec<TokenStream> {
+    let mut statements = Vec::new();
+    for field in fields {
+        let Some(config) = &field.realloc else {
+            continue;
+        };
+        let target = &field.ident;
+        let payer = &config.payer;
+        // Evaluated while loading and carried in `Bumps`: `teardown` has no `#[instruction(..)]`
+        // locals.
+        let space_var = format_ident!("__realloc_space_{}", target);
+        let new_space = quote! { #bumps.#space_var };
+        let resize_args = quote! { __target, &mut #receiver.#payer, #new_space };
+        let body = body(field, &new_space, &resize_args);
+        let statement = if field.is_optional {
+            quote! {
+                if let Some(__target) = #receiver.#target.as_mut() {
+                    #body
+                }
+            }
+        } else {
+            quote! {
+                {
+                    let __target = &mut #receiver.#target;
+                    #body
+                }
+            }
+        };
+        statements.push(statement);
+    }
+    statements
 }
 
 /// Sizes `realloc::any_of = [..]` from the matching type's `SPACE`.

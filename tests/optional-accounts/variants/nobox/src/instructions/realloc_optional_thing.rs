@@ -1,10 +1,7 @@
 use naclac_lang::prelude::*;
 use crate::state::Thing;
 
-// Exercises `realloc` on an `Option<T>` field: same shape of fix as `close`
-// (runs in `teardown()`, after `self` exists) — wrapped in
-// `if let Some(__target) = self.field.as_mut() { ... }`, skipped entirely
-// when absent (nothing to resize).
+// `realloc` on an `Option<T>` field: resizes a present account and does nothing for an absent one.
 #[derive(Accounts)]
 #[instruction(new_space: u64)]
 pub struct ReallocOptionalThing {

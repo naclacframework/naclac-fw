@@ -1,9 +1,42 @@
 //! Unit tests for `src/accounts/field/realloc.rs`.
 
 use {
-    super::generate_any_of_space_expr,
+    super::{generate_any_of_space_expr, generate_grow_logic, generate_shrink_logic},
+    crate::accounts::field::parser::{parse_struct_fields, ParsedField},
     proc_macro2::{Ident, Span},
+    quote::quote,
 };
+
+fn fields_of(fields: &str) -> Vec<ParsedField> {
+    let item: syn::ItemStruct = syn::parse_str(&format!("struct S {{ {fields} }}")).unwrap();
+    let syn::Fields::Named(named) = &item.fields else {
+        panic!("a struct with named fields");
+    };
+    parse_struct_fields(named).unwrap()
+}
+
+#[test]
+fn a_realloc_grows_the_loaded_struct_and_shrinks_in_teardown() {
+    let fields = fields_of(
+        "#[account(mut)] p: Signer,
+         #[account(mut, realloc = 80, realloc::payer = p)] a: Account<A>,
+         #[account(mut)] b: Account<B>",
+    );
+    let grow = generate_grow_logic(&fields, &quote! { __me }, &quote! { __bumps });
+    assert_eq!(grow.len(), 1);
+    let grow = grow[0].to_string();
+    let call = "grow_with_rent (__target , & mut __me . p , __bumps . __realloc_space_a)";
+    assert!(grow.contains(call), "{grow}");
+    assert!(grow.contains("AccountDataTooSmall"), "{grow}");
+    assert!(!grow.contains("shrink_with_rent"), "{grow}");
+
+    let shrink = generate_shrink_logic(&fields);
+    assert_eq!(shrink.len(), 1);
+    let shrink = shrink[0].to_string();
+    let call = "shrink_with_rent (__target , & mut self . p , bumps . __realloc_space_a)";
+    assert!(shrink.contains(call), "{shrink}");
+    assert!(!shrink.contains("grow_with_rent"), "{shrink}");
+}
 
 #[test]
 fn any_of_sizes_a_match_by_the_types_space_in_every_layout() {

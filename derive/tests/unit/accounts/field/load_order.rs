@@ -121,3 +121,23 @@ fn a_cycle_is_a_clear_error_naming_the_fields() {
         "{message}"
     );
 }
+
+#[test]
+fn a_called_function_named_like_a_field_is_not_a_reference_to_it() {
+    let order = order_of(
+        "#[account(seeds = [b(), SEED], bump)] a: Account<A>,
+         #[account(seeds = [SEED, a.address().as_ref()], bump)] b: Account<B>",
+    )
+    .unwrap();
+    assert_eq!(order, [0, 1]);
+}
+
+#[test]
+fn a_field_passed_to_a_called_function_still_loads_first() {
+    let order = order_of(
+        "#[account(seeds = [seed_of(&b)], bump)] a: Account<A>,
+         b: Account<B>",
+    )
+    .unwrap();
+    assert_eq!(order, [1, 0]);
+}

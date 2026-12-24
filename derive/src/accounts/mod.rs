@@ -20,7 +20,7 @@ mod variant;
 
 use {
     crate::{
-        accounts::field::{checks, load_order, parser},
+        accounts::field::{checks, load_order, parser, realloc},
         type_classify,
     },
     bumps::Bumps,
@@ -51,6 +51,22 @@ impl Shared<'_> {
             .chain(self.remaining.map(|remaining| &remaining.ident))
             .map(|field_name| quote! { #field_name })
             .collect()
+    }
+
+    /// The end of `load_and_validate`, once `__me` has passed every check: grows the `realloc`
+    /// fields and returns `__me` with its bumps.
+    fn loaded_result(&self) -> TokenStream2 {
+        let bumps = &self.bumps.instantiation;
+        let grow_logic =
+            realloc::generate_grow_logic(self.fields, &quote! { __me }, &quote! { __bumps });
+        if grow_logic.is_empty() {
+            return quote! { Ok((__me, #bumps)) };
+        }
+        quote! {
+            let __bumps = #bumps;
+            #(#grow_logic)*
+            Ok((__me, __bumps))
+        }
     }
 }
 

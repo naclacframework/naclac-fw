@@ -154,7 +154,7 @@ fn loadable_impl(shared: &Shared, cfg: &TokenStream, variant: &Variant) -> Token
     let (_, ty_generics, where_clause) = shared.generics.split_for_impl();
     let n_declared_accounts = shared.fields.len();
     let bumps_struct_name = &shared.bumps.struct_name;
-    let bumps_instantiation = &shared.bumps.instantiation;
+    let loaded_result = shared.loaded_result();
     let ix_deserializer = &variant.ix_deserializer;
     let field_loaders = &variant.field_loaders;
     let struct_instantiation = shared.struct_instantiation();
@@ -199,7 +199,7 @@ fn loadable_impl(shared: &Shared, cfg: &TokenStream, variant: &Variant) -> Token
                 let mut __me = Self { #(#struct_instantiation),* };
                 #remaining_dup_check
                 #(#relational_checks)*
-                Ok((__me, #bumps_instantiation))
+                #loaded_result
             }
 
             #[inline(always)]

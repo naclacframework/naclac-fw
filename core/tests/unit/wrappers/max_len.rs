@@ -48,3 +48,12 @@ fn an_interface_account_past_its_max_len_is_not_saved() {
     assert!(account.exit() == Ok(()));
     assert!(info.try_borrow_data().unwrap()[..] == [1u8, LIMIT, 3]);
 }
+
+#[test]
+fn a_read_only_account_is_not_loaded_for_writing() {
+    let info = account_with(false, false, false, 1);
+    let read_only = Some(NaclacError::ConstraintMut.err(3));
+    assert!(Account::<Stored>::try_from_mut(&info, 3).err() == read_only);
+    assert!(InterfaceAccount::<Stored>::try_from_mut(&info, 3).err() == read_only);
+    assert!(Account::<Stored>::try_from(&info, 3).is_ok());
+}

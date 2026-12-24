@@ -18,4 +18,8 @@ pub mod realloc_prog {
     pub fn resize_growable(ctx: Context<ResizeGrowable>, new_space: u64) -> Result {
         resize_growable::resize_growable(ctx, new_space)
     }
+
+    pub fn resize_seen(ctx: Context<ResizeSeen>, new_space: u64, expected_len: u64) -> Result {
+        resize_seen::resize_seen(ctx, new_space, expected_len)
+    }
 }

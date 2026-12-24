@@ -60,7 +60,7 @@ pub use crate::wrappers::{
 pub use crate::wrappers::ToUncheckedAccounts;
 
 pub use crate::event::EventCpiPayload;
-pub use crate::realloc::{resize_with_rent, LazyRent};
+pub use crate::realloc::{grow_with_rent, resize_with_rent, shrink_with_rent, LazyRent};
 pub use crate::system_program::{CreateAccountAccounts, SystemTransferAccounts};
 pub use crate::{address, base58, declare_id, emit, emit_cpi, impl_naclac_pod, require};
 pub use crate::{

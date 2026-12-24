@@ -35,11 +35,12 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> InterfaceAcco
         Self::load(info, Access::SHARED, index).map(Loaded::new)
     }
 
-    /// `try_from` for an account to write to.
+    /// `try_from` for an account to write to. Fails with `ConstraintMut` if it is read-only.
     pub fn try_from_mut(
         info: &UncheckedAccount,
         index: usize,
     ) -> crate::prelude::Result<Loaded<Self>> {
+        crate::wrappers::accounts::require_writable(info, index)?;
         Self::load(info, Access::EXCLUSIVE, index).map(Loaded::new)
     }
 

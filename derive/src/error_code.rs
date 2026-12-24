@@ -68,7 +68,8 @@ fn idl_build_errors_impl(
 }
 
 /// Asserts that `offset + discriminant` stays inside `[USER_ERROR_BASE,
-/// FRAMEWORK_ERROR_BASE)` and pins `naclac_syn`'s default offset to match.
+/// FRAMEWORK_ERROR_BASE)`, reporting an `offset` outside it once, and pins
+/// `naclac_syn`'s default offset to match.
 fn user_code_range_asserts(
     name: &syn::Ident,
     variants: &syn::punctuated::Punctuated<syn::Variant, syn::Token![,]>,
@@ -76,8 +77,8 @@ fn user_code_range_asserts(
 ) -> proc_macro2::TokenStream {
     let default_offset = naclac_syn::idl_items::DEFAULT_ERROR_OFFSET;
     let offset_message = format!(
-        "Naclac Error: #[error_code] on `{name}`: `offset = {offset}` is below the user error \
-         range, which starts at 6000."
+        "Naclac Error: #[error_code] on `{name}`: `offset = {offset}` is outside the user error \
+         range, 6000 to 9999."
     );
     let asserts = variants.iter().map(|variant| {
         let variant_ident = &variant.ident;
@@ -88,8 +89,9 @@ fn user_code_range_asserts(
         );
         quote! {
             const _: () = ::core::assert!(
-                (#name::#variant_ident as u32)
-                    < naclac_lang::error::FRAMEWORK_ERROR_BASE - #offset,
+                #offset >= naclac_lang::error::FRAMEWORK_ERROR_BASE
+                    || (#name::#variant_ident as u32)
+                        < naclac_lang::error::FRAMEWORK_ERROR_BASE - #offset,
                 #message
             );
         }

@@ -31,3 +31,16 @@ fn the_limits_are_inclusive() {
     assert!(minimum_balance_under(&rent_with(max_rate), max_space).is_ok());
     assert!(minimum_balance_under(&rent_with(max_rate + 1), 0).is_err());
 }
+
+#[test]
+fn a_shrink_refunds_the_removed_rent_and_leaves_other_lamports() {
+    assert!(shrink_refund(500, 500, 300) == 200);
+    assert!(shrink_refund(5_000_000, 500, 300) == 200);
+}
+
+#[test]
+fn a_shrink_never_takes_the_account_below_its_new_minimum() {
+    assert!(shrink_refund(350, 500, 300) == 50);
+    assert!(shrink_refund(300, 500, 300) == 0);
+    assert!(shrink_refund(100, 500, 300) == 0);
+}

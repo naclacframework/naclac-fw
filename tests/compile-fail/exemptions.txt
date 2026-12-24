@@ -55,3 +55,5 @@ naclac-syn's default #[error_code] offset differs from USER_ERROR_BASE. || reaso
 cannot write to an account loaded read-only. || covered-by core/tests/unit/wrappers/data_borrow.rs::writing_through_a_read_only_wrapper_panics
 `with_borrow_released` ended with the account's data still borrowed. || covered-by core/tests/unit/wrappers/data_borrow.rs::a_borrow_kept_past_the_closure_panics
 the program is out of heap memory. || covered-by core/tests/unit/heap.rs::an_allocation_that_does_not_fit_panics
+`close` and `realloc` can't be used on the same field || covered-by derive/tests/unit/accounts/field/parser/mod.rs::close_and_realloc_cannot_share_a_field
+`{key} = {named}` names an optional account || covered-by derive/tests/unit/accounts/field/parser/mod.rs::close_and_realloc_payer_need_a_required_account

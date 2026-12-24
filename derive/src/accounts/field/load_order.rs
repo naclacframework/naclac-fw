@@ -20,6 +20,16 @@ impl<'ast> Visit<'ast> for PathIdents<'_> {
         }
         syn::visit::visit_expr_path(self, node);
     }
+
+    /// A called function's name is not a field, even when a field shares it.
+    fn visit_expr_call(&mut self, node: &'ast syn::ExprCall) {
+        if !matches!(&*node.func, syn::Expr::Path(_)) {
+            self.visit_expr(&node.func);
+        }
+        for arg in &node.args {
+            self.visit_expr(arg);
+        }
+    }
 }
 
 /// Load-time expressions only; relations, `close`, and `realloc` run post-load.

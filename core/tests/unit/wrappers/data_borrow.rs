@@ -3,7 +3,7 @@
 
 use {
     crate::{
-        prelude::{Address, CpiHandle, CpiHandleMut, LazyRent, UncheckedAccount},
+        prelude::{Address, CpiHandle, CpiHandleMut, LazyRent, NaclacError, UncheckedAccount},
         unchecked_account::tests::account_with,
         wrappers::{
             Account, Discriminator, NaclacAccount, NaclacZeroCopy, Remaining, RemainingRules,
@@ -236,4 +236,12 @@ fn a_held_account_is_resized_only_through_its_own_handle() {
     pair.first = 6;
     drop(pair);
     assert!(info.try_borrow_data().unwrap()[..] == [1u8, 6, 3, 0, 0]);
+}
+
+#[test]
+fn a_read_only_account_is_not_loaded_for_writing() {
+    let info = account_with(false, false, false, 1);
+    let read_only = Some(NaclacError::ConstraintMut.err(3));
+    assert!(Account::<Pair>::try_from_mut(&info, 3).err() == read_only);
+    assert!(Account::<Pair>::try_from(&info, 3).is_ok());
 }

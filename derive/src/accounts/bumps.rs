@@ -30,8 +30,8 @@ pub(super) fn build(struct_name: &syn::Ident, fields: &[parser::ParsedField]) ->
         }
     }
 
-    // Evaluate `realloc` sizes in `load_and_validate` because they may reference
-    // `#[instruction(..)]` locals that do not exist in `teardown`.
+    // `realloc` sizes may reference `#[instruction(..)]` locals, which exist only in
+    // `load_and_validate`.
     for field in fields {
         if let Some(realloc_config) = &field.realloc {
             let field_name = &field.ident;

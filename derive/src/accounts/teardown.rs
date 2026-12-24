@@ -1,5 +1,5 @@
 //! The `teardown` method of an Accounts struct, run after the instruction
-//! handler: realloc, PDA bump write-back, saving mutated heap-layout accounts
+//! handler: shrinking `realloc` fields, PDA bump write-back, saving mutated heap-layout accounts
 //! and closing accounts. Each layout's statements carry that layout's own
 //! `#[cfg(...)]`, so exactly one set compiles in the calling crate.
 
@@ -16,6 +16,7 @@ use {
 
 /// The statements persisting each mutable account, gated by `cfg`. Empty for
 /// the zero-copy layout, where an account derefs straight into its live data.
+/// A field with `close` is skipped: its data is about to be deleted.
 pub(super) fn save_logic(
     fields: &[parser::ParsedField],
     layout: Layout,
@@ -27,7 +28,7 @@ pub(super) fn save_logic(
     let mut statements = Vec::new();
     for field in fields {
         let field_name = &field.ident;
-        if field.is_mut {
+        if field.is_mut && field.close_destination.is_none() {
             if field.is_optional {
                 statements.push(quote! {
                     #cfg
@@ -48,6 +49,7 @@ pub(super) fn save_logic(
 
 /// Writes computed auto-bumps back into mutable PDA accounts (even when
 /// precomputed at compile time, since the account bytes still lack the bump).
+/// A field with `close` is skipped: its data is about to be deleted.
 pub(super) fn mut_bump_writeback(
     fields: &[parser::ParsedField],
     cfg: &TokenStream,
@@ -56,6 +58,7 @@ pub(super) fn mut_bump_writeback(
     for field in fields {
         let name = &field.ident;
         if field.is_mut
+            && field.close_destination.is_none()
             && field.pda_seed.is_some()
             && matches!(field.pda_bump, Some(parser::PdaBump::Auto))
         {
@@ -83,7 +86,7 @@ pub(super) fn teardown_fn(
     variants: &Variants,
 ) -> TokenStream {
     let bumps_struct_name = &bumps.struct_name;
-    let realloc_logic = realloc::generate_realloc_logic(fields);
+    let shrink_logic = realloc::generate_shrink_logic(fields);
     let close_logic = close_account::generate_close_logic(fields);
     let Variant {
         mut_bump_writeback: zc_mut_bump_writeback,
@@ -100,11 +103,11 @@ pub(super) fn teardown_fn(
         ..
     } = &variants.wincode;
     quote! {
-        /// Runs after the handler succeeds: `realloc`, the PDA bump write-back,
+        /// Runs after the handler succeeds: shrinking `realloc` fields, the PDA bump write-back,
         /// saving mutated heap-layout accounts, and `close`.
         #[inline(always)]
         pub fn teardown(&mut self, program_id: &naclac_lang::prelude::Address, bumps: &#bumps_struct_name) -> naclac_lang::prelude::Result {
-            #(#realloc_logic)*
+            #(#shrink_logic)*
             #(#zc_mut_bump_writeback)*
             #(#borsh_mut_bump_writeback)*
             #(#borsh_save_logic)*
@@ -115,3 +118,7 @@ pub(super) fn teardown_fn(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/accounts/teardown.rs"]
+mod tests;

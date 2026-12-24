@@ -321,3 +321,30 @@ fn a_safety_doc_is_recorded_whatever_the_type_is_called() {
     assert!(fields[0].has_safety_doc);
     assert!(!fields[1].has_safety_doc);
 }
+
+#[test]
+fn close_and_realloc_cannot_share_a_field() {
+    let message =
+        error_of("#[account(mut, close = p, realloc = 8, realloc::payer = p)] a: Account<A>");
+    assert!(
+        message.contains("`close` and `realloc` can't be used on the same field"),
+        "{message}"
+    );
+}
+
+#[test]
+fn close_and_realloc_payer_need_a_required_account() {
+    for (key, attrs) in [
+        ("close", "close = p"),
+        ("realloc::payer", "realloc = 8, realloc::payer = p"),
+    ] {
+        let optional = format!("#[account(mut, {attrs})] a: Account<A>, p: Option<Signer>");
+        let message = error_of(&optional);
+        assert!(
+            message.contains(&format!("`{key} = p` names an optional account")),
+            "{message}"
+        );
+        let required = format!("#[account(mut, {attrs})] a: Account<A>, p: Signer");
+        assert!(parse(&required)[0].parse_error.is_none());
+    }
+}
