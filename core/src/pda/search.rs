@@ -3,11 +3,14 @@
 //! copy of the hashing.
 
 use {
-    super::hash::{address_words, empty_slots, pda_hash, pda_hash_matches, PdaHashInputs},
+    super::hash::{
+        address_words, empty_slots, pda_hash, pda_hash_matches, word_bytes, PdaHashInputs,
+    },
     crate::{
         error::NaclacError,
         prelude::{Address, Result},
     },
+    core::mem::MaybeUninit,
 };
 
 /// Single-hash PDA derivation without curve check; caller must already know `bump`.
@@ -16,7 +19,8 @@ use {
 pub fn derive_program_address(seeds: &[&[u8]], bump: u8, program_id: &Address) -> Address {
     let mut slots = empty_slots();
     let inputs = PdaHashInputs::new(&mut slots, seeds, bump, program_id);
-    Address::new_from_array(pda_hash(inputs.as_slice()))
+    let mut out = MaybeUninit::uninit();
+    Address::new_from_array(word_bytes(*pda_hash(inputs.as_slice(), &mut out)))
 }
 
 /// Whether `seeds` and `bump` derive `expected`, in one hash without a curve check: the caller must
@@ -36,13 +40,13 @@ pub fn matches_program_address(
 /// Whether the 32 bytes `hash` are not a point on the ed25519 curve, which is what makes a
 /// hash a valid PDA.
 #[inline(always)]
-fn is_off_curve(hash: &[u8; 32]) -> bool {
+fn is_off_curve(hash: &[u64; 4]) -> bool {
     const CURVE25519_EDWARDS: u64 = 0;
     // SAFETY: `hash` is a valid 32-byte buffer; syscall returns non-zero when off-curve.
     unsafe {
         solana_define_syscall::definitions::sol_curve_validate_point(
             CURVE25519_EDWARDS,
-            hash.as_ptr(),
+            hash.as_ptr().cast::<u8>(),
             core::ptr::null_mut(),
         ) != 0
     }
@@ -51,8 +55,9 @@ fn is_off_curve(hash: &[u8; 32]) -> bool {
 /// Finds the canonical off-curve PDA searching bumps 255..=0.
 /// Panics if `seeds.len() >= MAX_PDA_SEEDS`.
 pub fn find_program_address(seeds: &[&[u8]], program_id: &Address) -> Result<(Address, u8)> {
-    match search_canonical(seeds, program_id) {
-        Some((hash, bump)) => Ok((Address::new_from_array(hash), bump)),
+    let mut out = MaybeUninit::uninit();
+    match search_canonical(seeds, program_id, &mut out) {
+        Some((hash, bump)) => Ok((Address::new_from_array(word_bytes(*hash)), bump)),
         None => Err(NaclacError::ConstraintSeeds.into()),
     }
 }
@@ -65,20 +70,26 @@ pub fn verify_canonical_address(
     program_id: &Address,
     expected: &Address,
 ) -> Option<u8> {
-    let (hash, bump) = search_canonical(seeds, program_id)?;
-    (address_words(hash) == address_words(expected.to_bytes())).then_some(bump)
+    let mut out = MaybeUninit::uninit();
+    let (hash, bump) = search_canonical(seeds, program_id, &mut out)?;
+    (*hash == address_words(expected.to_bytes())).then_some(bump)
 }
 
+/// The first off-curve hash searching bumps 255..=0, written to `out`, and its bump.
 #[inline(always)]
-fn search_canonical(seeds: &[&[u8]], program_id: &Address) -> Option<([u8; 32], u8)> {
+fn search_canonical<'o>(
+    seeds: &[&[u8]],
+    program_id: &Address,
+    out: &'o mut MaybeUninit<[u64; 4]>,
+) -> Option<(&'o [u64; 4], u8)> {
     let mut slots = empty_slots();
     let mut inputs = PdaHashInputs::new(&mut slots, seeds, u8::MAX, program_id);
     let mut bump: i16 = 255;
     while bump >= 0 {
         inputs.set_bump(bump as u8);
-        let hash = pda_hash(inputs.as_slice());
-        if is_off_curve(&hash) {
-            return Some((hash, bump as u8));
+        if is_off_curve(pda_hash(inputs.as_slice(), out)) {
+            // SAFETY: `pda_hash` just wrote `out`.
+            return Some((unsafe { out.assume_init_ref() }, bump as u8));
         }
         bump -= 1;
     }

@@ -73,27 +73,26 @@ impl<'a, 's> PdaHashInputs<'a, 's> {
     }
 }
 
-/// SHA-256 over the concatenation of `inputs`: the raw PDA hash, before any curve check.
+/// SHA-256 over the concatenation of `inputs`, written to `out`: the raw PDA hash as four
+/// native-endian words, before any curve check.
 #[inline(always)]
-pub(super) fn pda_hash(inputs: &[&[u8]]) -> [u8; 32] {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        solana_sha256_hasher::hashv(inputs).to_bytes()
+pub(super) fn pda_hash<'o>(inputs: &[&[u8]], out: &'o mut MaybeUninit<[u64; 4]>) -> &'o [u64; 4] {
+    #[cfg(any(feature = "pinocchio", target_os = "solana"))]
+    // SAFETY: `sol_sha256` reads `inputs` (`&[u8]` layout) and writes all 32 bytes or aborts.
+    unsafe {
+        solana_define_syscall::definitions::sol_sha256(
+            inputs.as_ptr() as *const u8,
+            inputs.len() as u64,
+            out.as_mut_ptr().cast::<u8>(),
+        );
     }
-
-    #[cfg(feature = "pinocchio")]
+    #[cfg(not(any(feature = "pinocchio", target_os = "solana")))]
     {
-        let mut out = MaybeUninit::<[u8; 32]>::uninit();
-        // SAFETY: `sol_sha256` reads `inputs` (`&[u8]` layout) and writes all 32 bytes or aborts.
-        unsafe {
-            solana_define_syscall::definitions::sol_sha256(
-                inputs.as_ptr() as *const u8,
-                inputs.len() as u64,
-                out.as_mut_ptr().cast::<u8>(),
-            );
-            out.assume_init()
-        }
+        let hash = solana_sha256_hasher::hashv(inputs).to_bytes();
+        out.write(address_words(hash));
     }
+    // SAFETY: `out` was fully written above.
+    unsafe { out.assume_init_ref() }
 }
 
 /// The 32 bytes of an address as four native-endian words.
@@ -103,32 +102,25 @@ pub(super) fn address_words(bytes: [u8; 32]) -> [u64; 4] {
     unsafe { core::mem::transmute::<[u8; 32], [u64; 4]>(bytes) }
 }
 
+/// The bytes of four native-endian words: the inverse of [`address_words`].
+#[inline(always)]
+pub(super) fn word_bytes(words: [u64; 4]) -> [u8; 32] {
+    // SAFETY: both types are 32 bytes, and every bit pattern is a valid `[u8; 32]`.
+    unsafe { core::mem::transmute::<[u64; 4], [u8; 32]>(words) }
+}
+
 /// Non-constant-time word-by-word compare against `expected`; public addresses only.
 #[inline(always)]
 pub(super) fn pda_hash_matches(inputs: &[&[u8]], expected: &[u64; 4]) -> bool {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let hash: [u64; 4] = address_words(pda_hash(inputs));
-        hash == *expected
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let mut out = MaybeUninit::<[u64; 4]>::uninit();
-        let words = out.as_mut_ptr().cast::<u64>();
-        // SAFETY: `out` is 8-byte aligned and fully written by `sol_sha256`; volatile
-        // reads keep each word compare a separate branch.
-        unsafe {
-            solana_define_syscall::definitions::sol_sha256(
-                inputs.as_ptr() as *const u8,
-                inputs.len() as u64,
-                words.cast::<u8>(),
-            );
-            core::ptr::read_volatile(words) == expected[0]
-                && core::ptr::read_volatile(words.add(1)) == expected[1]
-                && core::ptr::read_volatile(words.add(2)) == expected[2]
-                && core::ptr::read_volatile(words.add(3)) == expected[3]
-        }
+    let mut out = MaybeUninit::uninit();
+    let words = pda_hash(inputs, &mut out).as_ptr();
+    // SAFETY: `words` points at four initialized words; volatile reads keep each word compare a
+    // separate branch.
+    unsafe {
+        core::ptr::read_volatile(words) == expected[0]
+            && core::ptr::read_volatile(words.add(1)) == expected[1]
+            && core::ptr::read_volatile(words.add(2)) == expected[2]
+            && core::ptr::read_volatile(words.add(3)) == expected[3]
     }
 }
 

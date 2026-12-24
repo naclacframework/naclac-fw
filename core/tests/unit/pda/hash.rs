@@ -1,8 +1,9 @@
 //! Unit tests for `src/pda/hash.rs`.
 
 use {
-    super::{address_words, empty_slots, pda_hash, pda_hash_matches, PdaHashInputs},
+    super::{address_words, empty_slots, pda_hash, pda_hash_matches, word_bytes, PdaHashInputs},
     crate::prelude::Address,
+    core::mem::MaybeUninit,
 };
 
 #[test]
@@ -61,8 +62,14 @@ fn sixteen_seeds_are_rejected() {
     PdaHashInputs::new(&mut slots, &seeds, 1, &program_id);
 }
 
-fn words(bytes: [u8; 32]) -> [u64; 4] {
-    address_words(bytes)
+fn hash(inputs: &[&[u8]]) -> [u8; 32] {
+    word_bytes(*pda_hash(inputs, &mut MaybeUninit::uninit()))
+}
+
+#[test]
+fn the_hash_is_the_sha256_of_the_concatenated_inputs() {
+    let expected = solana_sha256_hasher::hashv(&[b"seed", &[7]]).to_bytes();
+    assert!(hash(&[b"seed", &[7]]) == expected);
 }
 
 #[test]
@@ -82,16 +89,16 @@ fn address_words_are_the_native_endian_words_of_the_bytes() {
 #[test]
 fn matches_its_own_hash() {
     let inputs: [&[u8]; 2] = [b"seed", &[7]];
-    assert!(pda_hash_matches(&inputs, &words(pda_hash(&inputs))));
+    assert!(pda_hash_matches(&inputs, &address_words(hash(&inputs))));
 }
 
 #[test]
 fn a_difference_in_any_byte_is_detected() {
     let inputs: [&[u8]; 2] = [b"seed", &[7]];
-    let hash = pda_hash(&inputs);
+    let hash = hash(&inputs);
     for i in 0..32 {
         let mut other = hash;
         other[i] ^= 1;
-        assert!(!pda_hash_matches(&inputs, &words(other)));
+        assert!(!pda_hash_matches(&inputs, &address_words(other)));
     }
 }
