@@ -4,7 +4,8 @@
 
 use {
     super::hash::{
-        address_words, empty_slots, pda_hash, pda_hash_matches, word_bytes, PdaHashInputs,
+        address_words, empty_slots, pda_hash, pda_hash_matches, word_bytes, words_match,
+        PdaHashInputs,
     },
     crate::{
         error::NaclacError,
@@ -72,7 +73,7 @@ pub fn verify_canonical_address(
 ) -> Option<u8> {
     let mut out = MaybeUninit::uninit();
     let (hash, bump) = search_canonical(seeds, program_id, &mut out)?;
-    (*hash == address_words(expected.to_bytes())).then_some(bump)
+    words_match(hash, &address_words(expected.to_bytes())).then_some(bump)
 }
 
 /// The first off-curve hash searching bumps 255..=0, written to `out`, and its bump.

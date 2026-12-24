@@ -46,7 +46,7 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> InterfaceAcco
     #[inline(always)]
     fn load(info: &UncheckedAccount, access: Access, index: usize) -> crate::prelude::Result<Self> {
         super::owner_check::check_interface_owner::<T>(info).map_err(|e| e.err(index))?;
-        let borrow = DataBorrow::<T>::load(info, access, index, |data| {
+        let borrow = DataBorrow::<T>::load(info, access, index, |_, data, index| {
             let body = data
                 .get(T::DISCRIMINATOR.len()..)
                 .ok_or(NaclacError::InvalidAccountDiscriminator.err(index))?;

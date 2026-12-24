@@ -46,9 +46,7 @@ impl<T: NaclacZeroCopy> Account<T> {
 
     #[inline(always)]
     fn load(info: &UncheckedAccount, access: Access, index: usize) -> crate::prelude::Result<Self> {
-        let borrow = DataBorrow::load(info, access, index, |data| {
-            T::validate_loaded(info, data, index)
-        })?;
+        let borrow = DataBorrow::load(info, access, index, T::validate_loaded)?;
         Ok(Self {
             info: *info,
             borrow,

@@ -55,26 +55,40 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
         info: &UncheckedAccount,
         access: Access,
         index: usize,
-        validate: impl FnOnce(&[u8]) -> Result<()>,
+        validate: impl FnOnce(&UncheckedAccount, &[u8], usize) -> Result<()>,
     ) -> Result<Self> {
         if !runtime::is_free(info, access) {
             return Err(NaclacError::AccountBorrowFailed.err(index));
         }
-        let header_ptr = header_of(info);
-        // SAFETY: no exclusive borrow is held, and nothing below writes to the data.
-        let data = unsafe { &*info.data_raw() };
-        validate(data)?;
-        if T::load(data).is_err() {
-            return Err(NaclacError::InvalidAccountDiscriminator.err(index));
-        }
-        T::check_stored(data)?;
+        // SAFETY: `is_free` accepted this access, so no exclusive borrow is held.
+        unsafe { Self::check(*info, index, validate) }?;
         // SAFETY: `is_free` accepted this access, and no borrow was taken since.
         unsafe { runtime::take(info, access) };
         Ok(Self {
-            header_ptr,
+            header_ptr: header_of(info),
             source: runtime::Source::of(info),
             access,
         })
+    }
+
+    /// The checks of `load`. It takes the handle by value and finds the data itself, so a call to
+    /// it leaves the caller only the account to keep in a register.
+    ///
+    /// # Safety
+    ///
+    /// No exclusive borrow of the account's data may be held.
+    unsafe fn check(
+        info: UncheckedAccount,
+        index: usize,
+        validate: impl FnOnce(&UncheckedAccount, &[u8], usize) -> Result<()>,
+    ) -> Result<()> {
+        // SAFETY: the caller guarantees no exclusive borrow, and nothing below writes to the data.
+        let data = unsafe { &*info.data_raw() };
+        validate(&info, data, index)?;
+        if T::load(data).is_err() {
+            return Err(NaclacError::InvalidAccountDiscriminator.err(index));
+        }
+        T::check_stored(data)
     }
 
     /// The stored `T`, valid for the instruction: the runtime does not move account data during

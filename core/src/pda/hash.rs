@@ -109,11 +109,10 @@ pub(super) fn word_bytes(words: [u64; 4]) -> [u8; 32] {
     unsafe { core::mem::transmute::<[u64; 4], [u8; 32]>(words) }
 }
 
-/// Non-constant-time word-by-word compare against `expected`; public addresses only.
+/// Non-constant-time word-by-word compare; public addresses only.
 #[inline(always)]
-pub(super) fn pda_hash_matches(inputs: &[&[u8]], expected: &[u64; 4]) -> bool {
-    let mut out = MaybeUninit::uninit();
-    let words = pda_hash(inputs, &mut out).as_ptr();
+pub(super) fn words_match(words: &[u64; 4], expected: &[u64; 4]) -> bool {
+    let words = words.as_ptr();
     // SAFETY: `words` points at four initialized words; volatile reads keep each word compare a
     // separate branch.
     unsafe {
@@ -122,6 +121,12 @@ pub(super) fn pda_hash_matches(inputs: &[&[u8]], expected: &[u64; 4]) -> bool {
             && core::ptr::read_volatile(words.add(2)) == expected[2]
             && core::ptr::read_volatile(words.add(3)) == expected[3]
     }
+}
+
+/// Whether the hash of `inputs` is `expected`.
+#[inline(always)]
+pub(super) fn pda_hash_matches(inputs: &[&[u8]], expected: &[u64; 4]) -> bool {
+    words_match(pda_hash(inputs, &mut MaybeUninit::uninit()), expected)
 }
 
 #[cfg(all(test, not(feature = "pinocchio")))]
