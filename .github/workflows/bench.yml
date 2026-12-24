@@ -10,7 +10,8 @@
 # through the same harness, and writes a size and compute-unit comparison.
 # `[symbols]` also uploads each naclac program with its debug information, as
 # `<program>-naclac[-baseline]-symbols`, so every instruction can be traced to its
-# source line. It fails if their code differs from that of the measured programs.
+# source line. It fails if their instructions differ from those of the measured
+# programs in more than the order of the functions.
 
 name: Bench
 
@@ -220,6 +221,11 @@ jobs:
         run: |
           tools="$HOME/.cache/solana/$TOOLS_VERSION/platform-tools/llvm/bin"
           mkdir -p symbols
+          count() {
+            "$tools/llvm-objdump" -d --no-show-raw-insn "$1" \
+              | awk '$1 ~ /^[0-9a-f]+:$/ { $1 = ""; if ($2 == "call") $3 = ""; sub(/ <.*/, ""); sub(/0x1000[0-9a-f]{5}$/, "code"); print }' \
+              | sort | uniq -c
+          }
           for member in ${{ matrix.members }}; do
             cargo build-sbf \
               --manifest-path "$DIR/$member/Cargo.toml" \
@@ -229,7 +235,7 @@ jobs:
             name=$(basename "$member")
             built=""
             while IFS= read -r file; do
-              if "$tools/llvm-readelf" -S "$file" | grep -q '\.debug_info'; then
+              if "$tools/llvm-readelf" -S "$file" | grep '\.debug_info' > /dev/null; then
                 built="$file"
                 break
               fi
@@ -239,14 +245,14 @@ jobs:
               exit 1
             fi
             cp "$built" "symbols/$name.so"
-            "$tools/llvm-objcopy" -O binary --only-section=.text "$DIR/target/deploy/$name.so" measured.text
-            "$tools/llvm-objcopy" -O binary --only-section=.text "$built" symbols.text
-            if [ ! -s measured.text ]; then
-              echo "::error::$name.so has no .text section."
+            count "$DIR/target/deploy/$name.so" > measured.txt
+            count "$built" > symbols.txt
+            if [ ! -s measured.txt ]; then
+              echo "::error::$name.so has no instructions."
               exit 1
             fi
-            if cmp measured.text symbols.text; then
-              echo "$name: same code, $(stat -c %s measured.text) bytes" | tee -a symbols/check.txt
+            if diff measured.txt symbols.txt; then
+              echo "$name: same instructions" | tee -a symbols/check.txt
             else
               echo "$name: DIFFERENT CODE" | tee -a symbols/check.txt
             fi

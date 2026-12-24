@@ -33,7 +33,7 @@ impl<T: NaclacZeroCopy> Account<T> {
     /// Validates discriminator and size once; callers must check owner unless
     /// `T::validate_account` does.
     pub fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Loaded<Self>> {
-        Self::load(info, Access::Shared, index).map(Loaded::new)
+        Self::load(info, Access::SHARED, index).map(Loaded::new)
     }
 
     /// `try_from` for an account to write to.
@@ -41,7 +41,7 @@ impl<T: NaclacZeroCopy> Account<T> {
         info: &UncheckedAccount,
         index: usize,
     ) -> crate::prelude::Result<Loaded<Self>> {
-        Self::load(info, Access::Exclusive, index).map(Loaded::new)
+        Self::load(info, Access::EXCLUSIVE, index).map(Loaded::new)
     }
 
     #[inline(always)]
@@ -191,12 +191,12 @@ impl<T: NaclacZeroCopy> crate::wrappers::NaclacAccount for Account<T> {
 
     #[inline(always)]
     fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
-        Self::load(info, Access::Shared, index)
+        Self::load(info, Access::SHARED, index)
     }
 
     #[inline(always)]
     fn try_from_mut(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
-        Self::load(info, Access::Exclusive, index)
+        Self::load(info, Access::EXCLUSIVE, index)
     }
 
     #[inline(always)]
@@ -204,7 +204,7 @@ impl<T: NaclacZeroCopy> crate::wrappers::NaclacAccount for Account<T> {
         info: &UncheckedAccount,
         index: usize,
     ) -> crate::prelude::Result<Self> {
-        Self::load(info, Access::Aliased, index)
+        Self::load(info, Access::ALIASED, index)
     }
 
     #[inline(always)]

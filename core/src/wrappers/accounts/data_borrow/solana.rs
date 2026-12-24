@@ -10,9 +10,10 @@ use {
 
 #[inline(always)]
 pub(super) fn is_free(info: &UncheckedAccount, access: Access) -> bool {
-    match access {
-        Access::Exclusive => info.data.try_borrow_mut().is_ok(),
-        Access::Shared | Access::Aliased => info.data.try_borrow().is_ok(),
+    if access == Access::EXCLUSIVE {
+        info.data.try_borrow_mut().is_ok()
+    } else {
+        info.data.try_borrow().is_ok()
     }
 }
 
@@ -22,9 +23,9 @@ pub(super) fn is_free(info: &UncheckedAccount, access: Access) -> bool {
 #[inline(always)]
 pub(super) unsafe fn take(info: &UncheckedAccount, access: Access) {
     match access {
-        Access::Shared => forget(info.data.try_borrow()),
-        Access::Exclusive => forget(info.data.try_borrow_mut()),
-        Access::Aliased => {}
+        Access::SHARED => forget(info.data.try_borrow()),
+        Access::EXCLUSIVE => forget(info.data.try_borrow_mut()),
+        _ => {}
     }
 }
 
@@ -35,20 +36,20 @@ pub(super) unsafe fn take(info: &UncheckedAccount, access: Access) {
 #[inline(always)]
 pub(super) unsafe fn release(info: &UncheckedAccount, access: Access) {
     match access {
-        Access::Shared => {
+        Access::SHARED => {
             if let Ok(guard) = info.data.try_borrow() {
                 // SAFETY: dropping this copy releases the borrow whose guard `take` forgot.
                 drop(unsafe { core::ptr::read(&guard) });
                 drop(guard);
             }
         }
-        Access::Exclusive => {
+        Access::EXCLUSIVE => {
             let cell = Rc::as_ptr(&info.data).cast_mut();
             // SAFETY: the only borrow is the one `take` forgot, so nothing refers to the cell's
             // value. Writing the cell again leaves it unborrowed with the same slice.
             unsafe { cell.write(RefCell::new(core::ptr::read(info.data.as_ptr()))) };
         }
-        Access::Aliased => {}
+        _ => {}
     }
 }
 

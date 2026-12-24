@@ -32,7 +32,7 @@ unsafe impl<T: NaclacZeroCopy + Sync> Sync for InterfaceAccount<T> {}
 
 impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> InterfaceAccount<T> {
     pub fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Loaded<Self>> {
-        Self::load(info, Access::Shared, index).map(Loaded::new)
+        Self::load(info, Access::SHARED, index).map(Loaded::new)
     }
 
     /// `try_from` for an account to write to.
@@ -40,7 +40,7 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> InterfaceAcco
         info: &UncheckedAccount,
         index: usize,
     ) -> crate::prelude::Result<Loaded<Self>> {
-        Self::load(info, Access::Exclusive, index).map(Loaded::new)
+        Self::load(info, Access::EXCLUSIVE, index).map(Loaded::new)
     }
 
     #[inline(always)]
@@ -204,12 +204,12 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> crate::wrappe
 
     #[inline(always)]
     fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
-        Self::load(info, Access::Shared, index)
+        Self::load(info, Access::SHARED, index)
     }
 
     #[inline(always)]
     fn try_from_mut(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
-        Self::load(info, Access::Exclusive, index)
+        Self::load(info, Access::EXCLUSIVE, index)
     }
 
     #[inline(always)]
@@ -217,7 +217,7 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> crate::wrappe
         info: &UncheckedAccount,
         index: usize,
     ) -> crate::prelude::Result<Self> {
-        Self::load(info, Access::Aliased, index)
+        Self::load(info, Access::ALIASED, index)
     }
 
     #[inline(always)]

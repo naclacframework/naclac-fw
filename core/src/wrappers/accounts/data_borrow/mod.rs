@@ -18,12 +18,16 @@ use crate::{
     wrappers::accounts::NaclacZeroCopy,
 };
 
+/// How a wrapper holds its account's data. Not an enum: a `Result` holding the wrapper would keep
+/// its tag in the enum's unused values, and the compiler then builds each error in larger code.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Access {
-    Shared,
-    Exclusive,
+pub(super) struct Access(u8);
+
+impl Access {
+    pub(super) const SHARED: Self = Self(0);
+    pub(super) const EXCLUSIVE: Self = Self(1);
     /// Holds no borrow: the account may be loaded through several `unsafe(alias)` fields.
-    Aliased,
+    pub(super) const ALIASED: Self = Self(2);
 }
 
 /// Knows its account by itself: a wrapper's public `info` can be reassigned, so it does not say
@@ -93,7 +97,7 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
     /// The account's data, or `None` when this wrapper holds no borrow of it.
     #[inline(always)]
     pub(super) fn data(&self) -> Option<&[u8]> {
-        if self.access == Access::Aliased {
+        if self.access == Access::ALIASED {
             return None;
         }
         // SAFETY: the held borrow excludes every writer but the wrapper itself, and the wrapper
@@ -104,7 +108,7 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
     /// Panics on a wrapper that was loaded read-only: other shared borrows may be live.
     #[inline(always)]
     pub(super) fn assert_writable(&self) {
-        if self.access == Access::Shared {
+        if self.access == Access::SHARED {
             loaded_read_only();
         }
     }
@@ -112,7 +116,7 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
     /// A handle for `info`, lent the exclusive borrow when this holds one.
     #[inline(always)]
     pub(super) fn cpi_handle_mut(&mut self, info: UncheckedAccount) -> CpiHandleMut<'_> {
-        if self.access == Access::Exclusive {
+        if self.access == Access::EXCLUSIVE {
             CpiHandleMut::lending(info, &self.account())
         } else {
             CpiHandleMut::new(info)
@@ -142,7 +146,7 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
     pub(super) fn release(&mut self) {
         // SAFETY: `load` took this borrow, and `access` is cleared so it is released once.
         unsafe { runtime::release(&self.account(), self.access) };
-        self.access = Access::Aliased;
+        self.access = Access::ALIASED;
     }
 }
 

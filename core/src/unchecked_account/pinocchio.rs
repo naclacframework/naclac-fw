@@ -125,6 +125,12 @@ impl UncheckedAccount {
             .map_err(|_| NaclacError::InvalidRealloc.err(0))
     }
 
+    /// Whether no borrow of the account's data is held.
+    #[inline(always)]
+    pub(crate) fn is_data_free(&self) -> bool {
+        self.view.check_borrow_mut().is_ok()
+    }
+
     /// [`resize`](Self::resize) without the borrow check. Pointers into the data stay valid.
     ///
     /// # Safety

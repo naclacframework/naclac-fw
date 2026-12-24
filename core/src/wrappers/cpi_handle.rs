@@ -3,7 +3,7 @@
 
 use {
     crate::{
-        prelude::{Result, UncheckedAccount},
+        prelude::{NaclacError, Result, UncheckedAccount},
         wrappers::ToAddress,
     },
     core::marker::PhantomData,
@@ -135,12 +135,13 @@ impl CpiHandleMut<'_> {
     /// whose own wrapper holds its borrow.
     pub fn resize(self, new_len: usize) -> Result<()> {
         let handle = CpiHandle::from(self);
-        if handle.is_lent() {
-            // SAFETY: the wrapper that lent its borrow stays exclusively borrowed for as long as
-            // this handle lives, so nothing refers to the data. Wrappers hold entrypoint accounts.
-            return unsafe { handle.info.resize_unchecked(new_len) };
+        if !handle.is_lent() && !handle.info.is_data_free() {
+            return Err(NaclacError::InvalidRealloc.err(0));
         }
-        handle.info.resize(new_len)
+        // SAFETY: nothing refers to the data: it is unborrowed, or its borrow is lent to this
+        // handle by a wrapper that stays exclusively borrowed while the handle lives. The account
+        // comes from the entrypoint, as `UncheckedAccount::resize` also requires.
+        unsafe { handle.info.resize_unchecked(new_len) }
     }
 }
 

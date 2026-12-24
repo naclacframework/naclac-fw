@@ -9,9 +9,10 @@ use {
 
 #[inline(always)]
 pub(super) fn is_free(info: &UncheckedAccount, access: Access) -> bool {
-    match access {
-        Access::Exclusive => info.view.check_borrow_mut().is_ok(),
-        Access::Shared | Access::Aliased => info.view.check_borrow().is_ok(),
+    if access == Access::EXCLUSIVE {
+        info.view.check_borrow_mut().is_ok()
+    } else {
+        info.view.check_borrow().is_ok()
     }
 }
 
@@ -26,11 +27,11 @@ pub(super) unsafe fn take(info: &UncheckedAccount, access: Access) {
     // access would set.
     unsafe {
         match access {
-            Access::Shared => {
+            Access::SHARED => {
                 (*account).borrow_state = (*account).borrow_state.wrapping_sub(1);
             }
-            Access::Exclusive => (*account).borrow_state = 0,
-            Access::Aliased => {}
+            Access::EXCLUSIVE => (*account).borrow_state = 0,
+            _ => {}
         }
     }
 }
@@ -46,11 +47,11 @@ pub(super) unsafe fn release(info: &UncheckedAccount, access: Access) {
     // `take`.
     unsafe {
         match access {
-            Access::Shared => {
+            Access::SHARED => {
                 (*account).borrow_state = (*account).borrow_state.wrapping_add(1);
             }
-            Access::Exclusive => (*account).borrow_state = NOT_BORROWED,
-            Access::Aliased => {}
+            Access::EXCLUSIVE => (*account).borrow_state = NOT_BORROWED,
+            _ => {}
         }
     }
 }

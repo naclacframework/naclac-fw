@@ -210,6 +210,23 @@ fn a_borrow_kept_past_the_closure_panics() {
 
 #[cfg(feature = "pinocchio")]
 #[test]
+fn a_result_keeps_its_tag_outside_the_wrapper_it_holds() {
+    let wrapper = core::mem::size_of::<Account<Pair>>();
+    assert!(core::mem::size_of::<Option<Account<Pair>>>() > wrapper);
+}
+
+#[test]
+fn a_handle_that_was_not_lent_the_borrow_does_not_resize_a_borrowed_account() {
+    let info = writable();
+    let guard = info.try_borrow_data().unwrap();
+    let mut copy = info;
+    assert!(copy.to_cpi_handle_mut().resize(5).is_err());
+    drop(guard);
+    assert!(info.data_len().ok() == Some(3));
+}
+
+#[cfg(feature = "pinocchio")]
+#[test]
 fn a_held_account_is_resized_only_through_its_own_handle() {
     let info = writable();
     let mut pair = Account::<Pair>::try_from_mut(&info, 0).ok().unwrap();
