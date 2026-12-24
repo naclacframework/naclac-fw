@@ -128,8 +128,31 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
         }
 
         #event_cpi_receive_fns
-        #[cfg(all(not(feature = "no-entrypoint"), not(feature = "solana")))]
-        naclac_lang::pinocchio::default_allocator!();
+        // SAFETY: the loader maps the heap at this address, and a program may request up to
+        // `MAX_HEAP_LENGTH` of it.
+        #[cfg(all(
+            not(feature = "no-entrypoint"),
+            not(feature = "solana"),
+            not(feature = "custom-heap"),
+            any(target_os = "solana", target_arch = "bpf")
+        ))]
+        #[global_allocator]
+        static __NACLAC_HEAP: naclac_lang::heap::FailFast<
+            naclac_lang::pinocchio::entrypoint::BumpAllocator,
+        > = naclac_lang::heap::FailFast::new(unsafe {
+            naclac_lang::pinocchio::entrypoint::BumpAllocator::new_unchecked(
+                naclac_lang::pinocchio::entrypoint::HEAP_START_ADDRESS as usize,
+                naclac_lang::pinocchio::entrypoint::MAX_HEAP_LENGTH as usize,
+            )
+        });
+        #[cfg(all(
+            not(feature = "no-entrypoint"),
+            not(feature = "solana"),
+            not(any(target_os = "solana", target_arch = "bpf"))
+        ))]
+        mod __naclac_host_heap {
+            extern crate std as __std;
+        }
 
         #[cfg(feature = "solana")]
         pub fn process_instruction(

@@ -10,6 +10,7 @@ pub fn invoke(
     invoke_signed(instruction, account_handles, &[])
 }
 
+#[inline(never)]
 pub fn invoke_signed(
     instruction: &solana_instruction::Instruction,
     account_handles: &[crate::prelude::CpiHandle<'_>],
@@ -45,6 +46,7 @@ pub unsafe fn invoke_unchecked(
 ///
 /// No writable account of the call may have its data or lamports borrowed (a live `Ref` or
 /// `RefMut`) while it runs: nothing here checks it.
+#[inline(never)]
 pub unsafe fn invoke_signed_unchecked(
     instruction: &solana_instruction::Instruction,
     account_handles: &[crate::prelude::CpiHandle<'_>],

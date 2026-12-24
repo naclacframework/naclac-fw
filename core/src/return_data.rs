@@ -9,8 +9,7 @@ pub trait NaclacReturnData {
     fn to_return_data(&self) -> Vec<u8>;
 
     /// Passes the encoding to `send`. The generated dispatch calls this, so a layout that can
-    /// encode without a `Vec` overrides it: a `Vec` links the allocator's error formatting into
-    /// the program.
+    /// encode without a `Vec` overrides it.
     fn with_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R
     where
         Self: Sized,

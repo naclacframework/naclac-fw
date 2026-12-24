@@ -184,6 +184,7 @@ pub unsafe fn invoke_pinocchio_unchecked(
 ///
 /// No writable account of the call may have its data borrowed while it runs: nothing here
 /// checks it.
+#[inline(never)]
 pub unsafe fn invoke_signed_pinocchio_handles_unchecked(
     instruction: &::pinocchio::instruction::InstructionView,
     account_handles: &[crate::prelude::CpiHandle<'_>],

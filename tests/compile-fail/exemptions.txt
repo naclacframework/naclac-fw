@@ -54,3 +54,4 @@ naclac-syn's default #[error_code] offset differs from USER_ERROR_BASE. || reaso
 `{Self}` has no known maximum serialized size || covered-by tests/compile-fail/tests/diagnostics.rs::a_struct_without_defined_type_has_no_known_maximum_size
 cannot write to an account loaded read-only. || covered-by core/tests/unit/wrappers/data_borrow.rs::writing_through_a_read_only_wrapper_panics
 `with_borrow_released` ended with the account's data still borrowed. || covered-by core/tests/unit/wrappers/data_borrow.rs::a_borrow_kept_past_the_closure_panics
+the program is out of heap memory. || covered-by core/tests/unit/heap.rs::an_allocation_that_does_not_fit_panics

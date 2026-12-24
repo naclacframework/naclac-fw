@@ -40,6 +40,7 @@ pub fn initialize_metadata_pointer(
     initialize_metadata_pointer_signed(program, mint, authority, metadata_address, &[])
 }
 
+#[inline(never)]
 pub fn initialize_metadata_pointer_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -89,6 +90,7 @@ pub fn update_metadata_pointer(
     update_metadata_pointer_signed(program, mint, authority, metadata_address, &[])
 }
 
+#[inline(never)]
 pub fn update_metadata_pointer_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

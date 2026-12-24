@@ -1,5 +1,5 @@
-//! The System Program CPIs of the solana runtime. `transfer_signed` is never inlined, so every
-//! transfer of a program shares one copy of it.
+//! The System Program CPIs of the solana runtime. The `_signed` functions are never inlined, so
+//! a call with signers and one without share one copy.
 
 use {
     super::create_plan::CreatePlan,
@@ -78,6 +78,7 @@ pub unsafe fn create_account_unchecked(
 ///
 /// Neither account may have its data or lamports borrowed (a live `Ref` or `RefMut`) while the
 /// call runs: nothing here checks it.
+#[inline(never)]
 pub unsafe fn create_account_signed_unchecked(
     from: CpiHandleMut<'_>,
     to: CpiHandleMut<'_>,
@@ -132,6 +133,7 @@ pub fn create_account(
 /// Checked, prefund-aware creation: the instruction [`CreatePlan::new`] picks for `to`'s current
 /// lamports. Fails with `AccountBorrowFailed`, without invoking, if any account it passes has its
 /// data or lamports borrowed.
+#[inline(never)]
 pub fn create_account_signed(
     from: CpiHandleMut<'_>,
     to: CpiHandleMut<'_>,

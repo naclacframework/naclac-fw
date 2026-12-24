@@ -37,6 +37,7 @@ pub fn enable_required_memo_transfers(
     enable_required_memo_transfers_signed(program, account, owner, &[])
 }
 
+#[inline(never)]
 pub fn enable_required_memo_transfers_signed(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,
@@ -88,6 +89,7 @@ pub fn disable_required_memo_transfers(
     disable_required_memo_transfers_signed(program, account, owner, &[])
 }
 
+#[inline(never)]
 pub fn disable_required_memo_transfers_signed(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,

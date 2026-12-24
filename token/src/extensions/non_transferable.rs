@@ -43,6 +43,7 @@ pub fn initialize_non_transferable_mint(
     initialize_non_transferable_mint_signed(program, mint, &[])
 }
 
+#[inline(never)]
 pub fn initialize_non_transferable_mint_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

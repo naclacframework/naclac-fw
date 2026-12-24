@@ -66,6 +66,7 @@ pub fn initialize_interest_bearing_mint(
     initialize_interest_bearing_mint_signed(program, mint, rate_authority, rate, &[])
 }
 
+#[inline(never)]
 pub fn initialize_interest_bearing_mint_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -115,6 +116,7 @@ pub fn update_interest_bearing_mint_rate(
     update_interest_bearing_mint_rate_signed(program, mint, rate_authority, rate, &[])
 }
 
+#[inline(never)]
 pub fn update_interest_bearing_mint_rate_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

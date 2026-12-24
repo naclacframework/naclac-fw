@@ -26,6 +26,7 @@ pub fn initialize_immutable_owner(program: CpiHandle<'_>, account: CpiHandleMut<
     initialize_immutable_owner_signed(program, account, &[])
 }
 
+#[inline(never)]
 pub fn initialize_immutable_owner_signed(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,

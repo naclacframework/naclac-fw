@@ -61,6 +61,7 @@ pub fn initialize_scaled_ui_amount_config(
     initialize_scaled_ui_amount_config_signed(program, mint, authority, multiplier, &[])
 }
 
+#[inline(never)]
 pub fn initialize_scaled_ui_amount_config_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -120,6 +121,7 @@ pub fn update_scaled_ui_amount_multiplier(
     )
 }
 
+#[inline(never)]
 pub fn update_scaled_ui_amount_multiplier_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

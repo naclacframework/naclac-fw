@@ -13,7 +13,8 @@ pub const SUCCESS: u64 = 0;
 
 /// Defines `entrypoint` wrapping `$process_instruction` with [`deserialize`], returning
 /// `InvalidAccountData` on malformed input and forgetting `accounts` because memory is discarded
-/// on exit. Installs [`BumpAllocator`] on Solana unless `custom-heap` is enabled.
+/// on exit. Installs [`BumpAllocator`] in a [`FailFast`](crate::heap::FailFast) on Solana unless
+/// `custom-heap` is enabled.
 #[macro_export]
 macro_rules! naclac_solana_entrypoint {
     ($process_instruction:ident) => {
@@ -39,11 +40,12 @@ macro_rules! naclac_solana_entrypoint {
 
         #[cfg(all(not(feature = "custom-heap"), target_os = "solana"))]
         #[global_allocator]
-        static __NACLAC_HEAP: $crate::entrypoint::BumpAllocator = unsafe {
-            $crate::entrypoint::BumpAllocator::with_fixed_address_range(
-                $crate::entrypoint::HEAP_START_ADDRESS as usize,
-                $crate::entrypoint::HEAP_LENGTH,
-            )
-        };
+        static __NACLAC_HEAP: $crate::heap::FailFast<$crate::entrypoint::BumpAllocator> =
+            $crate::heap::FailFast::new(unsafe {
+                $crate::entrypoint::BumpAllocator::with_fixed_address_range(
+                    $crate::entrypoint::HEAP_START_ADDRESS as usize,
+                    $crate::entrypoint::HEAP_LENGTH,
+                )
+            });
     };
 }

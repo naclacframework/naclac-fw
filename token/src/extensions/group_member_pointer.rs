@@ -40,6 +40,7 @@ pub fn initialize_group_member_pointer(
     initialize_group_member_pointer_signed(program, mint, authority, member_address, &[])
 }
 
+#[inline(never)]
 pub fn initialize_group_member_pointer_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -89,6 +90,7 @@ pub fn update_group_member_pointer(
     update_group_member_pointer_signed(program, mint, authority, member_address, &[])
 }
 
+#[inline(never)]
 pub fn update_group_member_pointer_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

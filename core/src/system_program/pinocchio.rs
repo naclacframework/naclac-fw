@@ -1,5 +1,5 @@
-//! The System Program CPIs of the pinocchio runtime. `transfer_signed` is never inlined, so every
-//! transfer of a program shares one copy of it.
+//! The System Program CPIs of the pinocchio runtime. The `_signed` functions are never inlined, so
+//! a call with signers and one without share one copy.
 
 use {
     super::create_plan::CreatePlan,
@@ -142,6 +142,7 @@ pub unsafe fn create_account_unchecked(
 /// # Safety
 ///
 /// Neither account may have its data borrowed while the call runs: nothing here checks it.
+#[inline(never)]
 pub unsafe fn create_account_signed_unchecked(
     from: CpiHandleMut<'_>,
     to: CpiHandleMut<'_>,
@@ -175,6 +176,7 @@ pub fn create_account(
     create_account_signed(from, to, program, lamports, space, owner, &[])
 }
 
+#[inline(never)]
 pub fn create_account_signed(
     from: CpiHandleMut<'_>,
     to: CpiHandleMut<'_>,

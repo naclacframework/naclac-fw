@@ -108,6 +108,7 @@ pub mod entrypoint;
 pub mod error;
 pub mod event;
 mod float_probe;
+pub mod heap;
 mod log;
 mod macros;
 #[cfg(any(feature = "solana", feature = "pinocchio"))]

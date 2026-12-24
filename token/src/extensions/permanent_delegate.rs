@@ -37,6 +37,7 @@ pub fn initialize_permanent_delegate(
     initialize_permanent_delegate_signed(program, mint, delegate, &[])
 }
 
+#[inline(never)]
 pub fn initialize_permanent_delegate_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

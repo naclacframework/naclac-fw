@@ -40,6 +40,7 @@ pub fn initialize_token_group(
     )
 }
 
+#[inline(never)]
 pub fn initialize_token_group_signed(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
@@ -86,6 +87,7 @@ pub fn update_token_group_max_size(
     update_token_group_max_size_signed(program, group, update_authority, max_size, &[])
 }
 
+#[inline(never)]
 pub fn update_token_group_max_size_signed(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
@@ -114,6 +116,7 @@ pub fn update_token_group_authority(
     update_token_group_authority_signed(program, group, current_authority, new_authority, &[])
 }
 
+#[inline(never)]
 pub fn update_token_group_authority_signed(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
@@ -163,6 +166,7 @@ pub fn initialize_token_group_member(
     initialize_token_group_member_signed(program, accounts, &[])
 }
 
+#[inline(never)]
 pub fn initialize_token_group_member_signed(
     program: CpiHandle<'_>,
     accounts: TokenGroupMemberInitializeAccounts<'_>,

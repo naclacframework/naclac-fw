@@ -36,6 +36,7 @@ pub fn initialize_mint_close_authority(
     initialize_mint_close_authority_signed(program, mint, close_authority, &[])
 }
 
+#[inline(never)]
 pub fn initialize_mint_close_authority_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

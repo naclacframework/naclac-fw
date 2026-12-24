@@ -61,6 +61,7 @@ pub fn initialize_transfer_hook(
     initialize_transfer_hook_signed(program, mint, authority, hook_program_id, &[])
 }
 
+#[inline(never)]
 pub fn initialize_transfer_hook_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -112,6 +113,7 @@ pub fn transfer_hook_update(
     transfer_hook_update_signed(program, mint, authority, hook_program_id, &[])
 }
 
+#[inline(never)]
 pub fn transfer_hook_update_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -185,6 +187,7 @@ pub fn transfer_checked_with_hook(
 }
 
 #[cfg(not(feature = "pinocchio"))]
+#[inline(never)]
 pub fn transfer_checked_with_hook_signed(
     accounts: TransferCheckedWithHookAccounts<'_, '_>,
     amount: u64,

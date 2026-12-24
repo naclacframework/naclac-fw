@@ -46,6 +46,7 @@ pub fn initialize_token_metadata(
     )
 }
 
+#[inline(never)]
 pub fn initialize_token_metadata_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
@@ -89,6 +90,7 @@ pub fn update_token_metadata_field(
     update_token_metadata_field_signed(program, metadata, update_authority, field, value, &[])
 }
 
+#[inline(never)]
 pub fn update_token_metadata_field_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
@@ -122,6 +124,7 @@ pub fn remove_token_metadata_key(
     remove_token_metadata_key_signed(program, metadata, update_authority, key, idempotent, &[])
 }
 
+#[inline(never)]
 pub fn remove_token_metadata_key_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
@@ -154,6 +157,7 @@ pub fn update_token_metadata_authority(
     update_token_metadata_authority_signed(program, metadata, current_authority, new_authority, &[])
 }
 
+#[inline(never)]
 pub fn update_token_metadata_authority_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,

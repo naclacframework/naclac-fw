@@ -199,6 +199,7 @@ pub fn initialize_transfer_fee_config(
     )
 }
 
+#[inline(never)]
 pub fn initialize_transfer_fee_config_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -277,6 +278,7 @@ pub fn set_transfer_fee(
     )
 }
 
+#[inline(never)]
 pub fn set_transfer_fee_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -434,6 +436,7 @@ pub fn harvest_withheld_tokens_to_mint(
     harvest_withheld_tokens_to_mint_signed(program, mint, sources, &[])
 }
 
+#[inline(never)]
 pub fn harvest_withheld_tokens_to_mint_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -509,6 +512,7 @@ pub fn withdraw_withheld_tokens_from_mint(
     withdraw_withheld_tokens_from_mint_signed(program, mint, destination, authority, &[])
 }
 
+#[inline(never)]
 pub fn withdraw_withheld_tokens_from_mint_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -579,6 +583,7 @@ pub fn withdraw_withheld_tokens_from_accounts(
     )
 }
 
+#[inline(never)]
 pub fn withdraw_withheld_tokens_from_accounts_signed(
     program: CpiHandle<'_>,
     mint: CpiHandle<'_>,

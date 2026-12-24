@@ -37,6 +37,7 @@ pub fn initialize_default_account_state(
     initialize_default_account_state_signed(program, mint, state, &[])
 }
 
+#[inline(never)]
 pub fn initialize_default_account_state_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -88,6 +89,7 @@ pub fn update_default_account_state(
     update_default_account_state_signed(program, mint, freeze_authority, state, &[])
 }
 
+#[inline(never)]
 pub fn update_default_account_state_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

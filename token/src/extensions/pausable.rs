@@ -53,6 +53,7 @@ pub fn initialize_pausable_config(
     initialize_pausable_config_signed(program, mint, authority, &[])
 }
 
+#[inline(never)]
 pub fn initialize_pausable_config_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -99,6 +100,7 @@ pub fn pause_mint(
     pause_mint_signed(program, mint, authority, &[])
 }
 
+#[inline(never)]
 pub fn pause_mint_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -149,6 +151,7 @@ pub fn resume_mint(
     resume_mint_signed(program, mint, authority, &[])
 }
 
+#[inline(never)]
 pub fn resume_mint_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,

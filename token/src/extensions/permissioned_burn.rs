@@ -38,6 +38,7 @@ pub fn initialize_permissioned_burn(
     initialize_permissioned_burn_signed(program, mint, authority, &[])
 }
 
+#[inline(never)]
 pub fn initialize_permissioned_burn_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
@@ -96,6 +97,7 @@ pub fn permissioned_burn(
     )
 }
 
+#[inline(never)]
 pub fn permissioned_burn_signed(
     program: CpiHandle<'_>,
     source: CpiHandleMut<'_>,
@@ -197,6 +199,7 @@ pub fn permissioned_burn_checked(
     )
 }
 
+#[inline(never)]
 pub fn permissioned_burn_checked_signed(
     program: CpiHandle<'_>,
     source: CpiHandleMut<'_>,
