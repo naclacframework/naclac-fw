@@ -197,6 +197,12 @@ impl<T: NaclacZeroCopy + crate::wrappers::ValidateInterfaceLayout> crate::wrappe
     }
 
     #[inline(always)]
+    unsafe fn discard(&mut self) {
+        // SAFETY: the caller upholds this function's contract, which is the callee's.
+        unsafe { self.release_borrow() }
+    }
+
+    #[inline(always)]
     fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
         Self::load(info, Access::Shared, index)
     }

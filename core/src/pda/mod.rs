@@ -9,7 +9,7 @@ pub use {
     const_derive::find_program_address_const,
     search::{
         derive_program_address, find_bump_for_address, find_program_address,
-        verify_canonical_address,
+        matches_program_address, verify_canonical_address,
     },
 };
 

@@ -152,14 +152,15 @@ impl<T: NaclacAccount> ItemLoader<T> {
         {
             return Err(NaclacError::ConstraintOwner.err(slot));
         }
-        let item = if self.mutable {
+        let mut item = if self.mutable {
             T::try_from_mut(info, slot)?
         } else {
             T::try_from(info, slot)?
         };
         if let Some(check) = self.check {
             if let Err(error) = check(&item, self.declared, slot) {
-                drop(item.into_item());
+                // SAFETY: `item` is not used again.
+                unsafe { item.discard() };
                 return Err(error);
             }
         }

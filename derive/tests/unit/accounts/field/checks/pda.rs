@@ -159,7 +159,7 @@ fn a_constant_typed_seeds_call_is_precomputed_and_not_derived_at_runtime() {
         "#[account(seeds = Config::seeds(), bump)] a: Account<A>",
     ));
     assert!(code.contains("const __NACLAC_PDA_0"), "{code}");
-    assert!(!code.contains("derive_program_address"), "{code}");
+    assert!(!code.contains("matches_program_address"), "{code}");
     assert!(!code.contains("as_slices"), "{code}");
 }
 
@@ -257,10 +257,21 @@ fn an_explicit_bump_is_one_hash_and_a_compare_for_every_type() {
             "/// SAFETY: test. \n #[account(seeds = [SEED_A, user.address().as_ref()], bump = args.bump)] a: {ty}"
         )));
         assert!(!code.contains("compile_error"), "{code}");
-        assert!(code.contains("derive_program_address"), "{code}");
+        assert!(code.contains("matches_program_address"), "{code}");
         assert!(!code.contains("verify_canonical_address"), "{code}");
         assert!(!code.contains("OWNER_VALIDATED"), "{code}");
     }
+}
+
+#[test]
+fn a_bare_bump_on_an_existing_account_checks_its_stored_bump_or_searches_once() {
+    let code = rendered(&field(
+        "#[account(seeds = [SEED_A, user.address().as_ref()], bump)] a: Account<A>",
+    ));
+    assert!(code.contains("stored_bump"), "{code}");
+    assert!(code.contains("matches_program_address"), "{code}");
+    assert!(code.contains("find_bump_for_address"), "{code}");
+    assert!(!code.contains("expected_pda"), "{code}");
 }
 
 #[test]
@@ -271,7 +282,7 @@ fn a_bare_bump_on_an_unchecked_account_runs_the_canonical_search() {
     ));
     assert!(!code.contains("compile_error"), "{code}");
     assert!(code.contains("verify_canonical_address"), "{code}");
-    assert!(!code.contains("derive_program_address"), "{code}");
+    assert!(!code.contains("matches_program_address"), "{code}");
 }
 
 #[test]

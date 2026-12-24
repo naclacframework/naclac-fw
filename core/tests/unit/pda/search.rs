@@ -2,7 +2,7 @@
 //! a host, so these cover the ones that only hash.
 
 use {
-    super::{derive_program_address, find_bump_for_address},
+    super::{derive_program_address, find_bump_for_address, matches_program_address},
     crate::prelude::Address,
 };
 
@@ -13,6 +13,19 @@ fn derive_program_address_matches_the_sdk_at_the_canonical_bump() {
     let seeds: [&[u8]; 2] = [b"vault", &[1, 2, 3]];
     let (expected, bump) = Address::find_program_address(&seeds, &PROGRAM);
     assert!(derive_program_address(&seeds, bump, &PROGRAM) == expected);
+}
+
+#[test]
+fn matches_program_address_accepts_only_the_address_of_that_bump_seeds_and_program() {
+    let seeds: [&[u8]; 2] = [b"vault", &[1, 2, 3]];
+    let (expected, bump) = Address::find_program_address(&seeds, &PROGRAM);
+    let check = matches_program_address;
+    let other = Address::new_from_array([9u8; 32]);
+    assert!(check(&seeds, bump, &PROGRAM, &expected));
+    assert!(!check(&seeds, bump.wrapping_sub(1), &PROGRAM, &expected));
+    assert!(!check(&seeds[..1], bump, &PROGRAM, &expected));
+    assert!(!check(&seeds, bump, &other, &expected));
+    assert!(!check(&seeds, bump, &PROGRAM, &other));
 }
 
 #[test]

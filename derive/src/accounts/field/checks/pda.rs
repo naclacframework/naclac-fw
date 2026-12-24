@@ -31,12 +31,6 @@ pub(super) enum PdaChecks {
     Constraint(TokenStream),
 }
 
-struct Creation {
-    logic: TokenStream,
-    /// True when `logic` already proved the account matches the derived PDA.
-    skip_address_check: bool,
-}
-
 fn actual_address_ref() -> TokenStream {
     quote! {
         #[cfg(not(feature = "solana"))]
@@ -130,20 +124,19 @@ fn const_pda(
     }
 }
 
-fn precomputed_creation(field: &ParsedField, initializer: &TokenStream) -> Creation {
+/// Leaves the address compare to the caller, which has `expected_pda` for it.
+fn precomputed_creation(field: &ParsedField, initializer: &TokenStream) -> TokenStream {
     let pda_const = format_ident!("__NACLAC_PDA_{}", field.index);
-    let logic = quote! {
+    quote! {
         const #pda_const: (naclac_lang::prelude::Address, u8) = #initializer;
         let expected_pda = #pda_const.0;
         let expected_bump = #pda_const.1;
-    };
-    Creation {
-        logic,
-        skip_address_check: false,
     }
 }
 
-fn dynamic_creation(field: &ParsedField, pda_seeds: &PdaSeeds) -> Creation {
+/// Every form proves that the account's address is the derived PDA before it sets
+/// `expected_bump`.
+fn dynamic_creation(field: &ParsedField, pda_seeds: &PdaSeeds) -> TokenStream {
     let idx = field.index;
     let field_ident = &field.ident;
     let pda_program_ref = pda_program_ref(field);
@@ -154,7 +147,6 @@ fn dynamic_creation(field: &ParsedField, pda_seeds: &PdaSeeds) -> Creation {
 
     let mut bump_expr = quote! {};
     let mut find_pda_error: Option<String> = None;
-    let mut use_explicit_bump = false;
     let mut use_manual_search = false;
     let mut use_hash_only_search = false;
     let mut use_stored_or_searched_bump = false;
@@ -168,7 +160,6 @@ fn dynamic_creation(field: &ParsedField, pda_seeds: &PdaSeeds) -> Creation {
         }
         Some(PdaBump::Explicit(parsed_bump_expr)) => {
             bump_expr = quote! { (#parsed_bump_expr) };
-            use_explicit_bump = true;
         }
         None if field.init_config.is_some() => {
             find_pda_error = Some(
@@ -186,7 +177,7 @@ fn dynamic_creation(field: &ParsedField, pda_seeds: &PdaSeeds) -> Creation {
         }
     }
 
-    let logic = if let Some(msg) = &find_pda_error {
+    if let Some(msg) = &find_pda_error {
         quote! {
             compile_error!(#msg);
             let expected_bump = 0u8;
@@ -202,25 +193,27 @@ fn dynamic_creation(field: &ParsedField, pda_seeds: &PdaSeeds) -> Creation {
             #pda_program_ref
             #actual_address_ref
             let __seeds: &[&[u8]] = #seeds_slice;
-            let (expected_pda, expected_bump) =
+            let expected_bump =
                 match naclac_lang::prelude::NaclacAccount::stored_bump(&#field_ident) {
-                    Some(__stored) => (
-                        naclac_lang::prelude::derive_program_address(
+                    Some(__stored) => {
+                        if !naclac_lang::prelude::matches_program_address(
                             __seeds,
                             __stored,
                             __pda_program,
-                        ),
-                        __stored,
-                    ),
-                    None => (
-                        *__actual_address,
-                        naclac_lang::prelude::find_bump_for_address(
-                            __seeds,
-                            __pda_program,
                             __actual_address,
-                        )
-                        .ok_or(naclac_lang::prelude::NaclacError::ConstraintSeeds.err(#idx))?,
-                    ),
+                        ) {
+                            return Err(
+                                naclac_lang::prelude::NaclacError::ConstraintSeeds.err(#idx)
+                            );
+                        }
+                        __stored
+                    }
+                    None => naclac_lang::prelude::find_bump_for_address(
+                        __seeds,
+                        __pda_program,
+                        __actual_address,
+                    )
+                    .ok_or(naclac_lang::prelude::NaclacError::ConstraintSeeds.err(#idx))?,
                 };
         }
     } else if use_hash_only_search {
@@ -262,24 +255,15 @@ fn dynamic_creation(field: &ParsedField, pda_seeds: &PdaSeeds) -> Creation {
             #pda_program_ref
             #actual_address_ref
             let __seeds: &[&[u8]] = #seeds_slice;
-            if *__actual_address
-                != naclac_lang::prelude::derive_program_address(
-                    __seeds,
-                    expected_bump,
-                    __pda_program,
-                )
-            {
+            if !naclac_lang::prelude::matches_program_address(
+                __seeds,
+                expected_bump,
+                __pda_program,
+                __actual_address,
+            ) {
                 return Err(naclac_lang::prelude::NaclacError::ConstraintSeeds.err(#idx));
             }
         }
-    };
-
-    Creation {
-        logic,
-        skip_address_check: find_pda_error.is_some()
-            || use_hash_only_search
-            || use_manual_search
-            || use_explicit_bump,
     }
 }
 
@@ -353,14 +337,11 @@ pub(super) fn pda_checks(field: &ParsedField, runtime_names: &[String]) -> Optio
         }));
     }
 
-    let creation = match precomputed {
+    let skip_address_check = precomputed.is_none();
+    let logic = match precomputed {
         Some(initializer) => precomputed_creation(field, &initializer),
         None => dynamic_creation(field, seeds),
     };
-    let Creation {
-        logic,
-        skip_address_check,
-    } = creation;
     let type_check = seeds_type_check(field, seeds);
 
     if field.init_config.is_none() {

@@ -25,6 +25,12 @@ impl<T: NaclacAccount> NaclacAccount for Box<T> {
     }
 
     #[inline(always)]
+    unsafe fn discard(&mut self) {
+        // SAFETY: the caller upholds this function's contract, which is the callee's.
+        unsafe { (**self).discard() }
+    }
+
+    #[inline(always)]
     fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self> {
         Ok(Box::new(T::try_from(info, index)?))
     }

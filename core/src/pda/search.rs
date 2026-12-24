@@ -1,5 +1,6 @@
 //! The runtime PDA functions: deriving the address of a known bump, and finding or verifying
-//! the canonical bump.
+//! the canonical bump. The checks are never inlined, so all PDA fields of a program share one
+//! copy of the hashing.
 
 use {
     super::hash::{address_words, empty_slots, pda_hash, pda_hash_matches, PdaHashInputs},
@@ -16,6 +17,20 @@ pub fn derive_program_address(seeds: &[&[u8]], bump: u8, program_id: &Address) -
     let mut slots = empty_slots();
     let inputs = PdaHashInputs::new(&mut slots, seeds, bump, program_id);
     Address::new_from_array(pda_hash(inputs.as_slice()))
+}
+
+/// Whether `seeds` and `bump` derive `expected`, in one hash without a curve check: the caller must
+/// already trust `bump`. Panics if `seeds.len() >= MAX_PDA_SEEDS`.
+#[inline(never)]
+pub fn matches_program_address(
+    seeds: &[&[u8]],
+    bump: u8,
+    program_id: &Address,
+    expected: &Address,
+) -> bool {
+    let mut slots = empty_slots();
+    let inputs = PdaHashInputs::new(&mut slots, seeds, bump, program_id);
+    pda_hash_matches(inputs.as_slice(), &address_words(expected.to_bytes()))
 }
 
 /// Whether the 32 bytes `hash` are not a point on the ed25519 curve, which is what makes a
@@ -44,6 +59,7 @@ pub fn find_program_address(seeds: &[&[u8]], program_id: &Address) -> Result<(Ad
 
 /// Returns `expected`'s canonical bump if it is the canonical off-curve PDA.
 /// Panics if `seeds.len() >= MAX_PDA_SEEDS`.
+#[inline(never)]
 pub fn verify_canonical_address(
     seeds: &[&[u8]],
     program_id: &Address,
@@ -72,7 +88,7 @@ fn search_canonical(seeds: &[&[u8]], program_id: &Address) -> Option<([u8; 32], 
 /// Returns the first bump (255..=0) deriving `expected` without a curve check.
 /// Sound only for an existing non-System-owned account whose owner is validated.
 /// Panics if `seeds.len() >= MAX_PDA_SEEDS`.
-#[inline(always)]
+#[inline(never)]
 pub fn find_bump_for_address(
     seeds: &[&[u8]],
     program_id: &Address,

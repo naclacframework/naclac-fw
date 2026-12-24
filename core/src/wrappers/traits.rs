@@ -116,6 +116,15 @@ pub trait NaclacAccount: Sized {
 
     fn into_item(self) -> Self::Item;
 
+    /// Releases the data borrow of a wrapper that holds one.
+    ///
+    /// # Safety
+    ///
+    /// The wrapper must not be used afterwards.
+    #[doc(hidden)]
+    #[inline(always)]
+    unsafe fn discard(&mut self) {}
+
     /// Builds and validates from `info` at `index`. Callers must enforce `PROGRAM_OWNED`.
     fn try_from(info: &UncheckedAccount, index: usize) -> crate::prelude::Result<Self>;
 

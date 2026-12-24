@@ -2,8 +2,8 @@
 
 use crate::{
     prelude::{
-        derive_program_address, find_bump_for_address, Address, CpiHandle, CpiHandleMut, CpiSigner,
-        NaclacError, Result,
+        derive_program_address, find_bump_for_address, matches_program_address, Address, CpiHandle,
+        CpiHandleMut, CpiSigner, NaclacError, Result,
     },
     wrappers::{ToAddress, ToCpiHandle, ToCpiHandleMut},
 };
@@ -51,8 +51,12 @@ pub fn check_associated_token_address(
     mint: &Address,
     bump: u8,
 ) -> core::result::Result<(), NaclacError> {
-    let expected = derive_ata_address(authority, token_program, mint, bump);
-    if actual != &expected {
+    if !matches_program_address(
+        &[authority.as_ref(), token_program.as_ref(), mint.as_ref()],
+        bump,
+        &crate::prelude::ASSOCIATED_TOKEN_PROGRAM_ID,
+        actual,
+    ) {
         return Err(NaclacError::ConstraintSeeds);
     }
     Ok(())

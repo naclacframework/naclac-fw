@@ -20,7 +20,8 @@ pub use {
         log::{sol_log_compute_units, sol_log_data},
         pda::{
             derive_program_address, find_bump_for_address, find_program_address,
-            find_program_address_const, verify_canonical_address, MAX_PDA_SEEDS, MAX_PDA_SEED_LEN,
+            find_program_address_const, matches_program_address, verify_canonical_address,
+            MAX_PDA_SEEDS, MAX_PDA_SEED_LEN,
         },
         result::NaclacResult,
         return_data::NaclacReturnData,
