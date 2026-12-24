@@ -56,7 +56,7 @@ where
     }
 
     let current_lamports = target_info.lamports()?;
-    let required_lamports = LazyRent::default().minimum_balance(new_space)?;
+    let required_lamports = minimum_balance_under(&<Rent as Sysvar>::get()?, new_space)?;
 
     if required_lamports > current_lamports {
         // Payer is System-owned, so growing debits it via CPI.
