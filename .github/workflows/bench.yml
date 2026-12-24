@@ -8,6 +8,9 @@
 # program invocation the harness makes and uploads it as `<program>-trace`.
 # `[baseline: 63dfe843]` also builds the naclac programs of that commit, runs them
 # through the same harness, and writes a size and compute-unit comparison.
+# `[symbols]` also uploads each naclac program with its debug information, as
+# `<program>-naclac[-baseline]-symbols`, so every instruction can be traced to its
+# source line. It fails if their code differs from that of the measured programs.
 
 name: Bench
 
@@ -24,6 +27,10 @@ on:
         default: ""
       trace:
         description: Upload the register traces
+        type: boolean
+        default: false
+      symbols:
+        description: Upload the naclac programs with debug information
         type: boolean
         default: false
   push:
@@ -55,6 +62,7 @@ jobs:
       programs: ${{ steps.pick.outputs.programs }}
       builds: ${{ steps.pick.outputs.builds }}
       trace: ${{ steps.pick.outputs.trace }}
+      symbols: ${{ steps.pick.outputs.symbols }}
       baseline: ${{ steps.pick.outputs.baseline }}
     steps:
       - id: pick
@@ -63,6 +71,7 @@ jobs:
           MESSAGE: ${{ github.event.head_commit.message }}
           INPUT: ${{ inputs.program }}
           TRACE: ${{ inputs.trace }}
+          SYMBOLS: ${{ inputs.symbols }}
           BASELINE: ${{ inputs.baseline }}
           TOKEN: ${{ github.token }}
         run: |
@@ -113,10 +122,12 @@ jobs:
                   builds.append({"program": program, "framework": framework, "members": "."})
 
           trace = os.environ["TRACE"] == "true" or "[trace]" in message
+          symbols = os.environ["SYMBOLS"] == "true" or "[symbols]" in message
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"programs={json.dumps(picked)}\n")
               output.write(f"builds={json.dumps(builds)}\n")
               output.write(f"trace={'true' if trace else 'false'}\n")
+              output.write(f"symbols={'true' if symbols else 'false'}\n")
               output.write(f"baseline={baseline}\n")
 
   build:
@@ -195,6 +206,61 @@ jobs:
           path: |
             bench/${{ matrix.program }}/${{ matrix.framework }}/target/deploy/*.so
             bench/${{ matrix.program }}/${{ matrix.framework }}/Cargo.lock
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Build the programs with debug information
+        if: ${{ needs.plan.outputs.symbols == 'true' && matrix.framework == 'naclac' }}
+        env:
+          TOOLS_VERSION: v1.58
+          ARCH: ${{ matrix.program == 'escrow' && 'v2' || 'v3' }}
+          DIR: bench/${{ matrix.program }}/${{ matrix.framework }}
+          CARGO_PROFILE_RELEASE_DEBUG: "1"
+          CARGO_PROFILE_RELEASE_STRIP: "none"
+        run: |
+          tools="$HOME/.cache/solana/$TOOLS_VERSION/platform-tools/llvm/bin"
+          mkdir -p symbols
+          for member in ${{ matrix.members }}; do
+            cargo build-sbf \
+              --manifest-path "$DIR/$member/Cargo.toml" \
+              --tools-version "$TOOLS_VERSION" \
+              --arch "$ARCH" \
+              --sbf-out-dir "$DIR/target/deploy-symbols"
+            name=$(basename "$member")
+            built=""
+            while IFS= read -r file; do
+              if "$tools/llvm-readelf" -S "$file" | grep -q '\.debug_info'; then
+                built="$file"
+                break
+              fi
+            done < <(find "$DIR/target" -name "$name.so" -not -path "$DIR/target/deploy/*")
+            if [ -z "$built" ]; then
+              echo "::error::No build of $name has debug information."
+              exit 1
+            fi
+            cp "$built" "symbols/$name.so"
+            "$tools/llvm-objcopy" -O binary --only-section=.text "$DIR/target/deploy/$name.so" measured.text
+            "$tools/llvm-objcopy" -O binary --only-section=.text "$built" symbols.text
+            if [ ! -s measured.text ]; then
+              echo "::error::$name.so has no .text section."
+              exit 1
+            fi
+            if cmp measured.text symbols.text; then
+              echo "$name: same code, $(stat -c %s measured.text) bytes" | tee -a symbols/check.txt
+            else
+              echo "$name: DIFFERENT CODE" | tee -a symbols/check.txt
+            fi
+          done
+          if grep -q 'DIFFERENT CODE' symbols/check.txt; then
+            echo "::error::The code built with debug information differs from the measured programs."
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && needs.plan.outputs.symbols == 'true' && matrix.framework == 'naclac' }}
+        with:
+          name: ${{ matrix.program }}-${{ matrix.framework }}${{ matrix.ref && '-baseline' || '' }}-symbols
+          path: symbols
           retention-days: 7
           if-no-files-found: error
 
