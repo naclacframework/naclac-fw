@@ -2,6 +2,7 @@
 //! constraint accepts, rejects and creates. The `associated_token::` check hashes an address, so
 //! its tests run on solana only.
 
+use alloc::vec;
 use {
     super::*,
     crate::{
@@ -10,7 +11,7 @@ use {
             SYSTEM_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
         },
         test_support::{account, key, mint_data, program, token_account_data},
-        token::TokenAccount,
+        token::{Mint, TokenAccount},
     },
     naclac_core::constraint::{
         AccountConstraint, AccountConstraintCreate, AccountConstraintInit, ConstraintCreation,
@@ -23,7 +24,10 @@ type TokenRules = token::Constraint;
 type MintRules = mint::Constraint;
 type AtaRules = associated_token::Constraint;
 
-fn token_check<A: ToUncheckedAccount + NaclacAccount>(account: &A, args: token::Args) -> Outcome {
+fn token_check<A>(account: &A, args: token::Args) -> Outcome
+where
+    A: ToUncheckedAccount + NaclacAccount + ConstraintTarget<TokenAccount>,
+{
     <TokenRules as AccountConstraint<A>>::check(account, &args)
 }
 
@@ -67,6 +71,26 @@ fn a_token_constraint_accepts_a_loaded_interface_account() {
 }
 
 #[test]
+fn every_wrapper_of_a_token_account_or_mint_can_take_its_constraint() {
+    fn tokens<A: ConstraintTarget<TokenAccount>>() {}
+    fn mints<A: ConstraintTarget<Mint>>() {}
+    tokens::<Account<TokenAccount>>();
+    tokens::<Tokens>();
+    tokens::<Box<Tokens>>();
+    tokens::<Signer>();
+    tokens::<UncheckedAccount>();
+    mints::<Account<Mint>>();
+    mints::<InterfaceAccount<Mint>>();
+    mints::<Box<InterfaceAccount<Mint>>>();
+    mints::<UncheckedAccount>();
+    #[cfg(feature = "bytemuck")]
+    {
+        tokens::<crate::prelude::Loaded<Tokens>>();
+        mints::<crate::prelude::Loaded<Account<Mint>>>();
+    }
+}
+
+#[test]
 fn a_token_constraint_rejects_each_mismatch_with_its_own_error() {
     let account = tokens(TOKEN_PROGRAM_ID);
     let other_mint = token::Args::default().mint(mint_account(key(3)));
@@ -98,6 +122,31 @@ fn a_token_constraint_rejects_an_uninitialized_account() {
     data[108] = 0;
     let uninitialized = account(key(8), TOKEN_PROGRAM_ID, &data);
     assert!(token_check(&uninitialized, matching_token_args()).is_err());
+}
+
+#[test]
+fn a_token_constraint_rejects_a_multisig_that_reads_as_a_match() {
+    // A 1-of-4 multisig. Its signer addresses, from byte 3, are chosen by its creator, and its
+    // first 32 bytes read as a mint address.
+    let mut data = vec![0u8; 355];
+    data[..3].copy_from_slice(&[1, 4, 1]);
+    data[32..64].copy_from_slice(&key(2).to_bytes());
+    data[108] = 1;
+    let mut start = [0u8; 32];
+    start.copy_from_slice(&data[..32]);
+    let args = token::Args::default()
+        .mint(mint_account(Address::new_from_array(start)))
+        .authority(key(2));
+    let multisig = account(key(8), TOKEN_PROGRAM_ID, &data);
+    assert!(token_check(&multisig, args) == Err(NaclacError::InvalidAccountDiscriminator));
+}
+
+#[test]
+fn naming_only_the_token_program_still_needs_a_token_account() {
+    let legacy = program(TOKEN_PROGRAM_ID);
+    let args = token::Args::default().token_program(legacy);
+    let short = account(key(8), TOKEN_PROGRAM_ID, &[1]);
+    assert!(token_check(&short, args) == Err(NaclacError::InvalidAccountDiscriminator));
 }
 
 #[test]
@@ -140,6 +189,19 @@ fn a_mint_constraint_rejects_an_uninitialized_mint() {
     let uninitialized = account(key(9), TOKEN_PROGRAM_ID, &data);
     let args = mint::Args::default().decimals(6).authority(key(1));
     assert!(mint_check(&uninitialized, args).is_err());
+}
+
+#[test]
+fn a_mint_constraint_rejects_a_multisig_that_reads_as_a_match() {
+    // A 1-of-6 multisig whose signer addresses put the decimals at byte 44 and the mint account
+    // type at byte 165.
+    let mut data = vec![0u8; 355];
+    data[..3].copy_from_slice(&[1, 6, 1]);
+    data[44] = 6;
+    data[165] = 1;
+    let multisig = account(key(9), TOKEN_PROGRAM_ID, &data);
+    let args = mint::Args::default().decimals(6);
+    assert!(mint_check(&multisig, args) == Err(NaclacError::InvalidAccountDiscriminator));
 }
 
 #[test]

@@ -1,9 +1,37 @@
 //! The `token::`, `mint::`, and `associated_token::` account constraints used by
 //! `#[derive(Accounts)]`. Kept out of preludes so module names do not shadow user modules.
 
-use crate::prelude::{
-    Address, NaclacError, UncheckedAccount, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
+use {
+    crate::{
+        prelude::{
+            Account, Address, InterfaceAccount, NaclacError, Signer, UncheckedAccount,
+            TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
+        },
+        token::{Mint, TokenAccount},
+    },
+    alloc::boxed::Box,
 };
+
+#[cfg(feature = "bytemuck")]
+use crate::{prelude::Loaded, wrappers::HoldsBorrow};
+
+/// The field types `token::` (`D = TokenAccount`) and `mint::` (`D = Mint`) can go on: `D`'s own
+/// account types, and types that claim no data type, which the constraint checks at runtime.
+/// On any other type, such as a program's own account, its bytes would be read as `D`.
+#[diagnostic::on_unimplemented(
+    message = "Naclac Error: `{Self}` can't take this constraint. Put `token::` on a token account or `mint::` on a mint (`Account`/`InterfaceAccount`), or use `UncheckedAccount`."
+)]
+pub trait ConstraintTarget<D> {}
+
+impl<D> ConstraintTarget<D> for UncheckedAccount {}
+impl<D> ConstraintTarget<D> for Signer {}
+impl ConstraintTarget<TokenAccount> for Account<TokenAccount> {}
+impl ConstraintTarget<TokenAccount> for InterfaceAccount<TokenAccount> {}
+impl ConstraintTarget<Mint> for Account<Mint> {}
+impl ConstraintTarget<Mint> for InterfaceAccount<Mint> {}
+impl<D, T: ConstraintTarget<D>> ConstraintTarget<D> for Box<T> {}
+#[cfg(feature = "bytemuck")]
+impl<D, T: HoldsBorrow + ConstraintTarget<D>> ConstraintTarget<D> for Loaded<T> {}
 
 /// Binds `$info: UncheckedAccount` and `$data: &[u8]`; returns early on borrow failure.
 macro_rules! account_data {
@@ -62,9 +90,14 @@ fn token_program_address(
 /// `token::mint` / `token::authority` / `token::token_program` constraint for token accounts.
 pub mod token {
     use {
-        super::{require_owned_by, require_token_program_owner, token_program_address},
+        super::{
+            require_owned_by, require_token_program_owner, token_program_address, ConstraintTarget,
+        },
         crate::{
-            prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, UncheckedAccount},
+            prelude::{
+                Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, UncheckedAccount,
+                ValidateInterfaceLayout,
+            },
             token::{initialize_account_with_owner_signed, TokenAccount},
             wrappers::{NaclacAccount, ToAddress, ToUncheckedAccount},
         },
@@ -86,7 +119,10 @@ pub mod token {
 
     pub const RULES: ConstraintRules = ConstraintRules { rules: &[] };
 
-    impl<A: ToUncheckedAccount + NaclacAccount> AccountConstraint<A> for Constraint {
+    impl<A> AccountConstraint<A> for Constraint
+    where
+        A: ToUncheckedAccount + NaclacAccount + ConstraintTarget<TokenAccount>,
+    {
         type Args<'a> = Args;
 
         #[inline(always)]
@@ -102,11 +138,18 @@ pub mod token {
             if let Some(authority) = &args.authority {
                 TokenAccount::check_authority(data, authority)?;
             }
+            // The typed wrappers `ConstraintTarget` allows validated the layout when they loaded.
+            if !A::OWNER_VALIDATED {
+                TokenAccount::validate_interface_layout(data)?;
+            }
             Ok(())
         }
     }
 
-    impl<A: ToUncheckedAccount + NaclacAccount> AccountConstraintInit<A> for Constraint {
+    impl<A> AccountConstraintInit<A> for Constraint
+    where
+        A: ToUncheckedAccount + NaclacAccount + ConstraintTarget<TokenAccount>,
+    {
         #[inline(always)]
         fn space(_args: &Args) -> usize {
             165
@@ -144,9 +187,14 @@ pub mod token {
 /// `mint::decimals` / `mint::authority` / `mint::freeze_authority` / `mint::token_program`.
 pub mod mint {
     use {
-        super::{require_owned_by, require_token_program_owner, token_program_address},
+        super::{
+            require_owned_by, require_token_program_owner, token_program_address, ConstraintTarget,
+        },
         crate::{
-            prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, UncheckedAccount},
+            prelude::{
+                Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, UncheckedAccount,
+                ValidateInterfaceLayout,
+            },
             token::{initialize_mint_signed, Mint},
             wrappers::{NaclacAccount, ToUncheckedAccount},
         },
@@ -169,7 +217,10 @@ pub mod mint {
 
     pub const RULES: ConstraintRules = ConstraintRules { rules: &[] };
 
-    impl<A: ToUncheckedAccount + NaclacAccount> AccountConstraint<A> for Constraint {
+    impl<A> AccountConstraint<A> for Constraint
+    where
+        A: ToUncheckedAccount + NaclacAccount + ConstraintTarget<Mint>,
+    {
         type Args<'a> = Args;
 
         #[inline(always)]
@@ -188,11 +239,18 @@ pub mod mint {
             if let Some(freeze_authority) = &args.freeze_authority {
                 Mint::check_freeze_authority(data, freeze_authority)?;
             }
+            // The typed wrappers `ConstraintTarget` allows validated the layout when they loaded.
+            if !A::OWNER_VALIDATED {
+                Mint::validate_interface_layout(data)?;
+            }
             Ok(())
         }
     }
 
-    impl<A: ToUncheckedAccount + NaclacAccount> AccountConstraintInit<A> for Constraint {
+    impl<A> AccountConstraintInit<A> for Constraint
+    where
+        A: ToUncheckedAccount + NaclacAccount + ConstraintTarget<Mint>,
+    {
         #[inline(always)]
         fn space(_args: &Args) -> usize {
             82

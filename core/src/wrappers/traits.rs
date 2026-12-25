@@ -115,6 +115,11 @@ pub trait NaclacAccount: Sized {
     /// True when the wrapper holds deserialized data affecting `load_and_validate` stack size.
     const CARRIES_DATA: bool = false;
 
+    /// True for `Migration`, whose resize and teardown checks the derive writes only for a field
+    /// that names it directly.
+    #[doc(hidden)]
+    const MIGRATES: bool = false;
+
     /// What a handler gets for an account it loads itself: `Self`, or `Loaded<Self>` for a
     /// wrapper that holds a data borrow.
     type Item;
@@ -160,6 +165,9 @@ pub trait NaclacAccount: Sized {
         None
     }
 
+    /// Saves the account. Fails with `AccountNotSaved` for a `PROGRAM_OWNED` account that a CPI
+    /// gave to another program while it had unsaved changes, so the caller must have checked that
+    /// this program owned it.
     #[inline(always)]
     fn exit(&self, _program_id: &crate::prelude::Address) -> crate::prelude::Result<()> {
         Ok(())

@@ -42,6 +42,25 @@ pub(crate) fn account_inner_type(ty: &Type) -> Option<&Type> {
     }
 }
 
+/// The `Old` and `New` of a `Migration<Old, New>`, looking through any `Box<...>` layers.
+pub(crate) fn migration_types(ty: &Type) -> Option<(&Type, &Type)> {
+    let Type::Path(type_path) = unboxed(ty) else {
+        return None;
+    };
+    let segment = type_path.path.segments.last()?;
+    let PathArguments::AngleBracketed(args) = &segment.arguments else {
+        return None;
+    };
+    let mut types = args.args.iter().filter_map(|arg| match arg {
+        GenericArgument::Type(ty) => Some(ty),
+        _ => None,
+    });
+    if segment.ident != "Migration" {
+        return None;
+    }
+    Some((types.next()?, types.next()?))
+}
+
 fn is_box(ty: &Type) -> bool {
     matches!(ty, Type::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == "Box"))
 }

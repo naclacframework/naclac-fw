@@ -268,14 +268,15 @@ fn dynamic_creation(field: &ParsedField, pda_seeds: &PdaSeeds) -> TokenStream {
 }
 
 /// Asserts `SeedsFor<X>` for typed `seeds = T::seeds(..)` on
-/// `Account<X>`/`InterfaceAccount<X>`. Aliases hiding the wrapper are skipped.
+/// `Account<X>`/`InterfaceAccount<X>`/`Migration<X, _>`. Aliases hiding the wrapper are skipped.
 fn seeds_type_check(field: &ParsedField, pda_seeds: &PdaSeeds) -> TokenStream {
     let PdaSeeds::Typed(call) = pda_seeds else {
         return quote! {};
     };
     let wrapper = crate::type_classify::unboxed(&field.ty);
     if !(crate::type_classify::is_exactly(wrapper, "Account")
-        || crate::type_classify::is_exactly(wrapper, "InterfaceAccount"))
+        || crate::type_classify::is_exactly(wrapper, "InterfaceAccount")
+        || crate::type_classify::is_exactly(wrapper, "Migration"))
     {
         return quote! {};
     }

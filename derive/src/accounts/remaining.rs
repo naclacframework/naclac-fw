@@ -258,7 +258,8 @@ pub(super) fn lookup_slots_expr(shared: &Shared) -> TokenStream {
 }
 
 /// The compile-time assertions on the `Remaining` field: the capacity fits one
-/// instruction, and a field of an unchecked type carries a `/// SAFETY:` doc.
+/// instruction, a field of an unchecked type carries a `/// SAFETY:` doc, and
+/// its items are not `Migration` accounts.
 pub(super) fn guards(shared: &Shared) -> TokenStream {
     let struct_name = shared.struct_name;
     let capacity_msg =
@@ -289,9 +290,24 @@ pub(super) fn guards(shared: &Shared) -> TokenStream {
         }
         _ => quote! {},
     };
+    let migration = match shared.remaining {
+        Some(remaining) => {
+            let item_ty = &remaining.item_ty;
+            let msg = "Naclac Error: a `Remaining` list can't hold `Migration` accounts: it has \
+                       no payer to resize them. Declare each one as its own field.";
+            quote! {
+                const _: () = assert!(
+                    !<#item_ty as naclac_lang::prelude::NaclacAccount>::MIGRATES,
+                    #msg
+                );
+            }
+        }
+        None => quote! {},
+    };
     quote! {
         #capacity
         #safety
+        #migration
     }
 }
 

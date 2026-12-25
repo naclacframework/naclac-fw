@@ -58,6 +58,13 @@ fn a_vec_field_without_max_len_fails_where_space_is_used() {
 }
 
 #[test]
+fn a_token_constraint_on_a_program_account_is_rejected() {
+    let stderr = check_fails("token_constraint_on_program_account");
+    let refused = "can't take this constraint. Put `token::` on a token account";
+    assert!(stderr.matches(refused).count() >= 2, "{stderr}");
+}
+
+#[test]
 fn a_defined_type_with_an_unbounded_field_fails_where_its_size_is_used() {
     let stderr = check_fails("max_len_nested_missing");
     assert!(
@@ -297,4 +304,18 @@ fn an_error_code_offset_past_the_user_range_is_reported_once() {
     );
     assert!(!stderr.contains("overflow"), "{stderr}");
     assert!(!stderr.contains("must stay below 10000"), "{stderr}");
+}
+
+#[test]
+fn a_migration_of_types_or_in_a_place_that_cannot_work_is_rejected() {
+    let stderr = check_fails("migration_invalid_types");
+    for message in [
+        "both types of a `Migration` must be `#[account]` types of this program",
+        "the two types of a `Migration` need discriminators that differ",
+        "the new type of this `Migration` does not fit the 4 KB stack",
+        "this field's type is an alias of `Migration`",
+        "a `Remaining` list can't hold `Migration` accounts",
+    ] {
+        assert!(stderr.contains(message), "{message}\n{stderr}");
+    }
 }

@@ -1,5 +1,5 @@
 //! The account wrappers `Account<T>` and `InterfaceAccount<T>`, each defined once per
-//! account-data layout, and the helpers those layouts share.
+//! account-data layout, the helpers those layouts share, and `Migration<Old, New>`.
 
 pub mod account;
 #[cfg(feature = "bytemuck")]
@@ -7,6 +7,8 @@ mod data_borrow;
 pub mod interface_account;
 #[cfg(feature = "bytemuck")]
 mod loaded;
+#[cfg(any(feature = "bytemuck", feature = "borsh", feature = "wincode"))]
+mod migration;
 
 #[cfg(feature = "bytemuck")]
 use crate::prelude::NaclacError;
@@ -16,6 +18,8 @@ pub use account::Account;
 pub use interface_account::InterfaceAccount;
 #[cfg(feature = "bytemuck")]
 pub use loaded::{HoldsBorrow, Loaded};
+#[cfg(any(feature = "bytemuck", feature = "borsh", feature = "wincode"))]
+pub use migration::{AccountData, Migration};
 
 /// Fails with `ConstraintMut` for an account the transaction passed read-only.
 #[cfg(any(feature = "bytemuck", feature = "borsh", feature = "wincode"))]
@@ -36,6 +40,32 @@ fn require_writable(
 #[inline(always)]
 pub(crate) fn discard_error<E>(error: E) {
     core::mem::forget(error);
+}
+
+/// The save of an account this program owned when it was loaded and no longer owns, whose data it
+/// can't write. Fails if `write` would change that data, as those changes would be lost. An
+/// account without its `discriminator` was wiped or closed, so it has nothing to save.
+#[cfg(any(feature = "borsh", feature = "wincode"))]
+#[cold]
+#[inline(never)]
+pub(crate) fn check_saved(
+    info: &crate::prelude::UncheckedAccount,
+    discriminator: &[u8],
+    index: usize,
+    write: impl FnOnce(&mut [u8]) -> crate::prelude::Result<()>,
+) -> crate::prelude::Result<()> {
+    // SAFETY: nothing below writes to the account.
+    let stored = unsafe { info.read_data() }?;
+    if !stored.starts_with(discriminator) {
+        return Ok(());
+    }
+    let mut saved = stored.to_vec();
+    write(&mut saved)?;
+    if saved[..] == *stored {
+        Ok(())
+    } else {
+        Err(crate::prelude::NaclacError::AccountNotSaved.err(index))
+    }
 }
 
 /// Zeroes bytes between `written` and `loaded_len` inside `unwritten` after a shorter write-back.
@@ -94,3 +124,6 @@ pub trait NaclacZeroCopy:
 #[cfg(all(test, any(feature = "borsh", feature = "wincode")))]
 #[path = "../../../tests/unit/wrappers/max_len.rs"]
 mod max_len_tests;
+#[cfg(all(test, any(feature = "borsh", feature = "wincode")))]
+#[path = "../../../tests/unit/wrappers/save.rs"]
+mod save_tests;

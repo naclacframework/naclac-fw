@@ -41,7 +41,7 @@ pub use crate::constraint::{
 pub use crate::error::NaclacError;
 
 #[cfg(any(feature = "bytemuck", feature = "borsh", feature = "wincode"))]
-pub use crate::wrappers::{Account, InterfaceAccount};
+pub use crate::wrappers::{Account, InterfaceAccount, Migration};
 pub use crate::wrappers::{
     AsRefByteSlice, AssociatedToken, CpiHandle, CpiHandleMut, Discriminator, Id, Ids, Interface,
     ItemCheck, MaxLen1, MaxLen2, MaxLen3, NaclacAccount, Owner, Program, Remaining, RemainingIter,

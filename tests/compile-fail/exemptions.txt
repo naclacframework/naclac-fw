@@ -57,3 +57,13 @@ cannot write to an account loaded read-only. || covered-by core/tests/unit/wrapp
 the program is out of heap memory. || covered-by core/tests/unit/heap.rs::an_allocation_that_does_not_fit_panics
 `close` and `realloc` can't be used on the same field || covered-by derive/tests/unit/accounts/field/parser/mod.rs::close_and_realloc_cannot_share_a_field
 `{key} = {named}` names an optional account || covered-by derive/tests/unit/accounts/field/parser/mod.rs::close_and_payers_need_a_required_account
+`realloc::payer` does nothing without || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_realloc_payer_without_a_size_is_rejected
+`{key}` can't be used on a `Migration` field || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_migration_rejects_what_does_not_apply_to_it
+token and mint constraints can't be used on a `Migration` field || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_migration_rejects_what_does_not_apply_to_it
+a `Migration` field resizes the account to its new type || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_migration_needs_mut_and_a_payer
+both types of a `Migration` must be || covered-by tests/compile-fail/tests/diagnostics.rs::a_migration_of_types_or_in_a_place_that_cannot_work_is_rejected
+the two types of a `Migration` need discriminators that differ || covered-by tests/compile-fail/tests/diagnostics.rs::a_migration_of_types_or_in_a_place_that_cannot_work_is_rejected
+the new type of this `Migration` does not fit the 4 KB stack || covered-by tests/compile-fail/tests/diagnostics.rs::a_migration_of_types_or_in_a_place_that_cannot_work_is_rejected
+this field's type is an alias of `Migration` || covered-by tests/compile-fail/tests/diagnostics.rs::a_migration_of_types_or_in_a_place_that_cannot_work_is_rejected
+a `Remaining` list can't hold `Migration` accounts || covered-by tests/compile-fail/tests/diagnostics.rs::a_migration_of_types_or_in_a_place_that_cannot_work_is_rejected
+this account is already migrated, so its old fields are gone || covered-by core/tests/unit/wrappers/migration.rs::reading_an_old_field_after_the_migration_panics

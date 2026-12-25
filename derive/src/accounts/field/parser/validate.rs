@@ -67,6 +67,48 @@ fn check_seed_limits(seed_array: &syn::ExprArray) -> syn::Result<()> {
     Ok(())
 }
 
+/// Rejects what a `Migration` field can't be combined with, and requires the payer of its resize.
+fn check_migration(raw: &RawAttrs, ident: &Ident) -> syn::Result<()> {
+    let unsupported = [
+        ("init", raw.is_init),
+        ("init_if_needed", raw.is_init_if_needed),
+        ("init_unchecked", raw.is_init_unchecked),
+        ("close", raw.close_destination.is_some()),
+        ("dup", raw.is_dup),
+        ("unsafe(alias)", raw.is_alias),
+        ("owner", raw.owner.is_some()),
+        ("realloc::any_of", raw.realloc_any_of.is_some()),
+    ];
+    if let Some((key, _)) = unsupported.iter().find(|(_, written)| *written) {
+        return Err(syn::Error::new_spanned(
+            ident,
+            format!(
+                "Naclac Error: `{key}` can't be used on a `Migration` field, which upgrades an \
+                 existing account of this program. Remove it."
+            ),
+        ));
+    }
+    if let Some(constraint) = raw
+        .plugin_constraints
+        .iter()
+        .find(|constraint| builtin_namespaces::of(constraint).is_some())
+    {
+        return Err(syn::Error::new_spanned(
+            &constraint.namespace,
+            "Naclac Error: token and mint constraints can't be used on a `Migration` field: the \
+             account belongs to this program. Remove them.",
+        ));
+    }
+    if !raw.is_mut || raw.realloc_payer.is_none() {
+        return Err(syn::Error::new_spanned(
+            ident,
+            "Naclac Error: a `Migration` field resizes the account to its new type, so it needs \
+             `mut` and `realloc::payer = <account>`.",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn finish(
     raw: RawAttrs,
     idx: usize,
@@ -75,6 +117,11 @@ pub(super) fn finish(
     is_optional: bool,
     field_attrs: &[syn::Attribute],
 ) -> syn::Result<ParsedField> {
+    let mut migrated_space: Option<syn::Expr> = None;
+    if let Some((_, new)) = crate::type_classify::migration_types(&ty) {
+        check_migration(&raw, &ident)?;
+        migrated_space = Some(syn::parse_quote! { <#new>::SPACE });
+    }
     let RawAttrs {
         is_signer,
         is_mut,
@@ -193,7 +240,7 @@ pub(super) fn finish(
         }
         (Some(expr), None) => Some(ReallocSpace::Expr(expr)),
         (None, Some(types)) => Some(ReallocSpace::AnyOf(types)),
-        (None, None) => None,
+        (None, None) => migrated_space.map(ReallocSpace::Expr),
     };
     if matches!(realloc_space_variant, Some(ReallocSpace::AnyOf(_)))
         && !crate::type_classify::is_exactly(&ty, "UncheckedAccount")
@@ -228,7 +275,14 @@ pub(super) fn finish(
                  `realloc::payer = <account>` on the same field.",
             ));
         }
-        (None, _) => {}
+        (None, Some(payer)) => {
+            return Err(syn::Error::new_spanned(
+                payer,
+                "Naclac Error: `realloc::payer` does nothing without `realloc = <expr>` or \
+                 `realloc::any_of = [...]` on the same field. Add one of them, or remove it.",
+            ));
+        }
+        (None, None) => {}
     }
 
     if close_destination.is_some() && realloc.is_some() {

@@ -66,4 +66,8 @@ pub mod treasury {
     pub fn merge_notes(ctx: Context<MergeNotes>, amount: u64) -> Result {
         merge_notes::merge_notes(ctx, amount)
     }
+
+    pub fn migrate_note(ctx: Context<MigrateNote>, limit: u64) -> Result {
+        migrate_note::migrate_note(ctx, limit)
+    }
 }

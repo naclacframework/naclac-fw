@@ -59,3 +59,18 @@ fn a_field_with_an_error_gets_no_resize_code() {
     assert!(generate_grow_logic(&fields, &quote! { __me }, &quote! { __bumps }).is_empty());
     assert!(generate_shrink_logic(&fields).is_empty());
 }
+
+#[test]
+fn a_migration_is_resized_to_no_less_than_its_new_type() {
+    let fields = fields_of(
+        "#[account(mut)] p: Signer,
+         #[account(mut, realloc = 80, realloc::payer = p)] a: Migration<Old, New>",
+    );
+    let grow = generate_grow_logic(&fields, &quote! { __me }, &quote! { __bumps });
+    let grow = grow[0].to_string();
+    assert!(
+        grow.contains("__realloc_space_a < < New > :: SPACE"),
+        "{grow}"
+    );
+    assert_eq!(generate_shrink_logic(&fields).len(), 1);
+}

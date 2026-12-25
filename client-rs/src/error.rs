@@ -42,11 +42,14 @@ pub enum NaclacError {
     ConstraintMintDecimals = 37,
     ConstraintMintAuthority = 38,
     ConstraintMintFreezeAuthority = 39,
+    AccountNotMigrated = 40,
+    AccountAlreadyMigrated = 41,
+    AccountNotSaved = 42,
 }
 
 impl NaclacError {
     /// Every framework error, in code order.
-    pub const ALL: [NaclacError; 37] = [
+    pub const ALL: [NaclacError; 40] = [
         NaclacError::ConstraintMut,
         NaclacError::ConstraintSigner,
         NaclacError::ConstraintAddress,
@@ -84,6 +87,9 @@ impl NaclacError {
         NaclacError::ConstraintMintDecimals,
         NaclacError::ConstraintMintAuthority,
         NaclacError::ConstraintMintFreezeAuthority,
+        NaclacError::AccountNotMigrated,
+        NaclacError::AccountAlreadyMigrated,
+        NaclacError::AccountNotSaved,
     ];
 
     pub fn description(&self) -> &'static str {
@@ -141,6 +147,13 @@ impl NaclacError {
             NaclacError::ConstraintMintDecimals => "Mint decimals mismatch",
             NaclacError::ConstraintMintAuthority => "Mint authority mismatch",
             NaclacError::ConstraintMintFreezeAuthority => "Mint freeze authority mismatch",
+            NaclacError::AccountNotMigrated => {
+                "Account was not migrated (The handler never called `migrate`)"
+            }
+            NaclacError::AccountAlreadyMigrated => "Account already migrated",
+            NaclacError::AccountNotSaved => {
+                "Account given to another program with unsaved changes (Call `exit` before the CPI)"
+            }
         }
     }
 }
@@ -195,6 +208,9 @@ pub fn decode_custom_error(code: u32) -> Option<(NaclacError, usize)> {
         37 => NaclacError::ConstraintMintDecimals,
         38 => NaclacError::ConstraintMintAuthority,
         39 => NaclacError::ConstraintMintFreezeAuthority,
+        40 => NaclacError::AccountNotMigrated,
+        41 => NaclacError::AccountAlreadyMigrated,
+        42 => NaclacError::AccountNotSaved,
         _ => return None,
     };
     Some((error, index))
@@ -397,6 +413,9 @@ mod table_parity_tests {
             ConstraintMintDecimals,
             ConstraintMintAuthority,
             ConstraintMintFreezeAuthority,
+            AccountNotMigrated,
+            AccountAlreadyMigrated,
+            AccountNotSaved,
         );
     }
 

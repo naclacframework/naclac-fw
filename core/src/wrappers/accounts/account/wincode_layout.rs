@@ -70,10 +70,13 @@ impl<
     }
 
     pub fn exit(&self) -> Result<()> {
+        self.write_to(&mut self.info.try_borrow_mut_data()?)
+    }
+
+    fn write_to(&self, data: &mut [u8]) -> Result<()> {
         if !self.data.within_max_len() {
             return Err(NaclacError::CapacityExceeded.err(self.index));
         }
-        let mut data = self.info.try_borrow_mut_data()?;
         let disc_len = T::DISCRIMINATOR.len();
         let (discriminator, mut writer) = data
             .split_at_mut_checked(disc_len)
@@ -89,6 +92,27 @@ impl<
         let written = body_len - writer.len();
         crate::wrappers::accounts::zero_freed_tail(writer, written, self.loaded_len);
         Ok(())
+    }
+
+    /// The account with `value` in place of its data, not yet saved. It remembers how far the
+    /// stored `T` reaches, so `exit` zeroes what `value` leaves of it.
+    pub(in crate::wrappers::accounts) fn replace_with<U>(
+        &mut self,
+        value: U,
+        index: usize,
+    ) -> Result<Account<U>>
+    where
+        U: crate::prelude::wincode::SchemaReadOwned<crate::wincode_config::Config, Dst = U>
+            + crate::prelude::wincode::SchemaWrite<crate::wincode_config::Config, Src = U>
+            + crate::wrappers::Discriminator,
+    {
+        let loaded_end = T::DISCRIMINATOR.len() + self.loaded_len;
+        Ok(Account {
+            info: self.info,
+            data: value,
+            index,
+            loaded_len: loaded_end.saturating_sub(U::DISCRIMINATOR.len()),
+        })
     }
 
     pub fn sub_lamports(&self, amount: u64) -> Result<()> {
@@ -257,6 +281,13 @@ impl<
     fn exit(&self, program_id: &crate::prelude::Address) -> Result<()> {
         if crate::wrappers::Owner::program_owner(&self.info) == *program_id {
             self.exit()
+        } else if Self::PROGRAM_OWNED {
+            crate::wrappers::accounts::check_saved(
+                &self.info,
+                T::DISCRIMINATOR,
+                self.index,
+                |data| self.write_to(data),
+            )
         } else {
             Ok(())
         }

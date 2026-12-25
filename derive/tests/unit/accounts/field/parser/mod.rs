@@ -1,7 +1,7 @@
 //! Unit tests for `src/accounts/field/parser/mod.rs`.
 
 use {
-    super::{parse_struct_fields, ParsedField},
+    super::{parse_struct_fields, ParsedField, ReallocSpace},
     crate::accounts::field::builtin_namespaces,
 };
 
@@ -349,5 +349,82 @@ fn close_and_payers_need_a_required_account() {
         );
         let required = format!("#[account({attrs})] a: Account<A>, p: Signer");
         assert!(parse(&required)[0].parse_error.is_none());
+    }
+}
+
+#[test]
+fn a_realloc_payer_without_a_size_is_rejected() {
+    let message = error_of("#[account(mut, realloc::payer = p)] a: Account<A>, p: Signer");
+    assert!(
+        message.contains("`realloc::payer` does nothing without"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_migration_is_sized_by_its_new_type_unless_a_size_is_written() {
+    for (ty, attrs, expected) in [
+        ("Migration<A, B>", "", "< B > :: SPACE"),
+        ("Box<Migration<A, B>>", "", "< B > :: SPACE"),
+        ("Option<Migration<A, B>>", "", "< B > :: SPACE"),
+        ("Migration<A, B>", "realloc = 500,", "500"),
+    ] {
+        let fields = parse(&format!(
+            "#[account(mut, {attrs} realloc::payer = p)] a: {ty}, p: Signer"
+        ));
+        assert!(fields[0].parse_error.is_none(), "{ty}");
+        let Some(ReallocSpace::Expr(space)) = fields[0].realloc.as_ref().map(|r| &r.space) else {
+            panic!("{ty} must be resized");
+        };
+        assert_eq!(quote::quote!(#space).to_string(), expected, "{ty}");
+        assert!(fields[1].is_mut, "{ty}");
+    }
+}
+
+#[test]
+fn a_migration_needs_mut_and_a_payer() {
+    for attrs in ["mut", "realloc::payer = p", "mut, realloc = 8"] {
+        let message = error_of(&format!(
+            "#[account({attrs})] a: Migration<A, B>, p: Signer"
+        ));
+        assert!(
+            message.contains("needs `mut` and `realloc::payer = <account>`"),
+            "{attrs}: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_migration_rejects_what_does_not_apply_to_it() {
+    for (key, attrs) in [
+        ("init", "init, payer = p"),
+        ("init_if_needed", "init_if_needed, payer = p"),
+        ("init_unchecked", "init_unchecked, payer = p"),
+        ("close", "mut, close = p"),
+        ("dup", "dup"),
+        ("unsafe(alias)", "mut, unsafe(alias)"),
+        ("owner", "mut, owner = p"),
+        ("realloc::any_of", "mut, realloc::any_of = [A]"),
+    ] {
+        let message = error_of(&format!(
+            "#[account({attrs})] a: Migration<A, B>, p: Signer"
+        ));
+        assert!(
+            message.contains(&format!("`{key}` can't be used on a `Migration` field")),
+            "{message}"
+        );
+    }
+    for key in [
+        "token::mint",
+        "mint::authority",
+        "associated_token::authority",
+    ] {
+        let message = error_of(&format!(
+            "#[account(mut, realloc::payer = p, {key} = p)] a: Migration<A, B>, p: Signer"
+        ));
+        assert!(
+            message.contains("token and mint constraints can't be used on a `Migration` field"),
+            "{key}: {message}"
+        );
     }
 }

@@ -1,7 +1,7 @@
 //! Unit tests for `src/type_classify.rs`.
 
 use {
-    super::account_inner_type,
+    super::{account_inner_type, migration_types},
     quote::ToTokens,
     syn::{parse_str, Type},
 };
@@ -25,4 +25,19 @@ fn other_types_have_no_account_type() {
     assert_eq!(inner("InterfaceAccount<Mint>"), None);
     assert_eq!(inner("Signer"), None);
     assert_eq!(inner("Program<System>"), None);
+}
+
+#[test]
+fn the_types_of_a_migration_are_read_through_boxes() {
+    for (ty, expected) in [
+        ("Migration<Old, New>", Some("Old New")),
+        ("Box<Migration<Old, New>>", Some("Old New")),
+        ("Migration<Old>", None),
+        ("Account<Old>", None),
+        ("Signer", None),
+    ] {
+        let parsed: Type = parse_str(ty).unwrap();
+        let types = migration_types(&parsed).map(|(old, new)| quote::quote!(#old #new).to_string());
+        assert_eq!(types.as_deref(), expected, "{ty}");
+    }
 }

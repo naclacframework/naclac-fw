@@ -1,0 +1,27 @@
+[workspace]
+
+[package]
+name = "migration_invalid_types"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+default = ["solana", "bytemuck", "token"]
+solana = ["naclac-lang/solana"]
+bytemuck = ["naclac-lang/bytemuck"]
+token = ["naclac-lang/token"]
+no-entrypoint = []
+cpi = ["no-entrypoint"]
+custom-heap = []
+custom-panic = []
+debug-mode = []
+
+[dependencies]
+naclac-lang = { path = "../../../../lang", default-features = false }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = [
+    'cfg(target_os, values("solana"))',
+    'cfg(feature, values("pinocchio", "solana", "bytemuck", "borsh", "wincode"))'
+] }

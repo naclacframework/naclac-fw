@@ -121,7 +121,7 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
     }
 
     #[inline(always)]
-    fn account(&self) -> UncheckedAccount {
+    pub(super) fn account(&self) -> UncheckedAccount {
         let data_start = self
             .header_ptr
             .cast::<u8>()
@@ -174,6 +174,39 @@ impl<T: NaclacZeroCopy> DataBorrow<T> {
         self.header_ptr = header_of(&account);
         self.access = access;
         result
+    }
+
+    /// Writes `value` over the stored `T`, discriminator included, and passes the exclusive borrow
+    /// on to it. Bytes of the old `T` past the end of `value` are zeroed. Writes nothing when
+    /// `value` is malformed or does not fit.
+    #[inline(always)]
+    pub(super) fn replace<U: NaclacZeroCopy>(
+        &mut self,
+        value: &U,
+        index: usize,
+    ) -> Result<DataBorrow<U>> {
+        if self.access != Access::EXCLUSIVE {
+            return Err(NaclacError::AccountBorrowFailed.err(index));
+        }
+        let bytes = bytemuck::bytes_of(value);
+        U::validate_bytes(bytes)?;
+        let account = self.account();
+        // SAFETY: this wrapper holds the exclusive borrow, and `&mut self` means no reference
+        // into the data is live.
+        let data = unsafe { &mut *account.data_raw() };
+        let old_end = T::DISCRIMINATOR.len() + core::mem::size_of::<T>();
+        let new_end = U::DISCRIMINATOR.len() + bytes.len();
+        let Some((stored, rest)) = data.split_at_mut_checked(new_end) else {
+            return Err(NaclacError::AccountDataTooSmall.err(index));
+        };
+        let (discriminator, body) = stored.split_at_mut(U::DISCRIMINATOR.len());
+        discriminator.copy_from_slice(U::DISCRIMINATOR);
+        body.copy_from_slice(bytes);
+        if let Some(freed) = rest.get_mut(..old_end.saturating_sub(new_end)) {
+            freed.fill(0);
+        }
+        self.release();
+        DataBorrow::load(&account, Access::EXCLUSIVE, index, U::validate_loaded)
     }
 
     /// Gives the borrow back, leaving this wrapper with none. The caller must not let the

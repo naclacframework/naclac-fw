@@ -106,4 +106,9 @@ mod quasar_treasury {
     pub fn merge_notes(ctx: Ctx<MergeNotes>, amount: u64) -> Result<(), ProgramError> {
         instructions::merge_notes::merge_notes(&mut ctx.accounts, amount)
     }
+
+    #[instruction(discriminator = [85, 138, 35, 209, 197, 61, 254, 115])]
+    pub fn migrate_note(ctx: Ctx<MigrateNote>, limit: u64) -> Result<(), ProgramError> {
+        instructions::migrate_note::migrate_note(&mut ctx.accounts, limit)
+    }
 }

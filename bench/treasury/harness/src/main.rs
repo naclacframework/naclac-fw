@@ -39,6 +39,7 @@ const DISC_CLOSE_PROPOSAL: [u8; 8] = [213, 178, 139, 19, 50, 191, 82, 245];
 const DISC_INIT_NOTE: [u8; 8] = [210, 21, 99, 159, 132, 44, 76, 125];
 const DISC_RESIZE_NOTE: [u8; 8] = [144, 107, 128, 182, 103, 49, 187, 31];
 const DISC_MERGE_NOTES: [u8; 8] = [64, 216, 100, 8, 81, 192, 32, 98];
+const DISC_MIGRATE_NOTE: [u8; 8] = [85, 138, 35, 209, 197, 61, 254, 115];
 const DISC_EVENT_CREATED: [u8; 8] = [190, 59, 58, 105, 76, 234, 21, 199];
 const DISC_EVENT_DEPOSITED: [u8; 8] = [111, 141, 26, 45, 161, 35, 100, 57];
 const DISC_EVENT_EXECUTED: [u8; 8] = [92, 213, 189, 201, 101, 83, 111, 83];
@@ -73,6 +74,8 @@ const SMALL_AMOUNT: u64 = 100_000;
 const HUGE_AMOUNT: u64 = 5_000_000_000;
 const NOTE_SIZE: u64 = 57;
 const RESIZED_NOTE_SIZE: u64 = 157;
+const MIGRATED_NOTE_SIZE: u64 = 65;
+const NOTE_LIMIT: u64 = 100;
 
 const ID_MAIN: u64 = 0;
 const ID_WITH_NOTE: u64 = 1;
@@ -98,6 +101,8 @@ struct Implementation {
     so: &'static str,
     program_id: &'static str,
     small_resize: SmallResize,
+    /// Whether the framework has a `Migration` account type, which `migrate_note` measures.
+    has_migration: bool,
 }
 
 const IMPLEMENTATIONS: [Implementation; 8] = [
@@ -109,6 +114,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         so: "naclac/target/deploy/treasury.so",
         program_id: "2bfcZfVHyYj2ifpRj3UXtutcV15FXYrgZUaY7x52pDwv",
         small_resize: SmallResize::NaclacFramework,
+        has_migration: true,
     },
     Implementation {
         key: "naclac-pinocchio-wincode",
@@ -118,6 +124,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         so: "naclac/target/deploy/treasury_wincode_pinocchio.so",
         program_id: "2RwdRpkAspLvMXSs2me1BnbHWLerUuvR9i11TuUfT8XF",
         small_resize: SmallResize::NaclacFramework,
+        has_migration: true,
     },
     Implementation {
         key: "naclac-solana-bytemuck",
@@ -127,6 +134,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         so: "naclac/target/deploy/treasury_zc.so",
         program_id: "3377S5KVHgDPDr57MdjSHeRdEmfp7ho8mQLKaXvViGrM",
         small_resize: SmallResize::NaclacFramework,
+        has_migration: true,
     },
     Implementation {
         key: "naclac-solana-wincode",
@@ -136,6 +144,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         so: "naclac/target/deploy/treasury_wincode.so",
         program_id: "DDmzYuMpywidtCzyfR8PVjEvR4jeNKGpBjGHE419kKPZ",
         small_resize: SmallResize::NaclacFramework,
+        has_migration: true,
     },
     Implementation {
         key: "naclac-solana-borsh",
@@ -145,6 +154,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         so: "naclac/target/deploy/treasury_borsh.so",
         program_id: "BKPVSL9FUrPfdEzdiXQxyzgS46ktA1YYGVo52o3g2k1",
         small_resize: SmallResize::NaclacFramework,
+        has_migration: true,
     },
     Implementation {
         key: "anchor-v1-solana-borsh",
@@ -154,6 +164,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         so: "anchor-v1/target/deploy/treasury.so",
         program_id: "B7ihZyoXZ1fwAY3TugkiFJ6SXkzJwMuQrxrekBaSmn32",
         small_resize: SmallResize::Handler,
+        has_migration: true,
     },
     Implementation {
         key: "anchor-v2-pinocchio-bytemuck",
@@ -163,6 +174,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         so: "anchor-v2/target/deploy/treasury.so",
         program_id: "88888888888888888888888888888888888888888888",
         small_resize: SmallResize::Runtime,
+        has_migration: false,
     },
     Implementation {
         key: "quasar-pinocchio-bytemuck",
@@ -172,6 +184,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         so: "quasar/target/deploy/treasury.so",
         program_id: "1ydC12qjHawYJbjkRyz4jBwd2MAVYngKCnhT8DBsH8K",
         small_resize: SmallResize::Runtime,
+        has_migration: true,
     },
 ];
 
@@ -189,6 +202,9 @@ struct ComputeUnits {
     init_note: u64,
     resize_note: u64,
     merge_notes: u64,
+    /// Absent for a framework without a `Migration` account type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    migrate_note: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -402,7 +418,8 @@ fn pinned_framework_error(framework: &str, what: &str) -> InstructionError {
         | "approve with another treasury"
         | "close_proposal by another member"
         | "resize_note by another member"
-        | "merge_notes by another member" => {
+        | "merge_notes by another member"
+        | "migrate_note by another member" => {
             [Custom(10121), Custom(2001), Custom(2012), Custom(3005)]
         }
         "add_member without the admin signature" | "set_status without the admin signature" => [
@@ -652,6 +669,19 @@ fn ix_merge_notes(world: &World, authority: &Address, from: &Address, to: &Addre
         DISC_MERGE_NOTES,
         &[&amount.to_le_bytes()],
         vec![signer_r(*authority), writable(*from), writable(*to)],
+    )
+}
+
+fn ix_migrate_note(world: &World, authority: &Address, note: &Address) -> Instruction {
+    instruction(
+        world.program_id,
+        DISC_MIGRATE_NOTE,
+        &[&NOTE_LIMIT.to_le_bytes()],
+        vec![
+            signer_w(*authority),
+            writable(*note),
+            readonly(Address::default()),
+        ],
     )
 }
 
@@ -1527,6 +1557,57 @@ fn stage_notes(svm: &mut LiteSVM, world: &World, units: &mut ComputeUnits) {
     );
 }
 
+/// Migrates the second note, which `stage_notes` leaves open at its original size.
+fn stage_migrate(svm: &mut LiteSVM, world: &World, units: &mut ComputeUnits) {
+    let [m1, m2] = [0, 1].map(|index| &world.members[index]);
+    let note = note_pda(&world.program_id, &m1.pubkey(), ID_WITH_NOTE).0;
+    expect_framework_error(
+        world,
+        "migrate_note by another member",
+        send(svm, ix_migrate_note(world, &m2.pubkey(), &note), m2, &[]),
+    );
+
+    let note_before = balance(svm, &note);
+    let payer_before = balance(svm, &m1.pubkey());
+    let meta = ok(
+        world,
+        "migrate_note",
+        send(svm, ix_migrate_note(world, &m1.pubkey(), &note), m1, &[]),
+    );
+    units.migrate_note = Some(meta.compute_units_consumed);
+    assert!(
+        svm.get_account(&note)
+            .is_some_and(|account| account.data.len() as u64 == MIGRATED_NOTE_SIZE),
+        "{}: migrate_note did not change the data length to {MIGRATED_NOTE_SIZE}",
+        world.key
+    );
+    let note_after = balance(svm, &note);
+    let expected_rent = rent_minimum(svm, MIGRATED_NOTE_SIZE);
+    assert!(
+        note_after == expected_rent,
+        "{}: the migrated note holds {note_after} lamports, expected {expected_rent}",
+        world.key
+    );
+    assert!(
+        balance(svm, &m1.pubkey()) == payer_before - (note_after - note_before) - meta.fee,
+        "{}: migrate_note did not charge the authority exactly the rent difference",
+        world.key
+    );
+
+    let already_migrated = match world.framework {
+        "naclac" => InstructionError::Custom(10122),
+        "anchor-v1" => InstructionError::Custom(3002),
+        "quasar" => InstructionError::InvalidAccountData,
+        other => panic!("no migrate_note error is pinned for \"{other}\""),
+    };
+    expect_instruction_error(
+        world,
+        "migrate_note twice",
+        send(svm, ix_migrate_note(world, &m1.pubkey(), &note), m1, &[]),
+        already_migrated,
+    );
+}
+
 fn measure(directory: &Path, implementation: &Implementation) -> Measured {
     let key = implementation.key;
     let so_path = directory.join(implementation.so);
@@ -1586,6 +1667,9 @@ fn measure(directory: &Path, implementation: &Implementation) -> Measured {
     stage_execute(&mut svm, &world, &mut units);
     stage_close_proposal(&mut svm, &world, &mut units);
     stage_notes(&mut svm, &world, &mut units);
+    if implementation.has_migration {
+        stage_migrate(&mut svm, &world, &mut units);
+    }
 
     let so_size_bytes = fs::metadata(&so_path)
         .unwrap_or_else(|_| panic!("{key}: cannot read the size of {}", so_path.display()))

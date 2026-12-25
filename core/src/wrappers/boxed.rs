@@ -16,6 +16,7 @@ impl<T: NaclacAccount> NaclacAccount for Box<T> {
     const CHECKS_PROGRAM_ID: bool = T::CHECKS_PROGRAM_ID;
     const UNCHECKED: bool = T::UNCHECKED;
     const CARRIES_DATA: bool = T::CARRIES_DATA;
+    const MIGRATES: bool = T::MIGRATES;
 
     type Item = Box<T::Item>;
 

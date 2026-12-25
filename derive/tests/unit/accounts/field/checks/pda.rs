@@ -312,3 +312,15 @@ fn a_bare_bump_init_verifies_the_address_in_place() {
     assert!(!code.contains("find_program_address"), "{code}");
     assert!(!code.contains("expected_pda"), "{code}");
 }
+
+#[test]
+fn typed_seeds_on_a_migration_must_be_those_of_its_old_type() {
+    let code = rendered(&field(
+        "#[account(mut, seeds = Old::seeds(user.address()), bump, realloc::payer = payer)] \
+         a: Migration<Old, New>",
+    ));
+    assert!(
+        code.contains("< Old as naclac_lang :: prelude :: SeedsFor < Old >> :: VALID"),
+        "{code}"
+    );
+}

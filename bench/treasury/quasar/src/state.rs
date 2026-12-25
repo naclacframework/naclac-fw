@@ -48,3 +48,14 @@ pub struct Note {
     pub count: u64,
     pub bump: u8,
 }
+
+/// What `migrate_note` turns a `Note` into.
+#[account(discriminator = [133, 11, 165, 36, 202, 193, 149, 54])]
+#[seeds(b"note", authority: Address, id: u64)]
+pub struct NoteV2 {
+    pub authority: Address,
+    pub id: u64,
+    pub count: u64,
+    pub limit: u64,
+    pub bump: u8,
+}

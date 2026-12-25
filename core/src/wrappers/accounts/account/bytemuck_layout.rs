@@ -62,6 +62,22 @@ impl<T: NaclacZeroCopy> Account<T> {
     pub fn with_borrow_released<R>(&mut self, f: impl FnOnce(&UncheckedAccount) -> R) -> R {
         self.borrow.released(f)
     }
+
+    /// Stores `value` in place of the `T` and returns the account it now is. This wrapper must
+    /// not be used again after an `Ok`.
+    #[inline(always)]
+    pub(in crate::wrappers::accounts) fn replace_with<U: NaclacZeroCopy>(
+        &mut self,
+        value: U,
+        index: usize,
+    ) -> crate::prelude::Result<Account<U>> {
+        let borrow = self.borrow.replace(&value, index)?;
+        Ok(Account {
+            info: borrow.account(),
+            borrow,
+            _phantom: PhantomData,
+        })
+    }
 }
 
 impl<T: NaclacZeroCopy> HoldsBorrow for Account<T> {

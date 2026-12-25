@@ -6,9 +6,17 @@ use {
     quote::{format_ident, quote},
 };
 
+/// The type a field's account holds when the instruction ends, if it names one.
+fn stored_type(ty: &syn::Type) -> Option<&syn::Type> {
+    match crate::type_classify::migration_types(ty) {
+        Some((_, new)) => Some(new),
+        None => crate::type_classify::account_inner_type(ty),
+    }
+}
+
 /// Grows each `realloc` field of the loaded struct `receiver` to the size `bumps` carries, for
-/// the end of loading, so the handler sees the new space. Rejects sizes below `T::SPACE` on
-/// `Account<T>` fields using `realloc = <expr>`.
+/// the end of loading, so the handler sees the new space. Rejects `realloc = <expr>` sizes below
+/// the `SPACE` of the field's `stored_type`.
 pub fn generate_grow_logic(
     fields: &[ParsedField],
     receiver: &TokenStream,
@@ -17,7 +25,7 @@ pub fn generate_grow_logic(
     resize_each(fields, receiver, bumps, |field, new_space, resize_args| {
         let floor_check = match (
             field.realloc.as_ref().map(|config| &config.space),
-            crate::type_classify::account_inner_type(&field.ty),
+            stored_type(&field.ty),
         ) {
             (Some(ReallocSpace::Expr(_)), Some(inner)) => {
                 let idx = field.index;

@@ -47,6 +47,17 @@ pub struct Note {
     pub bump: u8,
 }
 
+/// What `migrate_note` turns a `Note` into.
+#[account]
+#[seeds(b"note", authority, id, bump = bump)]
+pub struct NoteV2 {
+    pub authority: Address,
+    pub id: u64,
+    pub count: u64,
+    pub limit: u64,
+    pub bump: u8,
+}
+
 #[derive(Seeds)]
 #[seeds(b"vault", treasury: Address)]
 pub struct VaultPda;

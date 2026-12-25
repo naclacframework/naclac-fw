@@ -49,6 +49,22 @@ fn field_loader(
     } else {
         metadata_checks
     };
+    let metadata_checks = if field.parse_error.is_some() {
+        metadata_checks
+    } else if crate::type_classify::migration_types(ty).is_some() {
+        let migration = crate::type_classify::unboxed(ty);
+        quote! {
+            const _: () = <#migration>::VALID_TYPES;
+            #metadata_checks
+        }
+    } else {
+        let msg = "Naclac Error: this field's type is an alias of `Migration`. Write \
+                   `Migration<Old, New>` in the field itself, so its resize and checks are added.";
+        quote! {
+            const _: () = assert!(!<#ty as naclac_lang::prelude::NaclacAccount>::MIGRATES, #msg);
+            #metadata_checks
+        }
+    };
     let init_logic = if field.parse_error.is_some() {
         quote! {}
     } else {

@@ -49,6 +49,9 @@ pub enum NaclacError {
     ConstraintMintDecimals = 37,
     ConstraintMintAuthority = 38,
     ConstraintMintFreezeAuthority = 39,
+    AccountNotMigrated = 40,
+    AccountAlreadyMigrated = 41,
+    AccountNotSaved = 42,
 }
 
 /// Max account index encoded in error codes; matches `naclac-client`.
