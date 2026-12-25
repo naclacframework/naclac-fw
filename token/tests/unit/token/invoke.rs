@@ -97,8 +97,8 @@ fn an_amount_is_the_discriminator_then_eight_little_endian_bytes() {
 fn the_roles_are_the_account_metas_the_token_program_builds() {
     let key = crate::test_support::key;
     let (from, mint, to, authority) = (key(1), key(2), key(3), key(4));
-    let built = classic::transfer_checked(&CLASSIC_ID, &from, &mint, &to, &authority, &[], 5, 6)
-        .unwrap();
+    let built =
+        classic::transfer_checked(&CLASSIC_ID, &from, &mint, &to, &authority, &[], 5, 6).unwrap();
     let ours = [
         (from, Role::Writable),
         (mint, Role::Readonly),

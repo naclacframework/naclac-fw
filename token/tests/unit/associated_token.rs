@@ -20,9 +20,9 @@ type Call = fn(CpiHandle<'static>, AtaCpiAccounts<'static>) -> Result<()>;
 
 fn calls() -> [Call; 5] {
     [
-        create,
+        create as Call,
         |p, a| create_signed(p, a, &[]),
-        create_idempotent,
+        create_idempotent as Call,
         |p, a| create_idempotent_signed(p, a, &[]),
         |p, a| create_idempotent_with_extra_accounts_signed(p, a, &[], &[]),
     ]

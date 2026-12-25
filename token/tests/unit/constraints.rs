@@ -225,8 +225,7 @@ fn an_associated_token_account_is_created_only_by_the_right_programs() {
 #[cfg(not(feature = "pinocchio"))]
 mod associated_token_check {
     use {
-        super::*,
-        crate::associated_token::find_associated_token_bump,
+        super::*, crate::associated_token::find_associated_token_bump,
         spl_associated_token_account::instruction::create_associated_token_account as create_ata,
     };
 
