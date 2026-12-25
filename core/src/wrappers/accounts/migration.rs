@@ -5,15 +5,15 @@
 use crate::wrappers::NaclacZeroCopy;
 #[cfg(not(feature = "pinocchio"))]
 use crate::wrappers::ToUncheckedAccounts;
-#[cfg(feature = "borsh")]
-use crate::{
-    prelude::{BorshDeserialize, BorshSerialize},
-    wrappers::Discriminator,
-};
 #[cfg(feature = "wincode")]
 use crate::{
     prelude::wincode::{SchemaReadOwned, SchemaWrite},
     wincode_config::Config,
+    wrappers::Discriminator,
+};
+#[cfg(feature = "borsh")]
+use crate::{
+    prelude::{BorshDeserialize, BorshSerialize},
     wrappers::Discriminator,
 };
 use {

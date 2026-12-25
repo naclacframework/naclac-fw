@@ -12,7 +12,7 @@ error[E0277]: the trait bound `AccountInfo<'static>: ToAddress` is not satisfied
             CpiHandleMut<'a>
             Interface<T>
             InterfaceAccount<T>
-            Program<T>
+            Migration<Old, New>
           and $N others
   = note: this error originates in the derive macro `Accounts` (in Nightly builds, run with -Z macro-backtrace for more info)
 
@@ -25,6 +25,7 @@ error[E0277]: the trait bound `AccountInfo<'static>: NaclacAccount` is not satis
   = help: the following other types implement trait `NaclacAccount`:
             Interface<T>
             InterfaceAccount<T>
+            Migration<Old, New>
             Program<T>
             Signer
             UncheckedAccount
@@ -40,6 +41,7 @@ error[E0277]: the trait bound `AccountInfo<'static>: ToUncheckedAccount` is not 
   = help: the following other types implement trait `ToUncheckedAccount`:
             Interface<T>
             InterfaceAccount<T>
+            Migration<Old, New>
             Program<T>
             Signer
             UncheckedAccount
@@ -56,6 +58,7 @@ error[E0277]: the trait bound `AccountInfo<'static>: NaclacAccount` is not satis
   = help: the following other types implement trait `NaclacAccount`:
             Interface<T>
             InterfaceAccount<T>
+            Migration<Old, New>
             Program<T>
             Signer
             UncheckedAccount

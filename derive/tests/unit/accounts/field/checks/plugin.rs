@@ -191,6 +191,43 @@ fn a_written_token_program_alone_triggers_the_check_on_an_existing_account() {
 }
 
 #[test]
+fn a_written_token_program_runs_only_the_check_for_its_kind_of_account() {
+    for (written, runs, skipped) in [
+        ("token", "token", "mint"),
+        ("mint", "mint", "token"),
+        ("associated_token", "token", "mint"),
+    ] {
+        let generated = constraint_code(&format!(
+            "#[account({written}::token_program = program)] account: UncheckedAccount,
+             program: Interface<TokenInterface>"
+        ));
+        let runs = format!("token_constraints::{runs}::Constraintas");
+        let skipped = format!("token_constraints::{skipped}::Constraintas");
+        assert_eq!(generated.matches(&runs).count(), 1, "{generated}");
+        assert!(!generated.contains(&skipped), "{generated}");
+    }
+}
+
+/// The `associated_token::` check does not itself require a token program to be Token or
+/// Token-2022; on an `UncheckedAccount` the `token::` check that runs with it does.
+#[test]
+fn a_written_associated_token_program_also_runs_the_token_check() {
+    let generated = constraint_code(
+        "#[account(associated_token::mint = mint, associated_token::authority = owner,
+                   associated_token::token_program = program)]
+         ata: UncheckedAccount,
+         mint: Account<Mint>,
+         owner: Signer,
+         program: UncheckedAccount",
+    );
+    for namespace in ["token", "associated_token"] {
+        let call = format!("token_constraints::{namespace}::Constraintas");
+        assert_eq!(generated.matches(&call).count(), 1, "{generated}");
+    }
+    assert!(!generated.contains("token_constraints::mint"), "{generated}");
+}
+
+#[test]
 fn a_written_token_program_is_not_checked_on_a_created_account() {
     let generated = constraint_code(
         "#[account(init, payer = payer, mint::decimals = 6, mint::authority = payer, mint::token_program = program)]

@@ -281,6 +281,7 @@ fn a_written_token_program_reaches_the_check_from_its_declared_slot() {
         code[program..].contains("into_value (& (__accounts [1usize]))"),
         "{code}"
     );
+    assert!(!code.contains("token_constraints :: mint"), "{code}");
 }
 
 #[test]

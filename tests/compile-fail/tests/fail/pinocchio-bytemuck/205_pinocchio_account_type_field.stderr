@@ -8,6 +8,7 @@ error[E0277]: the trait bound `AccountView: NaclacAccount` is not satisfied
             Interface<T>
             InterfaceAccount<T>
             Loaded<T>
+            Migration<Old, New>
             Program<T>
             UncheckedAccount
             naclac_lang::prelude::Account<T>
@@ -23,6 +24,7 @@ error[E0277]: the trait bound `AccountView: NaclacAccount` is not satisfied
             Interface<T>
             InterfaceAccount<T>
             Loaded<T>
+            Migration<Old, New>
             Program<T>
             UncheckedAccount
             naclac_lang::prelude::Account<T>

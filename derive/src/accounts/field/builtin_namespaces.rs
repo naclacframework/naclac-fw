@@ -44,13 +44,16 @@ pub(crate) enum IdlPdaSeed {
 /// When and with what a namespace checks a field after it is loaded.
 pub(crate) struct Check {
     pub when: CheckWhen,
-    /// The check runs only when one of these keys is written.
+    /// The check runs when one of these keys is written, or a token program in
+    /// one of `token_program_from`.
     pub trigger: &'static [&'static str],
     /// Keys required together on existing accounts; first missing errors.
     pub together: &'static [Required],
     pub filled: &'static [&'static Filled],
-    /// When set, a written token program is passed to the check and triggers it.
-    pub written_token_program: bool,
+    /// The namespaces whose written `token_program` runs this check on its own.
+    /// Each must describe the same kind of account as this one. When not empty,
+    /// a token program written in any namespace is passed to the check.
+    pub token_program_from: &'static [&'static str],
 }
 
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -149,7 +152,7 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
             trigger: &["mint", "authority"],
             together: &[],
             filled: &[],
-            written_token_program: true,
+            token_program_from: &["token", "associated_token"],
         },
         create: Some(Create {
             by: CreatedBy::Derive,
@@ -177,7 +180,7 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
             trigger: &["decimals", "authority", "freeze_authority"],
             together: &[],
             filled: &[],
-            written_token_program: true,
+            token_program_from: &["mint"],
         },
         create: Some(Create {
             by: CreatedBy::Derive,
@@ -228,7 +231,7 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
                 },
             ],
             filled: &[&TOKEN_PROGRAM],
-            written_token_program: false,
+            token_program_from: &[],
         },
         create: Some(Create {
             by: CreatedBy::Program,
@@ -343,6 +346,19 @@ pub(crate) fn written_token_program_index_in(
 ) -> Option<Result<usize, TokenStream>> {
     let written = written_token_program_in(constraints)?;
     Some(token_program_field_index(written, all_fields))
+}
+
+/// Whether a token program written in `constraints` runs `namespace`'s check.
+pub(crate) fn token_program_triggers(
+    constraints: &[PluginConstraint],
+    namespace: &Namespace,
+) -> bool {
+    constraints.iter().any(|constraint| {
+        constraint.key == TOKEN_PROGRAM_KEY
+            && of(constraint).is_some_and(|source| {
+                namespace.check.token_program_from.contains(&source.name)
+            })
+    })
 }
 
 /// The index of the field a written token program names, or the compile error

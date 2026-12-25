@@ -321,20 +321,19 @@ fn item_value_reference(value: &Expr, shared: &Shared) -> TokenStream {
 }
 
 /// The field's `token::`/`mint::` checks on `__item`, in table order, built as
-/// on a declared field: a written token program reaches every namespace that
-/// takes one and is enough to run its check.
+/// on a declared field.
 fn namespace_item_checks(shared: &Shared, field: &RemainingField) -> Vec<TokenStream> {
     let program_index =
         builtin_namespaces::written_token_program_index_in(&field.constraints, shared.fields);
     let mut checks = Vec::new();
     for namespace in NAMESPACES {
         let written = builtin_namespaces::written_in(&field.constraints, namespace);
-        let program = if namespace.check.written_token_program {
-            program_index.as_ref()
-        } else {
+        let program = if namespace.check.token_program_from.is_empty() {
             None
+        } else {
+            program_index.as_ref()
         };
-        let triggered = program.is_some()
+        let triggered = builtin_namespaces::token_program_triggers(&field.constraints, namespace)
             || written
                 .iter()
                 .any(|(key, _)| namespace.check.trigger.iter().any(|t| *key == t));

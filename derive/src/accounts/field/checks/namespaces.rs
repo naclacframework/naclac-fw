@@ -27,15 +27,16 @@ pub(super) fn namespace_checks(
             continue;
         }
         let written = builtin_namespaces::written(field, namespace);
-        let program_index = if namespace.check.written_token_program {
-            builtin_namespaces::written_token_program_index(field, all_fields)
-        } else {
+        let program_index = if namespace.check.token_program_from.is_empty() {
             None
+        } else {
+            builtin_namespaces::written_token_program_index(field, all_fields)
         };
-        let triggered = program_index.is_some()
-            || written
-                .iter()
-                .any(|(key, _)| namespace.check.trigger.iter().any(|t| *key == t));
+        let triggered =
+            builtin_namespaces::token_program_triggers(&field.plugin_constraints, namespace)
+                || written
+                    .iter()
+                    .any(|(key, _)| namespace.check.trigger.iter().any(|t| *key == t));
         if !triggered {
             continue;
         }

@@ -110,6 +110,13 @@ fn a_token_constraint_rejects_each_mismatch_with_its_own_error() {
 }
 
 #[test]
+fn a_token_constraint_rejects_an_account_of_a_program_that_is_not_a_token_program() {
+    let id = key(3);
+    let args = token::Args::default().token_program(program(id));
+    assert!(token_check(&tokens(id), args) == Err(NaclacError::ConstraintOwner));
+}
+
+#[test]
 fn a_token_constraint_rejects_a_mint() {
     let legacy = program(TOKEN_PROGRAM_ID);
     let args = token::Args::default().token_program(legacy);
@@ -336,11 +343,5 @@ mod associated_token_check {
         assert!(wrong_authority == Err(NaclacError::ConstraintTokenAuthority));
         let missing = check(address, id, associated_token::Args::default());
         assert!(missing == Err(NaclacError::ConstraintAccountIsNone));
-    }
-
-    #[test]
-    fn a_program_that_is_not_a_token_program_is_rejected() {
-        let id = key(3);
-        assert!(check(official_address(id), id, args(id)).is_err());
     }
 }

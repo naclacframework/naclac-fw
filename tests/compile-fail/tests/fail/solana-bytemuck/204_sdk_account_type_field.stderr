@@ -27,6 +27,7 @@ error[E0277]: the trait bound `AccountInfo<'static>: NaclacAccount` is not satis
             Interface<T>
             InterfaceAccount<T>
             Loaded<T>
+            Migration<Old, New>
             Program<T>
             Signer
             UncheckedAccount
@@ -43,6 +44,7 @@ error[E0277]: the trait bound `AccountInfo<'static>: ToUncheckedAccount` is not 
             Interface<T>
             InterfaceAccount<T>
             Loaded<T>
+            Migration<Old, New>
             Program<T>
             Signer
             UncheckedAccount
@@ -60,6 +62,7 @@ error[E0277]: the trait bound `AccountInfo<'static>: NaclacAccount` is not satis
             Interface<T>
             InterfaceAccount<T>
             Loaded<T>
+            Migration<Old, New>
             Program<T>
             Signer
             UncheckedAccount

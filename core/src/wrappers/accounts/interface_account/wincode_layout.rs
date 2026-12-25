@@ -99,6 +99,8 @@ impl<
         self.write_to(&mut self.info.try_borrow_mut_data()?)
     }
 
+    /// Never inlined, so a program has one serializer per type, which `check_saved` shares.
+    #[inline(never)]
     fn write_to(&self, data: &mut [u8]) -> Result<()> {
         if !self.data.within_max_len() {
             return Err(NaclacError::CapacityExceeded.err(self.index));
@@ -299,7 +301,7 @@ impl<
                 &self.info,
                 T::DISCRIMINATOR,
                 self.index,
-                |data| self.write_to(data),
+                &|data| self.write_to(data),
             )
         } else {
             Ok(())
