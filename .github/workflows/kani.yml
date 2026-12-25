@@ -1,5 +1,5 @@
-# Runs the Kani proofs of naclac-core and naclac-pod. Started by hand only, never on push: one job
-# per source file of naclac-core and one for naclac-pod, all started together.
+# Runs the Kani proofs of naclac-core, naclac-pod and naclac-token. Started by hand only, never on
+# push: one job per proof area, all started together.
 # A job that runs past 20 minutes is cancelled and treated as a problem to fix.
 
 name: Kani
@@ -63,6 +63,26 @@ jobs:
             harness: "proofs::"
             crate: pod
             options: ""
+          - file: token
+            harness: "token::"
+            crate: token
+            options: "--features solana,bytemuck"
+          - file: token (pinocchio)
+            harness: "token::"
+            crate: token
+            options: "--features pinocchio,bytemuck"
+          - file: token_extensions
+            harness: "extensions::kani_proofs"
+            crate: token
+            options: "--features solana,bytemuck"
+          - file: token_extensions (pinocchio)
+            harness: "extensions::kani_proofs"
+            crate: token
+            options: "--features pinocchio,bytemuck"
+          - file: token_transfer_fee
+            harness: "extensions::transfer_fee::"
+            crate: token
+            options: "--features solana,bytemuck"
     steps:
       - uses: actions/checkout@v7
       - uses: model-checking/kani-github-action@v1

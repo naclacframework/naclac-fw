@@ -103,46 +103,10 @@ fn instruction_data(params: CheckedTransferParams) -> [u8; 10] {
     ]
 }
 
-#[cfg(all(test, not(feature = "pinocchio")))]
-mod tests {
-    use {
-        super::*,
-        crate::prelude::Address,
-        spl_token_2022_interface::{instruction as token_2022, ID as TOKEN_2022_ID},
-        spl_token_interface::{instruction as classic, ID as CLASSIC_ID},
-    };
+#[cfg(kani)]
+#[path = "../../kani/token/transfer_checked.rs"]
+mod kani_proofs;
 
-    #[test]
-    fn the_instruction_data_is_what_both_token_programs_build() {
-        let key = |seed: u8| Address::new_from_array([seed; 32]);
-        let (from, mint, to, authority) = (key(1), key(2), key(3), key(4));
-        let (amount, decimals) = (0x0102_0304_0506_0708u64, 9u8);
-        let ours = instruction_data(CheckedTransferParams { amount, decimals });
-        let classic_data = classic::transfer_checked(
-            &CLASSIC_ID,
-            &from,
-            &mint,
-            &to,
-            &authority,
-            &[],
-            amount,
-            decimals,
-        )
-        .unwrap()
-        .data;
-        let token_2022_data = token_2022::transfer_checked(
-            &TOKEN_2022_ID,
-            &from,
-            &mint,
-            &to,
-            &authority,
-            &[],
-            amount,
-            decimals,
-        )
-        .unwrap()
-        .data;
-        assert!(ours[..] == classic_data[..]);
-        assert!(ours[..] == token_2022_data[..]);
-    }
-}
+#[cfg(test)]
+#[path = "../../tests/unit/token/transfer_checked.rs"]
+mod tests;

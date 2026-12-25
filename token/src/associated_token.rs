@@ -529,3 +529,7 @@ impl AssociatedTokenCpi for crate::wrappers::Program<crate::wrappers::Associated
         )
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/associated_token.rs"]
+mod tests;

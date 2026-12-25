@@ -12,6 +12,14 @@ pub(crate) use naclac_core::wrappers;
 
 extern crate alloc;
 
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod test_support;
+
+#[cfg(all(test, miri))]
+#[path = "../miri/mod.rs"]
+mod miri;
+
 #[cfg(any(feature = "solana", feature = "pinocchio"))]
 pub mod token;
 

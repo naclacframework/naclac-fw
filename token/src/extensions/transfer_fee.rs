@@ -90,76 +90,6 @@ impl TransferFeeConfig {
     }
 }
 
-#[cfg(kani)]
-mod kani_proofs {
-    use super::*;
-
-    /// Proves fee and post-fee calculations never panic for arbitrary bytes and inputs.
-    #[kani::proof]
-    fn prove_calculate_fee_never_panics() {
-        let raw: [u8; 108] = kani::any();
-        let config = TransferFeeConfig(raw);
-        let current_epoch: u64 = kani::any();
-        let pre_fee_amount: u64 = kani::any();
-        let _ = config.calculate_fee(current_epoch, pre_fee_amount);
-        let _ = config.calculate_post_fee_amount(current_epoch, pre_fee_amount);
-    }
-
-    /// Fails on unconstrained bytes where `basis_points > 10_000` (rejected by Token-2022).
-    #[kani::proof]
-    fn prove_calculate_fee_never_exceeds_amount() {
-        let raw: [u8; 108] = kani::any();
-        let config = TransferFeeConfig(raw);
-        let current_epoch: u64 = kani::any();
-        let pre_fee_amount: u64 = kani::any();
-        if let Some(fee) = config.calculate_fee(current_epoch, pre_fee_amount) {
-            assert!(
-                fee <= pre_fee_amount,
-                "calculate_fee must never exceed the amount it's charged against"
-            );
-        }
-    }
-
-    /// Proves `fee <= pre_fee_amount` when both basis-point fields are at most `10_000`.
-    #[kani::proof]
-    fn prove_calculate_fee_never_exceeds_amount_for_valid_mint() {
-        let mut raw: [u8; 108] = kani::any();
-        let older_bp: u16 = kani::any();
-        kani::assume(older_bp <= 10_000);
-        raw[88..90].copy_from_slice(&older_bp.to_le_bytes());
-        let newer_bp: u16 = kani::any();
-        kani::assume(newer_bp <= 10_000);
-        raw[106..108].copy_from_slice(&newer_bp.to_le_bytes());
-
-        let config = TransferFeeConfig(raw);
-        let current_epoch: u64 = kani::any();
-        let pre_fee_amount: u64 = kani::any();
-        if let Some(fee) = config.calculate_fee(current_epoch, pre_fee_amount) {
-            assert!(
-                fee <= pre_fee_amount,
-                "calculate_fee must never exceed the amount it's charged against, for any mint the real Token-2022 program could have written"
-            );
-        }
-    }
-
-    /// Proves `calculate_post_fee_amount` returns `Some(pre_fee_amount - fee)` when fee succeeds.
-    #[kani::proof]
-    fn prove_calculate_post_fee_amount_matches_calculate_fee() {
-        let raw: [u8; 108] = kani::any();
-        let config = TransferFeeConfig(raw);
-        let current_epoch: u64 = kani::any();
-        let pre_fee_amount: u64 = kani::any();
-        if let Some(fee) = config.calculate_fee(current_epoch, pre_fee_amount) {
-            let post = config.calculate_post_fee_amount(current_epoch, pre_fee_amount);
-            assert_eq!(
-                post,
-                Some(pre_fee_amount - fee),
-                "post-fee amount must equal pre_fee_amount - fee exactly"
-            );
-        }
-    }
-}
-
 /// Raw 8-byte `TransferFeeAmount` token-account extension (unharvested withheld fees).
 #[repr(transparent)]
 #[derive(Copy, Clone)]
@@ -662,3 +592,11 @@ pub fn withdraw_withheld_tokens_from_accounts_signed(
         )
     }
 }
+
+#[cfg(kani)]
+#[path = "../../kani/extensions/transfer_fee.rs"]
+mod kani_proofs;
+
+#[cfg(test)]
+#[path = "../../tests/unit/extensions/transfer_fee.rs"]
+mod tests;

@@ -349,3 +349,7 @@ pub mod associated_token {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/constraints.rs"]
+mod tests;

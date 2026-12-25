@@ -79,27 +79,10 @@ fn instruction_data(owner: &Address) -> [u8; 33] {
     data
 }
 
-#[cfg(all(test, not(feature = "pinocchio")))]
-mod tests {
-    use {
-        super::*,
-        spl_token_2022_interface::{instruction as token_2022, ID as TOKEN_2022_ID},
-        spl_token_interface::{instruction as classic, ID as CLASSIC_ID},
-    };
+#[cfg(kani)]
+#[path = "../../kani/token/initialize_account.rs"]
+mod kani_proofs;
 
-    #[test]
-    fn the_instruction_data_is_what_both_token_programs_build() {
-        let key = |seed: u8| Address::new_from_array([seed; 32]);
-        let (account, mint, owner) = (key(1), key(2), key(0xAB));
-        let ours = instruction_data(&owner);
-        let classic_data = classic::initialize_account3(&CLASSIC_ID, &account, &mint, &owner)
-            .unwrap()
-            .data;
-        let token_2022_data =
-            token_2022::initialize_account3(&TOKEN_2022_ID, &account, &mint, &owner)
-                .unwrap()
-                .data;
-        assert!(ours[..] == classic_data[..]);
-        assert!(ours[..] == token_2022_data[..]);
-    }
-}
+#[cfg(test)]
+#[path = "../../tests/unit/token/initialize_account.rs"]
+mod tests;

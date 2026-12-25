@@ -92,16 +92,14 @@ pub(super) fn tokens(ctx: &InitCtx, namespace: &Namespace, create: &Create) -> T
         None => quote! { ::core::option::Option::None },
     };
 
-    let (payer_seeds_logic, payer_seeds) = match ctx
-        .payer_field
-        .filter(|payer| payer.pda_seed.is_some())
-    {
-        Some(payer) => (
-            payer_signer_seeds_tokens(payer),
-            quote! { __payer_signer_seeds },
-        ),
-        None => (quote! {}, quote! { &[] }),
-    };
+    let (payer_seeds_logic, payer_seeds) =
+        match ctx.payer_field.filter(|payer| payer.pda_seed.is_some()) {
+            Some(payer) => (
+                payer_signer_seeds_tokens(payer),
+                quote! { __payer_signer_seeds },
+            ),
+            None => (quote! {}, quote! { &[] }),
+        };
 
     if let Some(err) = builtin_namespaces::first_forbidden(create.forbidden, &written, field) {
         return err;
