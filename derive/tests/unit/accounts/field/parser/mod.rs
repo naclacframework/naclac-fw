@@ -333,18 +333,21 @@ fn close_and_realloc_cannot_share_a_field() {
 }
 
 #[test]
-fn close_and_realloc_payer_need_a_required_account() {
+fn close_and_payers_need_a_required_account() {
     for (key, attrs) in [
         ("close", "close = p"),
         ("realloc::payer", "realloc = 8, realloc::payer = p"),
+        ("payer", "init, payer = p"),
+        ("payer", "init_if_needed, payer = p"),
+        ("payer", "init_unchecked, payer = p"),
     ] {
-        let optional = format!("#[account(mut, {attrs})] a: Account<A>, p: Option<Signer>");
+        let optional = format!("#[account({attrs})] a: Account<A>, p: Option<Signer>");
         let message = error_of(&optional);
         assert!(
             message.contains(&format!("`{key} = p` names an optional account")),
             "{message}"
         );
-        let required = format!("#[account(mut, {attrs})] a: Account<A>, p: Signer");
+        let required = format!("#[account({attrs})] a: Account<A>, p: Signer");
         assert!(parse(&required)[0].parse_error.is_none());
     }
 }

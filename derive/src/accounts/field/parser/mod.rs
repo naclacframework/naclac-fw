@@ -194,21 +194,31 @@ pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>
             continue;
         }
         let close = field.close_destination.as_ref().map(|to| ("close", to));
-        let payer = field
+        let realloc_payer = field
             .realloc
             .as_ref()
             .map(|realloc| ("realloc::payer", &realloc.payer));
-        if let Some((key, named)) = close.or(payer) {
-            if optional_fields.contains(named) {
-                field.parse_error = Some(syn::Error::new_spanned(
-                    named,
-                    format!(
-                        "Naclac Error: `{key} = {named}` names an optional account, which may be \
-                         absent. Make `{named}` a required account."
-                    ),
-                ));
-                continue;
-            }
+        let init_payer = field
+            .init_config
+            .as_ref()
+            .and_then(|init| match &init.payer {
+                syn::Expr::Path(path) => path.path.get_ident(),
+                _ => None,
+            })
+            .map(|payer| ("payer", payer));
+        let optional = [close, realloc_payer, init_payer]
+            .into_iter()
+            .flatten()
+            .find(|(_, named)| optional_fields.contains(named));
+        if let Some((key, named)) = optional {
+            field.parse_error = Some(syn::Error::new_spanned(
+                named,
+                format!(
+                    "Naclac Error: `{key} = {named}` names an optional account, which may be \
+                     absent. Make `{named}` a required account."
+                ),
+            ));
+            continue;
         }
         if field.is_dup && field.is_mut {
             field.parse_error = Some(syn::Error::new_spanned(

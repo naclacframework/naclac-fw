@@ -81,7 +81,7 @@ pub(super) fn signer_seeds_tokens(field: &ParsedField) -> TokenStream {
     }
 }
 
-/// Binds `create_signer_seeds`: own PDA signer plus required PDA payer's signer.
+/// Binds `create_signer_seeds`: own PDA signer plus PDA payer's signer.
 /// Must follow `signer_seeds_tokens(field)`.
 pub(super) fn create_signer_seeds_tokens(
     field: &ParsedField,
@@ -91,21 +91,20 @@ pub(super) fn create_signer_seeds_tokens(
         .pda_seed
         .is_some()
         .then(|| quote! { __signer_seed_set.signer(), });
-    let (payer_bindings, payer_signer) =
-        match payer.filter(|payer| payer.pda_seed.is_some() && !payer.is_optional) {
-            Some(payer) => (
-                payer_signer_seeds_tokens(payer),
-                quote! { __payer_seed_set.signer(), },
-            ),
-            None => (quote! {}, quote! {}),
-        };
+    let (payer_bindings, payer_signer) = match payer.filter(|payer| payer.pda_seed.is_some()) {
+        Some(payer) => (
+            payer_signer_seeds_tokens(payer),
+            quote! { __payer_seed_set.signer(), },
+        ),
+        None => (quote! {}, quote! {}),
+    };
     quote! {
         #payer_bindings
         let create_signer_seeds: &[naclac_lang::prelude::CpiSigner] = &[#own #payer_signer];
     }
 }
 
-/// Binds `__payer_signer_seeds` from a required PDA payer's `__bump_<field>`.
+/// Binds `__payer_signer_seeds` from a PDA payer's `__bump_<field>`.
 /// Relies on `load_order` loading the payer before the created field.
 pub(super) fn payer_signer_seeds_tokens(payer_field: &ParsedField) -> TokenStream {
     let seeds = match &payer_field.pda_seed {

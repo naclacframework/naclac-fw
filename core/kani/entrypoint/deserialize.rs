@@ -1,5 +1,6 @@
-//! Kani proofs for `src/entrypoint/deserialize.rs`, over buffers laid out as the loader writes them.
-//! No proof here reads past a full record: the room to grow behind its data is too large to model.
+//! Kani proof for `src/entrypoint/deserialize.rs`, over a record laid out as the loader writes it.
+//! It covers one record only: the loop over all of them, with its `Vec`, is too large to model, and
+//! the unit tests try every duplicate marker there instead.
 
 use super::*;
 
@@ -57,28 +58,4 @@ fn prove_a_record_is_read_as_the_loader_wrote_it() {
     let unpadded = header + data_len + MAX_PERMITTED_DATA_INCREASE + size_of::<u64>();
     assert!(next == unpadded.next_multiple_of(BPF_ALIGN_OF_U128));
     core::mem::forget(account);
-}
-
-/// A first record that claims to repeat an earlier account is refused, whatever it names.
-#[kani::proof]
-#[kani::unwind(3)]
-fn prove_a_first_record_is_never_a_duplicate() {
-    let marker: u8 = kani::any();
-    kani::assume(marker != NON_DUP_MARKER);
-    let mut input = [1u64, marker as u64];
-    // SAFETY: a refused marker is the last thing read, and the buffer holds it.
-    let parsed = unsafe { deserialize(input.as_mut_ptr() as *mut u8) };
-    assert!(parsed.is_none());
-}
-
-/// Every account count above the limit is refused before any record is read.
-#[kani::proof]
-#[kani::unwind(3)]
-fn prove_too_many_accounts_are_refused() {
-    let count: u64 = kani::any();
-    kani::assume(count > MAX_ACCOUNT_ENTRIES as u64);
-    let mut input = [count];
-    // SAFETY: a refused count is the last thing read, and the buffer holds it.
-    let parsed = unsafe { deserialize(input.as_mut_ptr() as *mut u8) };
-    assert!(parsed.is_none());
 }

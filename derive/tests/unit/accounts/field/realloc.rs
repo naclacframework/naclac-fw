@@ -48,3 +48,14 @@ fn any_of_sizes_a_match_by_the_types_space_in_every_layout() {
     assert!(code.contains("< Curve > :: SPACE"), "{code}");
     assert!(!code.contains("size_of"), "{code}");
 }
+
+#[test]
+fn a_field_with_an_error_gets_no_resize_code() {
+    let fields = fields_of(
+        "#[account(mut)] p: Option<Signer>,
+         #[account(mut, realloc = 80, realloc::payer = p)] a: Account<A>",
+    );
+    assert!(fields[1].parse_error.is_some());
+    assert!(generate_grow_logic(&fields, &quote! { __me }, &quote! { __bumps }).is_empty());
+    assert!(generate_shrink_logic(&fields).is_empty());
+}

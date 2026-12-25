@@ -94,7 +94,7 @@ pub(super) fn tokens(ctx: &InitCtx, namespace: &Namespace, create: &Create) -> T
 
     let (payer_seeds_logic, payer_seeds) = match ctx
         .payer_field
-        .filter(|payer| payer.pda_seed.is_some() && !payer.is_optional)
+        .filter(|payer| payer.pda_seed.is_some())
     {
         Some(payer) => (
             payer_signer_seeds_tokens(payer),

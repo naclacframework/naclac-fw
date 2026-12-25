@@ -274,14 +274,24 @@ fn accepts_the_maximum_account_count_and_rejects_one_more() {
 }
 
 #[test]
-fn rejects_a_duplicate_marker_that_names_no_earlier_account() {
-    for records in [
-        vec![Record::Duplicate(0)],
-        vec![account(1, true, true, 1, b""), Record::Duplicate(1)],
-        vec![account(1, true, true, 1, b""), Record::Duplicate(200)],
-        vec![account(1, true, true, 1, b""), Record::Duplicate(254)],
-    ] {
-        let mut input = serialize(&records, &[], 0);
+fn a_first_record_is_never_a_duplicate() {
+    for marker in 0..NON_DUP_MARKER {
+        let mut input = vec![1u64, marker as u64];
+        // SAFETY: a refused marker is the last thing read, and the buffer holds it.
         assert!(unsafe { deserialize(input.as_mut_ptr() as *mut u8) }.is_none());
+    }
+}
+
+#[test]
+fn a_second_record_repeats_only_the_first_account() {
+    let records = [account(1, true, true, 1, b""), Record::Duplicate(0)];
+    let mut input = serialize(&records, &[], 0);
+    // Behind the duplicate are the instruction data length and the program id.
+    let duplicate = input.len() - 6;
+    for marker in 0..NON_DUP_MARKER {
+        input[duplicate] = marker as u64;
+        // SAFETY: `input` is laid out as the loader's buffer for two accounts.
+        let parsed = unsafe { deserialize(input.as_mut_ptr() as *mut u8) };
+        assert!(parsed.is_some() == (marker == 0));
     }
 }

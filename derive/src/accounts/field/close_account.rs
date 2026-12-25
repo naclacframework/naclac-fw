@@ -6,7 +6,7 @@ use {crate::accounts::field::parser::ParsedField, proc_macro2::TokenStream, quot
 pub fn generate_close_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
     let mut closes = Vec::new();
 
-    for field in fields {
+    for field in fields.iter().filter(|field| field.parse_error.is_none()) {
         if let Some(dest) = &field.close_destination {
             if !fields.iter().any(|f| f.ident == *dest) {
                 let error_msg = format!(

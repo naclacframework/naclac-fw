@@ -53,7 +53,7 @@ fn resize_each(
     body: impl Fn(&ParsedField, &TokenStream, &TokenStream) -> TokenStream,
 ) -> Vec<TokenStream> {
     let mut statements = Vec::new();
-    for field in fields {
+    for field in fields.iter().filter(|field| field.parse_error.is_none()) {
         let Some(config) = &field.realloc else {
             continue;
         };
