@@ -42,48 +42,6 @@ pub(crate) fn discard_error<E>(error: E) {
     core::mem::forget(error);
 }
 
-/// The save of an account this program owned when it was loaded and no longer owns, whose data it
-/// can't write. Fails if `write` would change that data, as those changes would be lost. An
-/// account without its `discriminator` was wiped or closed, so it has nothing to save.
-///
-/// Takes `write` as `dyn`, so a program has one copy of this and none of its serializers twice.
-#[cfg(any(feature = "borsh", feature = "wincode"))]
-#[cold]
-#[inline(never)]
-pub(crate) fn check_saved(
-    info: &crate::prelude::UncheckedAccount,
-    discriminator: &[u8],
-    index: usize,
-    write: &dyn Fn(&mut [u8]) -> crate::prelude::Result<()>,
-) -> crate::prelude::Result<()> {
-    // SAFETY: nothing below writes to the account.
-    let stored = unsafe { info.read_data() }?;
-    if !stored.starts_with(discriminator) {
-        return Ok(());
-    }
-    let not_saved = crate::prelude::NaclacError::AccountNotSaved.err(index);
-    let layout = core::alloc::Layout::for_value(stored);
-    if layout.size() == 0 {
-        return Ok(());
-    }
-    // SAFETY: the layout is not empty.
-    let copy = unsafe { alloc::alloc::alloc(layout) };
-    if copy.is_null() {
-        return Err(not_saved);
-    }
-    // SAFETY: `copy` is a new allocation of `stored.len()` bytes, filled before it is read.
-    let saved = unsafe {
-        copy.copy_from_nonoverlapping(stored.as_ptr(), stored.len());
-        core::slice::from_raw_parts_mut(copy, stored.len())
-    };
-    write(saved)?;
-    if *saved == *stored {
-        Ok(())
-    } else {
-        Err(not_saved)
-    }
-}
-
 /// Zeroes bytes between `written` and `loaded_len` inside `unwritten` after a shorter write-back.
 #[cfg(any(feature = "borsh", feature = "wincode"))]
 #[inline(always)]
@@ -140,6 +98,3 @@ pub trait NaclacZeroCopy:
 #[cfg(all(test, any(feature = "borsh", feature = "wincode")))]
 #[path = "../../../tests/unit/wrappers/max_len.rs"]
 mod max_len_tests;
-#[cfg(all(test, any(feature = "borsh", feature = "wincode")))]
-#[path = "../../../tests/unit/wrappers/save.rs"]
-mod save_tests;

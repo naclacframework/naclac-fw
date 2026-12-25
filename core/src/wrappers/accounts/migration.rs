@@ -118,7 +118,9 @@ impl<Old: AccountData, New: AccountData> Migration<Old, New> {
     /// Replaces the old value with `value` and returns the account as `New`. A second call fails
     /// with `AccountAlreadyMigrated`.
     ///
-    /// On Borsh and Wincode the new value is saved after the handler, as for any `Account`.
+    /// On Borsh and Wincode the new value is saved after the handler, as for any `Account`. A
+    /// handler that gives the account to another program must first call `exit` on the result, or
+    /// the instruction fails with `AccountNotSaved`.
     pub fn migrate(&mut self, value: New) -> Result<&mut Account<New>> {
         let State::Old(old) = &mut self.state else {
             return Err(NaclacError::AccountAlreadyMigrated.err(self.index));

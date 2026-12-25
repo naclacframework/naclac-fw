@@ -60,29 +60,3 @@ fn only_a_migration_is_checked_for_being_migrated() {
         checks[2]
     );
 }
-
-#[test]
-fn an_account_with_a_written_owner_is_saved_only_while_this_program_owns_it() {
-    let fields = fields_of(
-        "#[account(mut)] ours: Account<A>,
-         #[account(mut, owner = OTHER)] theirs: Account<A>,
-         #[account(mut, owner = OTHER)] maybe: Option<Account<A>>",
-    );
-    let saved: Vec<String> = save_logic(&fields, Layout::Borsh, &quote! {})
-        .iter()
-        .map(|statement| statement.to_string())
-        .collect();
-    assert_eq!(saved.len(), 3);
-    for statement in &saved {
-        assert!(statement.contains("NaclacAccount :: exit"), "{statement}");
-    }
-    let owner_check = "program_owner (__inner) == * program_id";
-    assert!(!saved[0].contains(owner_check), "{}", saved[0]);
-    assert!(saved[1].contains(owner_check), "{}", saved[1]);
-    assert!(saved[2].contains(owner_check), "{}", saved[2]);
-    assert!(
-        saved[2].contains("if let Some (__inner) = & self . maybe"),
-        "{}",
-        saved[2]
-    );
-}

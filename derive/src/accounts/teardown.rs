@@ -17,9 +17,7 @@ use {
 
 /// The statements persisting each mutable account, gated by `cfg`. Empty for
 /// the zero-copy layout, where an account derefs straight into its live data.
-/// A field with `close` is skipped: its data is about to be deleted. One with
-/// `owner = ..` may have belonged to another program from the start, which can
-/// change it in a CPI, so it is saved only while this program owns it.
+/// A field with `close` is skipped: its data is about to be deleted.
 pub(super) fn save_logic(
     fields: &[parser::ParsedField],
     layout: Layout,
@@ -32,25 +30,19 @@ pub(super) fn save_logic(
     for field in fields {
         let field_name = &field.ident;
         if field.is_mut && field.close_destination.is_none() {
-            let mut save = quote! {
-                naclac_lang::prelude::NaclacAccount::exit(__inner, program_id)?;
-            };
-            if field.owner.is_some() {
-                save = quote! {
-                    if naclac_lang::prelude::Owner::program_owner(__inner) == *program_id {
-                        #save
+            if field.is_optional {
+                statements.push(quote! {
+                    #cfg
+                    if let Some(__inner) = &self.#field_name {
+                        naclac_lang::prelude::NaclacAccount::exit(__inner, program_id)?;
                     }
-                };
-            }
-            let statement = if field.is_optional {
-                quote! { if let Some(__inner) = &self.#field_name { #save } }
+                });
             } else {
-                quote! {{
-                    let __inner = &self.#field_name;
-                    #save
-                }}
-            };
-            statements.push(quote! { #cfg #statement });
+                statements.push(quote! {
+                    #cfg
+                    naclac_lang::prelude::NaclacAccount::exit(&self.#field_name, program_id)?;
+                });
+            }
         }
     }
     statements

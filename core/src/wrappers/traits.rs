@@ -165,9 +165,8 @@ pub trait NaclacAccount: Sized {
         None
     }
 
-    /// Saves the account. Fails with `AccountNotSaved` for a `PROGRAM_OWNED` account that a CPI
-    /// gave to another program while it had unsaved changes, so the caller must have checked that
-    /// this program owned it.
+    /// Saves the account if this program owns it, and does nothing otherwise. A handler that gives
+    /// a changed account to another program must therefore save it first.
     #[inline(always)]
     fn exit(&self, _program_id: &crate::prelude::Address) -> crate::prelude::Result<()> {
         Ok(())

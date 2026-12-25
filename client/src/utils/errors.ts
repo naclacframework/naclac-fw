@@ -70,7 +70,7 @@ export const NACLAC_FRAMEWORK_ERRORS: readonly NaclacFrameworkError[] = [
   { code: 39, name: "ConstraintMintFreezeAuthority", message: "Mint freeze authority mismatch" },
   { code: 40, name: "AccountNotMigrated", message: "Account was not migrated (The handler never called `migrate`)" },
   { code: 41, name: "AccountAlreadyMigrated", message: "Account already migrated" },
-  { code: 42, name: "AccountNotSaved", message: "Account given to another program with unsaved changes (Call `exit` before the CPI)" },
+  { code: 42, name: "AccountNotSaved", message: "Migrated account given away before it was saved (Call `exit` before the CPI)" },
 ];
 
 /** A decoded program error from the IDL. */

@@ -355,9 +355,8 @@ pub(crate) fn token_program_triggers(
 ) -> bool {
     constraints.iter().any(|constraint| {
         constraint.key == TOKEN_PROGRAM_KEY
-            && of(constraint).is_some_and(|source| {
-                namespace.check.token_program_from.contains(&source.name)
-            })
+            && of(constraint)
+                .is_some_and(|source| namespace.check.token_program_from.contains(&source.name))
     })
 }
 

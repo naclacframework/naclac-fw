@@ -152,7 +152,7 @@ impl NaclacError {
             }
             NaclacError::AccountAlreadyMigrated => "Account already migrated",
             NaclacError::AccountNotSaved => {
-                "Account given to another program with unsaved changes (Call `exit` before the CPI)"
+                "Migrated account given away before it was saved (Call `exit` before the CPI)"
             }
         }
     }

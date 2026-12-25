@@ -8,12 +8,18 @@ use {
     },
 };
 
+/// Every field must parse: a rejected one loses its constraints, so a test asserting that
+/// something is not generated would pass without testing it.
 fn parse(fields: &str) -> Vec<ParsedField> {
     let item: syn::ItemStruct = syn::parse_str(&format!("struct S {{ {fields} }}")).unwrap();
     let syn::Fields::Named(named) = &item.fields else {
         panic!("a struct with named fields");
     };
-    parse_struct_fields(named).unwrap()
+    let parsed = parse_struct_fields(named).unwrap();
+    for field in &parsed {
+        assert!(field.parse_error.is_none(), "rejected: {fields}");
+    }
+    parsed
 }
 
 fn code(fields: &str) -> String {
@@ -198,7 +204,8 @@ fn a_written_token_program_runs_only_the_check_for_its_kind_of_account() {
         ("associated_token", "token", "mint"),
     ] {
         let generated = constraint_code(&format!(
-            "#[account({written}::token_program = program)] account: UncheckedAccount,
+            "/// SAFETY: test input.
+             #[account({written}::token_program = program)] account: UncheckedAccount,
              program: Interface<TokenInterface>"
         ));
         let runs = format!("token_constraints::{runs}::Constraintas");
@@ -213,24 +220,30 @@ fn a_written_token_program_runs_only_the_check_for_its_kind_of_account() {
 #[test]
 fn a_written_associated_token_program_also_runs_the_token_check() {
     let generated = constraint_code(
-        "#[account(associated_token::mint = mint, associated_token::authority = owner,
+        "/// SAFETY: test input.
+         #[account(associated_token::mint = mint, associated_token::authority = owner,
                    associated_token::token_program = program)]
          ata: UncheckedAccount,
          mint: Account<Mint>,
          owner: Signer,
+         /// SAFETY: test input.
          program: UncheckedAccount",
     );
     for namespace in ["token", "associated_token"] {
         let call = format!("token_constraints::{namespace}::Constraintas");
         assert_eq!(generated.matches(&call).count(), 1, "{generated}");
     }
-    assert!(!generated.contains("token_constraints::mint"), "{generated}");
+    assert!(
+        !generated.contains("token_constraints::mint"),
+        "{generated}"
+    );
 }
 
 #[test]
 fn a_written_token_program_is_not_checked_on_a_created_account() {
     let generated = constraint_code(
-        "#[account(init, payer = payer, mint::decimals = 6, mint::authority = payer, mint::token_program = program)]
+        "/// SAFETY: test input.
+         #[account(init, payer = payer, mint::decimals = 6, mint::authority = payer, mint::token_program = program)]
          mint: UncheckedAccount,
          #[account(mut)] payer: Signer,
          program: Interface<TokenInterface>",

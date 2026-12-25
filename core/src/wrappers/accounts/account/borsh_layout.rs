@@ -66,15 +66,10 @@ impl<T: BorshDeserialize + BorshSerialize + crate::wrappers::Discriminator> Acco
 
     /// Writes `T::DISCRIMINATOR` and serialized `T` back into account data.
     pub fn exit(&self) -> Result<()> {
-        self.write_to(&mut self.info.try_borrow_mut_data()?)
-    }
-
-    /// Never inlined, so a program has one serializer per type, which `check_saved` shares.
-    #[inline(never)]
-    fn write_to(&self, data: &mut [u8]) -> Result<()> {
         if !self.data.within_max_len() {
             return Err(NaclacError::CapacityExceeded.err(self.index));
         }
+        let mut data = self.info.try_borrow_mut_data()?;
         let disc_len = T::DISCRIMINATOR.len();
         let (discriminator, mut writer) = data
             .split_at_mut_checked(disc_len)
@@ -235,13 +230,6 @@ impl<T: BorshDeserialize + BorshSerialize + crate::wrappers::Discriminator>
     fn exit(&self, program_id: &crate::prelude::Address) -> Result<()> {
         if *self.info.owner == *program_id {
             self.exit()
-        } else if Self::PROGRAM_OWNED {
-            crate::wrappers::accounts::check_saved(
-                &self.info,
-                T::DISCRIMINATOR,
-                self.index,
-                &|data| self.write_to(data),
-            )
         } else {
             Ok(())
         }
