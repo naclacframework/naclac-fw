@@ -134,7 +134,7 @@ impl naclac_idl::idl_build::NaclacIdlBuild for Mint {
     }
 }
 
-/// Accepts legacy Token or Token-2022 owner; allows trailing TLV bytes (`>=` base length).
+/// Accepts legacy Token or Token-2022 owner; allows trailing TLV bytes.
 impl crate::prelude::ValidateInterfaceLayout for TokenAccount {
     const OWNERS: &'static [Address] = TokenInterface::IDS;
 
@@ -329,8 +329,13 @@ fn is_canonical_coption_tag(tag: &[u8]) -> bool {
     tag == [0u8, 0, 0, 0] || tag == [1u8, 0, 0, 0]
 }
 
-/// Validates the 165-byte `TokenAccount` layout (`>= 165` when `!exact_len` for TLV bytes),
+/// Length of a token multisig. No token account or mint ever has it: Token-2022 pads an account
+/// whose extensions would reach it.
+const MULTISIG_LEN: usize = 355;
+
+/// Validates the 165-byte `TokenAccount` layout (longer when `!exact_len` for TLV bytes),
 /// canonical `COption` tags, and `state` in `{1, 2}` (`0` returns `AccountNotInitialized`).
+/// A multisig must be told apart by length: its creator chooses every byte checked here.
 fn validate_token_account_layout(
     data: &[u8],
     exact_len: bool,
@@ -338,7 +343,7 @@ fn validate_token_account_layout(
     let len_ok = if exact_len {
         data.len() == 165
     } else {
-        data.len() >= 165
+        data.len() == 165 || (data.len() > 165 && data.len() != MULTISIG_LEN)
     };
     if !len_ok {
         return Err(NaclacError::InvalidAccountDiscriminator);
@@ -357,13 +362,14 @@ fn validate_token_account_layout(
     }
 }
 
-/// Validates the 82-byte `Mint` layout (`>= 82` when `!exact_len` for TLV bytes),
-/// canonical `COption` tags, and `is_initialized == 1` (`0` returns `AccountNotInitialized`).
+/// Validates the 82-byte `Mint` layout (or, when `!exact_len`, one with TLV bytes and the mint
+/// account type at byte 165), canonical `COption` tags, and `is_initialized == 1` (`0` returns
+/// `AccountNotInitialized`).
 fn validate_mint_layout(data: &[u8], exact_len: bool) -> core::result::Result<(), NaclacError> {
     let len_ok = if exact_len {
         data.len() == 82
     } else {
-        data.len() >= 82
+        data.len() == 82 || (data.len() > 165 && data[165] == 1)
     };
     if !len_ok {
         return Err(NaclacError::InvalidAccountDiscriminator);

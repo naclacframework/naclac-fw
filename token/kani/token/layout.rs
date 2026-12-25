@@ -73,8 +73,26 @@ fn prove_validate_mint_layout_never_panics() {
 /// Proves `validate_mint_layout` never panics with trailing bytes.
 #[kani::proof]
 fn prove_validate_mint_layout_with_extensions_never_panics() {
-    let data: [u8; 120] = kani::any();
+    let data: [u8; 200] = kani::any();
     let _ = validate_mint_layout(&data, false);
+}
+
+/// No bytes of a multisig's length are accepted as a token account.
+#[kani::proof]
+fn prove_a_multisig_is_never_a_token_account() {
+    let data: [u8; MULTISIG_LEN] = kani::any();
+    assert!(validate_token_account_layout(&data, false).is_err());
+}
+
+/// Bytes accepted as a mint are 82 long, or carry the mint account type at byte 165.
+#[kani::proof]
+fn prove_an_accepted_mint_has_a_mint_length_and_type() {
+    let data: [u8; 200] = kani::any();
+    let len: usize = kani::any();
+    kani::assume(len <= data.len());
+    if validate_mint_layout(&data[..len], false).is_ok() {
+        assert!(len == 82 || (len > 165 && data[165] == 1));
+    }
 }
 
 /// An accepted mint is initialized and has only canonical `COption` tags.

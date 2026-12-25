@@ -206,17 +206,37 @@ fn an_extended_token_account_is_not_a_mint() {
 
 #[test]
 fn a_multisig_is_not_a_token_account() {
-    // The signer addresses of a multisig are chosen by whoever creates it.
+    // One of four signers is required. Their addresses, bytes 3 to 131, are chosen by whoever
+    // creates the multisig, and read as the owner, amount and state of a token account.
     let mut data = vec![0u8; 355];
-    data[..3].copy_from_slice(&[1, 1, 1]);
+    data[..3].copy_from_slice(&[1, 4, 1]);
+    data[3..32].fill(7);
+    data[32..64].copy_from_slice(&key(2).to_bytes());
+    data[64..72].fill(0xFF);
     data[108] = 1;
     assert!(!official_token_account(&data));
     assert!(!our_token_account(&data));
+    let info = account(key(8), TOKEN_PROGRAM_ID, &data);
+    let error = Tokens::try_from(&info, 1).err();
+    assert!(error == Some(NaclacError::InvalidAccountDiscriminator.err(1)));
 }
 
 #[test]
-fn a_mint_longer_than_its_base_needs_the_padding_and_account_type() {
+fn only_the_multisig_length_is_refused_among_extended_token_accounts() {
+    let mut data = with_extensions(token_account_data(key(1), key(2), 5), 2, &[]);
+    for len in 166..=400 {
+        data.resize(len, 0);
+        assert!(our_token_account(&data) == (len != 355));
+    }
+}
+
+#[test]
+fn a_mint_longer_than_its_base_needs_the_account_type() {
     let extended = with_extensions(mint_data(key(1), 6), 1, &[(3, &[7u8; 32])]);
+    let mut other_type = extended.clone();
+    other_type[165] = 2;
+    assert!(!official_mint(&other_type));
+    assert!(!our_mint(&other_type));
     for len in 83..=165 {
         assert!(!official_mint(&extended[..len]));
         assert!(!our_mint(&extended[..len]));

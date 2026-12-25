@@ -80,21 +80,9 @@ jobs:
           cargo test --workspace --exclude naclac-core --exclude naclac-lang --exclude naclac-token --exclude naclac-metadata
       - name: naclac-derive with idl-build
         run: cargo test -p naclac-derive --features idl-build
-
-  test-token:
-    name: test token (${{ matrix.features }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        features:
-          - solana,bytemuck
-          - solana,borsh
-          - solana,wincode
-          - pinocchio,bytemuck
-          - pinocchio,wincode
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p naclac-token --no-default-features --features ${{ matrix.features }}
+      - name: naclac-token, per combination
+        run: |
+          set -e
+          for combo in solana,bytemuck solana,borsh solana,wincode pinocchio,bytemuck pinocchio,wincode; do
+            cargo test -p naclac-token --no-default-features --features "$combo"
+          done

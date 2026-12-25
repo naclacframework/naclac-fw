@@ -42,6 +42,26 @@ fn prove_active_rate_follows_the_epoch() {
     }
 }
 
+/// The amount received is at most the amount sent, and short of it by the maximum fee at most.
+#[kani::proof]
+fn prove_post_fee_amount_stays_within_the_maximum_fee() {
+    let raw: [u8; 108] = kani::any();
+    let config = TransferFeeConfig(raw);
+    let current_epoch: u64 = kani::any();
+    let pre_fee_amount: u64 = kani::any();
+    let (_, maximum_fee) = config.active_rate(current_epoch);
+    if let Some(post) = config.calculate_post_fee_amount(current_epoch, pre_fee_amount) {
+        assert!(post <= pre_fee_amount);
+        assert!(pre_fee_amount - post <= maximum_fee);
+    }
+}
+
+/// An amount small enough for the solver to finish a proof about the division itself. Widened
+/// from a narrow type, not bounded by `assume`: only then are the high bits constant.
+fn any_small_amount() -> u64 {
+    u64::from(kani::any::<u16>())
+}
+
 /// Proves `fee <= pre_fee_amount` when both basis-point fields are at most `10_000`.
 #[kani::proof]
 fn prove_calculate_fee_never_exceeds_amount_for_valid_mint() {
@@ -55,7 +75,7 @@ fn prove_calculate_fee_never_exceeds_amount_for_valid_mint() {
 
     let config = TransferFeeConfig(raw);
     let current_epoch: u64 = kani::any();
-    let pre_fee_amount: u64 = kani::any();
+    let pre_fee_amount = any_small_amount();
     if let Some(fee) = config.calculate_fee(current_epoch, pre_fee_amount) {
         assert!(
             fee <= pre_fee_amount,
@@ -70,7 +90,7 @@ fn prove_calculate_post_fee_amount_matches_calculate_fee() {
     let raw: [u8; 108] = kani::any();
     let config = TransferFeeConfig(raw);
     let current_epoch: u64 = kani::any();
-    let pre_fee_amount: u64 = kani::any();
+    let pre_fee_amount = any_small_amount();
     if let Some(fee) = config.calculate_fee(current_epoch, pre_fee_amount) {
         let post = config.calculate_post_fee_amount(current_epoch, pre_fee_amount);
         assert_eq!(

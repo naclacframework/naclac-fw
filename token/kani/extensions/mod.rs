@@ -31,69 +31,79 @@ fn prove_ceil_div_u128_never_panics() {
     let _ = ceil_div_u128(numerator, denominator);
 }
 
-/// `ceil_div_u128` returns the exact mathematical ceiling when it returns `Some`.
+/// Fails unless `ceil_div_u128` returns the smallest value that covers `numerator`.
+fn assert_true_ceiling(numerator: u128, denominator: u128) {
+    let Some(result) = ceil_div_u128(numerator, denominator) else {
+        panic!("a small division by a non-zero denominator has a result");
+    };
+    assert!(result * denominator >= numerator);
+    assert!(result == 0 || (result - 1) * denominator < numerator);
+}
+
+/// `ceil_div_u128` is the exact ceiling for the denominator every fee is divided by.
+#[kani::proof]
+fn prove_ceil_div_u128_is_true_ceiling_for_basis_points() {
+    // Widened from a narrow type, not bounded by `assume`: only then are the high bits constant,
+    // without which the solver does not finish.
+    let numerator = u128::from(kani::any::<u32>());
+    assert_true_ceiling(numerator, 10_000);
+}
+
+/// `ceil_div_u128` is the exact ceiling for any small denominator.
 #[kani::proof]
 fn prove_ceil_div_u128_is_true_ceiling() {
-    let numerator: u128 = kani::any();
-    let denominator: u128 = kani::any();
+    let numerator = u128::from(kani::any::<u16>());
+    let denominator = u128::from(kani::any::<u8>());
     kani::assume(denominator > 0);
-    kani::assume(denominator < 1_000_000);
-    kani::assume(numerator < 1_000_000_000);
-    if let Some(result) = ceil_div_u128(numerator, denominator) {
-        assert!(
-            result * denominator >= numerator,
-            "result must be large enough to cover numerator"
-        );
-        if result > 0 {
-            assert!(
-                (result - 1) * denominator < numerator,
-                "result must be the smallest such value, not an overshoot"
-            );
-        } else {
-            assert_eq!(numerator, 0, "result 0 is only correct when numerator is 0");
-        }
-    }
+    assert_true_ceiling(numerator, denominator);
 }
 
-/// `find_extension_bytes` never panics for any token-account bytes (`base_len = 165`).
+/// A base length that leaves zero to six padding bytes before the account type byte. The padding
+/// loop and the TLV loop share one unwind bound, so a mint's 83 bytes are proven separately.
+fn any_base_len() -> usize {
+    let base_len: usize = kani::any();
+    kani::assume((159..=EXTENSION_BASE_OFFSET).contains(&base_len));
+    base_len
+}
+
+/// `find_extension_bytes` never panics for any padding and TLV bytes.
 #[kani::proof]
 #[kani::unwind(8)]
-fn prove_find_extension_bytes_never_panics_token_account() {
+fn prove_find_extension_bytes_never_panics() {
     let data: [u8; 182] = kani::any();
-    let _ = find_extension_bytes::<TransferFeeAmount>(&data, 165);
+    let _ = find_extension_bytes::<TransferFeeAmount>(&data, any_base_len());
 }
 
-/// `find_extension_bytes` never panics for any mint bytes (`base_len = 82`).
-#[kani::proof]
-#[kani::unwind(90)]
-fn prove_find_extension_bytes_never_panics_mint() {
-    let data: [u8; 182] = kani::any();
-    let _ = find_extension_bytes::<TransferFeeAmount>(&data, 82);
-}
-
-/// `get_extension` never panics for any token-account bytes (`base_len = 165`).
+/// `get_extension` never panics for any padding and TLV bytes.
 #[kani::proof]
 #[kani::unwind(8)]
-fn prove_get_extension_never_panics_token_account() {
+fn prove_get_extension_never_panics() {
     let data: [u8; 182] = kani::any();
-    let _ = get_extension::<TransferFeeAmount>(&data, 165);
+    let _ = get_extension::<TransferFeeAmount>(&data, any_base_len());
 }
 
-/// `get_extension` never panics for any mint bytes (`base_len = 82`).
-#[kani::proof]
-#[kani::unwind(90)]
-fn prove_get_extension_never_panics_mint() {
-    let data: [u8; 182] = kani::any();
-    let _ = get_extension::<TransferFeeAmount>(&data, 82);
-}
-
-/// `first_extension_outside` never panics for any token-account bytes.
+/// `first_extension_outside` never panics for any padding and TLV bytes.
 #[kani::proof]
 #[kani::unwind(8)]
 fn prove_first_extension_outside_never_panics() {
     let data: [u8; 182] = kani::any();
     let allowed: [u16; 2] = kani::any();
-    let _ = first_extension_outside(&data, 165, 2, &allowed);
+    let _ = first_extension_outside(&data, any_base_len(), kani::any(), &allowed);
+}
+
+/// Neither parser panics on a mint's 83 bytes of padding, and both reject any non-zero one.
+#[kani::proof]
+#[kani::unwind(90)]
+fn prove_mint_padding_must_be_zero() {
+    let data: [u8; EXTENSION_BASE_OFFSET + 1] = kani::any();
+    let index: usize = kani::any();
+    kani::assume((82..EXTENSION_BASE_OFFSET).contains(&index));
+    let found = find_extension_bytes::<MintCloseAuthority>(&data, 82);
+    let outside = first_extension_outside(&data, 82, 1, &[]);
+    if data[index] != 0 {
+        assert!(found.is_err());
+        assert!(outside.is_err());
+    }
 }
 
 /// What `first_extension_outside` reports is never an allowed type or the end marker.
