@@ -3,7 +3,7 @@
 //! `UpdateField` and `RemoveKey` resize the metadata account in place without a payer, so it must
 //! be pre-funded for rent exemption at its maximum size.
 
-use crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result, String};
+use crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Result, String};
 pub use spl_token_metadata_interface::state::Field;
 
 /// Borsh-serializes `data` with its `SPL_DISCRIMINATOR_SLICE` without `TokenMetadataInstruction`'s
@@ -167,7 +167,7 @@ pub fn update_token_metadata_authority_signed(
 ) -> Result<()> {
     super::validate_token_2022_program(&program)?;
     let new_authority = solana_nullable::MaybeNull::try_from(new_authority.map(super::ix_addr_ref))
-        .map_err(|_| crate::prelude::NaclacError::InvalidAccountDiscriminator)?;
+        .map_err(|_| NaclacError::InvalidInstructionData)?;
     let data = spl_token_metadata_interface::instruction::UpdateAuthority { new_authority };
     let ix = solana_instruction::Instruction {
         program_id: super::ix_addr(&program),

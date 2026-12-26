@@ -428,3 +428,23 @@ fn a_migration_rejects_what_does_not_apply_to_it() {
         );
     }
 }
+
+#[test]
+fn a_system_account_is_not_created_resized_or_closed_by_this_program() {
+    for (key, attrs) in [
+        ("init", "init, payer = p"),
+        ("init_if_needed", "init_if_needed, payer = p"),
+        ("init_unchecked", "init_unchecked, payer = p"),
+        ("close", "mut, close = p"),
+        ("realloc", "mut, realloc = 8, realloc::payer = p"),
+        ("owner", "owner = p"),
+    ] {
+        let message = error_of(&format!("#[account({attrs})] a: SystemAccount, p: Signer"));
+        assert!(
+            message.contains(&format!("`{key}` can't be used on a `SystemAccount`")),
+            "{message}"
+        );
+    }
+    let fields = parse("#[account(mut, seeds = [b\"vault\"], bump)] a: SystemAccount");
+    assert!(fields[0].parse_error.is_none());
+}

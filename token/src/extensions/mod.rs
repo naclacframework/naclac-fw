@@ -116,13 +116,17 @@ pub trait Extension: Pod + Zeroable + Copy {
     const ACCOUNT_TYPE: u8;
 }
 
-/// Finds `Ext::TYPE`'s raw TLV bytes, stopping at `Uninitialized` (type 0).
-fn find_extension_bytes<Ext: Extension>(
+/// Returns the first TLV entry whose type `stop` accepts, as `(type, value)`, in stored order,
+/// or `Err` on a malformed region. The entries end where Token-2022 ends them: at type 0
+/// (`Uninitialized`), or where too few bytes remain to hold a type.
+fn find_entry(
     data: &[u8],
     base_len: usize,
-) -> core::result::Result<&[u8], NaclacError> {
+    account_type: u8,
+    mut stop: impl FnMut(u16) -> bool,
+) -> core::result::Result<Option<(u16, &[u8])>, NaclacError> {
     if data.len() <= EXTENSION_BASE_OFFSET {
-        return Err(NaclacError::ConstraintAccountIsNone);
+        return Ok(None);
     }
     if data[base_len..EXTENSION_BASE_OFFSET]
         .iter()
@@ -130,42 +134,44 @@ fn find_extension_bytes<Ext: Extension>(
     {
         return Err(NaclacError::InvalidAccountDiscriminator);
     }
-    if data[EXTENSION_BASE_OFFSET] != Ext::ACCOUNT_TYPE {
+    if data[EXTENSION_BASE_OFFSET] != account_type {
         return Err(NaclacError::InvalidAccountDiscriminator);
     }
 
-    let tlv = &data[EXTENSION_BASE_OFFSET + 1..];
-    let mut offset = 0usize;
-    while offset < tlv.len() {
-        if tlv.len() < offset + 4 {
-            return Err(NaclacError::InvalidAccountDiscriminator);
-        }
-        let entry_type = u16::from_le_bytes(
-            tlv[offset..offset + 2]
-                .try_into()
-                .unwrap_or_else(|_| panic!("slice length mismatch")),
-        );
+    let mut rest = &data[EXTENSION_BASE_OFFSET + 1..];
+    while let Some((&entry_type, after_type)) = rest.split_first_chunk::<2>() {
+        let entry_type = u16::from_le_bytes(entry_type);
         if entry_type == 0 {
-            return Err(NaclacError::ConstraintAccountIsNone);
+            break;
         }
-        let entry_len = u16::from_le_bytes(
-            tlv[offset + 2..offset + 4]
-                .try_into()
-                .unwrap_or_else(|_| panic!("slice length mismatch")),
-        ) as usize;
-        let value_start = offset + 4;
-        let value_end = value_start
-            .checked_add(entry_len)
-            .ok_or(NaclacError::InvalidAccountDiscriminator)?;
-        if value_end > tlv.len() {
+        let Some((&entry_len, after_len)) = after_type.split_first_chunk::<2>() else {
+            return Err(NaclacError::InvalidAccountDiscriminator);
+        };
+        let entry_len = usize::from(u16::from_le_bytes(entry_len));
+        if entry_len > after_len.len() {
             return Err(NaclacError::InvalidAccountDiscriminator);
         }
-        if entry_type == Ext::TYPE {
-            return Ok(&tlv[value_start..value_end]);
+        let (value, next) = after_len.split_at(entry_len);
+        if stop(entry_type) {
+            return Ok(Some((entry_type, value)));
         }
-        offset = value_end;
+        rest = next;
     }
-    Err(NaclacError::ConstraintAccountIsNone)
+    Ok(None)
+}
+
+/// Finds `Ext::TYPE`'s raw TLV bytes.
+fn find_extension_bytes<Ext: Extension>(
+    data: &[u8],
+    base_len: usize,
+) -> core::result::Result<&[u8], NaclacError> {
+    let found = find_entry(data, base_len, Ext::ACCOUNT_TYPE, |entry_type| {
+        entry_type == Ext::TYPE
+    })?;
+    let Some((_, value)) = found else {
+        return Err(NaclacError::ConstraintAccountIsNone);
+    };
+    Ok(value)
 }
 
 /// Copies out `Ext` after checking its TLV entry is exactly `size_of::<Ext>()` bytes.
@@ -219,52 +225,6 @@ pub const INFORMATIONAL_MINT_EXTENSIONS: &[u16] = &[
     <crate::spl_token_group_interface::state::TokenGroupMember as Extension>::TYPE,
 ];
 
-/// Returns the first TLV entry type `stop` accepts, in stored order, or `Err` on a malformed
-/// region.
-fn find_extension_type(
-    data: &[u8],
-    base_len: usize,
-    account_type: u8,
-    mut stop: impl FnMut(u16) -> bool,
-) -> core::result::Result<Option<u16>, NaclacError> {
-    if data.len() <= EXTENSION_BASE_OFFSET {
-        return Ok(None);
-    }
-    if data[base_len..EXTENSION_BASE_OFFSET]
-        .iter()
-        .any(|&b| b != 0)
-    {
-        return Err(NaclacError::InvalidAccountDiscriminator);
-    }
-    if data[EXTENSION_BASE_OFFSET] != account_type {
-        return Err(NaclacError::InvalidAccountDiscriminator);
-    }
-
-    let tlv = &data[EXTENSION_BASE_OFFSET + 1..];
-    let mut offset = 0usize;
-    while offset < tlv.len() {
-        if tlv.len() < offset + 4 {
-            return Err(NaclacError::InvalidAccountDiscriminator);
-        }
-        let entry_type = u16::from_le_bytes([tlv[offset], tlv[offset + 1]]);
-        if entry_type == 0 {
-            return Ok(None);
-        }
-        let entry_len = usize::from(u16::from_le_bytes([tlv[offset + 2], tlv[offset + 3]]));
-        let value_end = (offset + 4)
-            .checked_add(entry_len)
-            .ok_or(NaclacError::InvalidAccountDiscriminator)?;
-        if value_end > tlv.len() {
-            return Err(NaclacError::InvalidAccountDiscriminator);
-        }
-        if stop(entry_type) {
-            return Ok(Some(entry_type));
-        }
-        offset = value_end;
-    }
-    Ok(None)
-}
-
 /// Returns the first TLV entry type not in `allowed`, or `Err` on a malformed region.
 fn first_extension_outside(
     data: &[u8],
@@ -272,9 +232,10 @@ fn first_extension_outside(
     account_type: u8,
     allowed: &[u16],
 ) -> core::result::Result<Option<u16>, NaclacError> {
-    find_extension_type(data, base_len, account_type, |entry_type| {
+    let found = find_entry(data, base_len, account_type, |entry_type| {
         !allowed.contains(&entry_type)
-    })
+    })?;
+    Ok(found.map(|(entry_type, _)| entry_type))
 }
 
 /// The bytes one TLV entry holding `Ext` takes.
@@ -300,7 +261,7 @@ fn required_account_extension_len(mint_extension: u16) -> usize {
 #[inline(never)]
 pub(crate) fn token_account_space(mint: &[u8]) -> core::result::Result<usize, NaclacError> {
     let mut extensions = 0;
-    find_extension_type(mint, 82, 1, |mint_extension| {
+    find_entry(mint, 82, 1, |mint_extension| {
         extensions += required_account_extension_len(mint_extension);
         false
     })?;

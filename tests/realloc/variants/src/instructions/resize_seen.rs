@@ -17,9 +17,8 @@ pub struct ResizeSeen {
     )]
     pub growable: Account<Growable>,
 
-    /// SAFETY: only receives lamports.
     #[account(mut)]
-    pub receiver: UncheckedAccount,
+    pub receiver: SystemAccount,
 
     pub system_program: Program<System>,
 }

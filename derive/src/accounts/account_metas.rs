@@ -21,7 +21,7 @@ pub(super) fn account_helper_impls(shared: &Shared) -> TokenStream {
         .fields
         .iter()
         .map(|field| {
-            let field_name = &field.ident;
+            let field_name = field.access();
             if field.is_optional {
                 quote! {
                     match &self.#field_name {
@@ -39,7 +39,7 @@ pub(super) fn account_helper_impls(shared: &Shared) -> TokenStream {
         .fields
         .iter()
         .map(|field| {
-            let field_name = &field.ident;
+            let field_name = field.access();
             if field.is_optional {
                 quote! {
                     match &self.#field_name {

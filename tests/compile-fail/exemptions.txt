@@ -67,3 +67,13 @@ the new type of this `Migration` does not fit the 4 KB stack || covered-by tests
 this field's type is an alias of `Migration` || covered-by tests/compile-fail/tests/diagnostics.rs::a_migration_of_types_or_in_a_place_that_cannot_work_is_rejected
 a `Remaining` list can't hold `Migration` accounts || covered-by tests/compile-fail/tests/diagnostics.rs::a_migration_of_types_or_in_a_place_that_cannot_work_is_rejected
 this account is already migrated, so its old fields are gone || covered-by core/tests/unit/wrappers/migration.rs::reading_an_old_field_after_the_migration_panics
+`{key}` can't be used on a `SystemAccount` || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_system_account_is_not_created_resized_or_closed_by_this_program
+`#[account(group)]` takes no other key || covered-by derive/tests/unit/accounts/group.rs::a_group_field_takes_no_other_key_and_only_a_plain_type
+a group's type is the plain name of another Accounts struct || covered-by derive/tests/unit/accounts/group.rs::a_group_field_takes_no_other_key_and_only_a_plain_type
+`{name}` can't be used as a group || covered-by derive/tests/unit/accounts/group.rs::a_struct_only_an_instruction_can_have_is_not_a_group
+group `{}` uses the instruction argument || covered-by derive/tests/unit/accounts/group.rs::a_groups_arguments_must_be_declared_with_the_same_type
+account `{account}` of group `{}` has the same name || covered-by derive/tests/unit/accounts/group.rs::an_account_name_is_used_once
+a check in group `{}` names || covered-by derive/tests/unit/accounts/group.rs::a_groups_checks_name_only_its_own_accounts
+group `{name}` has no account || covered-by derive/tests/unit/accounts/group.rs::a_group_must_be_named_with_one_of_its_accounts
+`{name}` is a group, not an account || covered-by derive/tests/unit/accounts/group.rs::a_group_must_be_named_with_one_of_its_accounts
+`__accounts_with_groups!` is called only by || reason unreachable from a program: the derive's own macro calls pass one struct per group field (derive/src/accounts/group.rs next_call).

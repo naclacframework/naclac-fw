@@ -16,9 +16,8 @@ pub struct ShrinkVault {
     )]
     pub vault: Box<Migration<VaultV2, VaultV3>>,
 
-    /// SAFETY: only receives lamports.
     #[account(mut)]
-    pub receiver: UncheckedAccount,
+    pub receiver: SystemAccount,
 
     pub system_program: Program<System>,
 }

@@ -4657,8 +4657,11 @@ fn permissioned_burn_blocks_ordinary_burn_and_allows_permissioned_burn() {
     );
 }
 
+/// A token program, a mint's extensions, and the length its token accounts need.
+type SizingCase<'a> = (Address, &'a [(u16, usize)], usize);
+
 /// An initialized 6-decimal mint, followed by zero-valued extensions of the given
-/// `(type, value length)`.
+/// `(type, value length)`, padded as Token-2022 pads a mint that would have a multisig's length.
 fn mint_bytes_with(extensions: &[(u16, usize)]) -> Vec<u8> {
     let mut data = vec![0u8; 82];
     data[0] = 1;
@@ -4674,6 +4677,9 @@ fn mint_bytes_with(extensions: &[(u16, usize)]) -> Vec<u8> {
         data.extend_from_slice(&(len as u16).to_le_bytes());
         data.resize(data.len() + len, 0);
     }
+    if data.len() == 355 {
+        data.extend_from_slice(&[0, 0]);
+    }
     data
 }
 
@@ -4685,8 +4691,10 @@ fn a_token_account_is_created_at_the_length_its_mint_requires() {
     let transfer_hook = (14, 64);
     let metadata_pointer = (18, 64);
     let pausable = (26, 33);
+    let delegate = (12, 32);
     let all = [transfer_fee, non_transferable, transfer_hook, pausable];
-    let cases: [(Address, &[(u16, usize)], usize); 8] = [
+    let padded = [transfer_fee, delegate, non_transferable, pausable];
+    let cases: [SizingCase<'_>; 9] = [
         (TOKEN_PROGRAM_ID, &[], 165),
         (TOKEN_2022_PROGRAM_ID, &[], 165),
         (TOKEN_2022_PROGRAM_ID, &[metadata_pointer], 165),
@@ -4695,6 +4703,7 @@ fn a_token_account_is_created_at_the_length_its_mint_requires() {
         (TOKEN_2022_PROGRAM_ID, &[transfer_hook], 171),
         (TOKEN_2022_PROGRAM_ID, &[pausable], 170),
         (TOKEN_2022_PROGRAM_ID, &all, 195),
+        (TOKEN_2022_PROGRAM_ID, &padded, 190),
     ];
 
     for (token_program, extensions, expected_len) in cases {

@@ -1,7 +1,11 @@
 //! Account closure codegen for `#[account(close = destination)]`: transfers
 //! lamports, resizes data to zero, and reassigns ownership to System Program.
 
-use {crate::accounts::field::parser::ParsedField, proc_macro2::TokenStream, quote::quote};
+use {
+    crate::accounts::field::parser::{access_of, ParsedField},
+    proc_macro2::TokenStream,
+    quote::quote,
+};
 
 pub fn generate_close_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
     let mut closes = Vec::new();
@@ -32,16 +36,16 @@ pub fn generate_close_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
                 );
             });
 
-            let target_ident = &field.ident;
+            let target = field.access();
             let target_info =
                 quote! { naclac_lang::prelude::ToUncheckedAccount::to_unchecked_account(__target) };
 
-            let dest_ident = dest;
-            let dest_info = quote! { naclac_lang::prelude::ToUncheckedAccount::to_unchecked_account(&self.#dest_ident) };
+            let dest = access_of(dest, fields);
+            let dest_info = quote! { naclac_lang::prelude::ToUncheckedAccount::to_unchecked_account(&self.#dest) };
             let idx = field.index;
 
             let close_body = quote! {
-                if naclac_lang::prelude::ToAddress::address(__target) == naclac_lang::prelude::ToAddress::address(&self.#dest_ident) {
+                if naclac_lang::prelude::ToAddress::address(__target) == naclac_lang::prelude::ToAddress::address(&self.#dest) {
                     return Err(naclac_lang::prelude::NaclacError::ConstraintClose.err(#idx));
                 }
 
@@ -83,13 +87,13 @@ pub fn generate_close_logic(fields: &[ParsedField]) -> Vec<TokenStream> {
 
             if field.is_optional {
                 closes.push(quote! {
-                    if let Some(__target) = self.#target_ident.as_mut() {
+                    if let Some(__target) = self.#target.as_mut() {
                         #close_body
                     }
                 });
             } else {
                 closes.push(quote! {
-                    let __target = &mut self.#target_ident;
+                    let __target = &mut self.#target;
                     #close_body
                 });
             }

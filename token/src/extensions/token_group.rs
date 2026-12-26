@@ -6,7 +6,7 @@
 
 use {
     super::Extension,
-    crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result},
+    crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Result},
 };
 
 impl Extension for spl_token_group_interface::state::TokenGroup {
@@ -54,7 +54,7 @@ pub fn initialize_token_group_signed(
     // Encoded directly so upstream `initialize_group` does not pull in `core::fmt`.
     let maybe_update_authority =
         solana_nullable::MaybeNull::try_from(update_authority.map(super::ix_addr_ref))
-            .unwrap_or_else(|_| panic!("update_authority must not be the zero address"));
+            .map_err(|_| NaclacError::InvalidInstructionData)?;
     let data = spl_token_group_interface::instruction::InitializeGroup {
         update_authority: maybe_update_authority,
         max_size: max_size.into(),
@@ -128,7 +128,7 @@ pub fn update_token_group_authority_signed(
     // Encoded directly so upstream `update_group_authority`'s `.expect(...)` skips `core::fmt`.
     let maybe_new_authority =
         solana_nullable::MaybeNull::try_from(new_authority.map(super::ix_addr_ref))
-            .unwrap_or_else(|_| panic!("new_authority must not be the zero address"));
+            .map_err(|_| NaclacError::InvalidInstructionData)?;
     let data = spl_token_group_interface::instruction::UpdateGroupAuthority {
         new_authority: maybe_new_authority,
     };

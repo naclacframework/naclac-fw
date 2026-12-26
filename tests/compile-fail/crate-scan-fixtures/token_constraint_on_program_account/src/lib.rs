@@ -1,5 +1,5 @@
-//! Must FAIL to build: `token::` and `mint::` on a program's own account would read its data as
-//! a token account or a mint. Checked by `tests/diagnostics.rs`.
+//! Must FAIL to build: `token::`, `mint::` and `associated_token::` on a program's own account
+//! would read its data as a token account or a mint. Checked by `tests/diagnostics.rs`.
 use naclac_lang::prelude::*;
 
 declare_id!("6queAeH2Cq6WPuq6tpgRFBtFBanSNW3zdc9Y8dm4g7oF");
@@ -19,4 +19,9 @@ pub struct ReadProgramAccountAsTokens {
 
     #[account(mint::decimals = 6, mint::authority = authority)]
     pub other: Account<Vault>,
+
+    pub token_program: Program<Token>,
+
+    #[account(associated_token::mint = mint, associated_token::authority = authority)]
+    pub ata: Account<Vault>,
 }

@@ -67,6 +67,28 @@ fn check_seed_limits(seed_array: &syn::ExprArray) -> syn::Result<()> {
     Ok(())
 }
 
+/// Rejects what this program can't do to an account the System Program owns.
+fn check_system_account(raw: &RawAttrs, ident: &Ident) -> syn::Result<()> {
+    let unsupported = [
+        ("init", raw.is_init),
+        ("init_if_needed", raw.is_init_if_needed),
+        ("init_unchecked", raw.is_init_unchecked),
+        ("close", raw.close_destination.is_some()),
+        ("realloc", raw.realloc_space.is_some()),
+        ("owner", raw.owner.is_some()),
+    ];
+    match unsupported.iter().find(|(_, written)| *written) {
+        Some((key, _)) => Err(syn::Error::new_spanned(
+            ident,
+            format!(
+                "Naclac Error: `{key}` can't be used on a `SystemAccount`: the System Program \
+                 owns it, not this program. Remove it."
+            ),
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Rejects what a `Migration` field can't be combined with, and requires the payer of its resize.
 fn check_migration(raw: &RawAttrs, ident: &Ident) -> syn::Result<()> {
     let unsupported = [
@@ -117,6 +139,9 @@ pub(super) fn finish(
     is_optional: bool,
     field_attrs: &[syn::Attribute],
 ) -> syn::Result<ParsedField> {
+    if crate::type_classify::is_exactly(&ty, "SystemAccount") {
+        check_system_account(&raw, &ident)?;
+    }
     let mut migrated_space: Option<syn::Expr> = None;
     if let Some((_, new)) = crate::type_classify::migration_types(&ty) {
         check_migration(&raw, &ident)?;
@@ -332,6 +357,7 @@ pub(super) fn finish(
 
     Ok(ParsedField {
         ident,
+        group: None,
         ty,
         is_optional,
         is_signer,

@@ -28,7 +28,7 @@ pub(super) fn save_logic(
     }
     let mut statements = Vec::new();
     for field in fields {
-        let field_name = &field.ident;
+        let field_name = field.access();
         if field.is_mut && field.close_destination.is_none() {
             if field.is_optional {
                 statements.push(quote! {
@@ -57,7 +57,7 @@ pub(super) fn mut_bump_writeback(
 ) -> Vec<TokenStream> {
     let mut statements = Vec::new();
     for field in fields {
-        let name = &field.ident;
+        let (name, access) = (&field.ident, field.access());
         if field.is_mut
             && field.close_destination.is_none()
             && field.pda_seed.is_some()
@@ -66,14 +66,14 @@ pub(super) fn mut_bump_writeback(
             if field.is_optional {
                 statements.push(quote! {
                     #cfg
-                    if let (Some(__acc), Some(__b)) = (self.#name.as_mut(), bumps.#name) {
+                    if let (Some(__acc), Some(__b)) = (self.#access.as_mut(), bumps.#name) {
                         naclac_lang::prelude::NaclacAccount::store_bump(__acc, __b);
                     }
                 });
             } else {
                 statements.push(quote! {
                     #cfg
-                    naclac_lang::prelude::NaclacAccount::store_bump(&mut self.#name, bumps.#name);
+                    naclac_lang::prelude::NaclacAccount::store_bump(&mut self.#access, bumps.#name);
                 });
             }
         }
@@ -90,7 +90,7 @@ fn migration_checks(fields: &[parser::ParsedField]) -> Vec<TokenStream> {
                 && crate::type_classify::migration_types(&field.ty).is_some()
         })
         .map(|field| {
-            let name = &field.ident;
+            let name = field.access();
             if field.is_optional {
                 quote! {
                     if let Some(__inner) = &self.#name {

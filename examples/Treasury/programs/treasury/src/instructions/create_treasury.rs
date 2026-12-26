@@ -24,10 +24,9 @@ pub struct CreateTreasury {
     )]
     pub treasury: Account<Treasury>,
 
-    /// SAFETY: a lamport-only PDA with no data, checked by `seeds` at its
-    /// canonical bump; it is only the source of signed transfers.
+    /// Holds the treasury's lamports.
     #[account(seeds = VaultPda::seeds(treasury.address()), bump)]
-    pub vault: UncheckedAccount,
+    pub vault: SystemAccount,
 
     pub system_program: Program<System>,
 }

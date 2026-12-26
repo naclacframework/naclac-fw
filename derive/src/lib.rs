@@ -108,6 +108,14 @@ pub fn derive_accounts(item: TokenStream) -> TokenStream {
     accounts::expand_derive_accounts(item)
 }
 
+/// Expands an Accounts struct with `#[account(group)]` fields. Called only by the macros
+/// `#[derive(Accounts)]` emits.
+#[doc(hidden)]
+#[proc_macro]
+pub fn __accounts_with_groups(input: TokenStream) -> TokenStream {
+    accounts::expand_with_groups(input)
+}
+
 /// Derives per-layout serialization for a standalone struct or enum (`Pod` /
 /// `ZcCodec` in `bytemuck`; native derives in `borsh` and `wincode`).
 ///

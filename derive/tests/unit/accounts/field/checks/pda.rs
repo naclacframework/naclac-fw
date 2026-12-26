@@ -324,3 +324,12 @@ fn typed_seeds_on_a_migration_must_be_those_of_its_old_type() {
         "{code}"
     );
 }
+
+#[test]
+fn a_bare_bump_on_a_system_account_takes_the_canonical_search() {
+    let code = rendered(&field(
+        "#[account(seeds = [SEED_A, user.address().as_ref()], bump)] a: SystemAccount",
+    ));
+    assert!(code.contains("verify_canonical_address"), "{code}");
+    assert!(!code.contains("find_bump_for_address"), "{code}");
+}

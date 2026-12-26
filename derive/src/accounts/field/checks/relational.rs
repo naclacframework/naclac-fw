@@ -5,7 +5,7 @@
 
 use {
     super::error_or,
-    crate::accounts::field::parser::ParsedField,
+    crate::accounts::field::parser::{access_of, ParsedField},
     proc_macro2::TokenStream,
     quote::{format_ident, quote},
 };
@@ -73,6 +73,8 @@ pub fn generate_relational_checks(fields: &[ParsedField], prefix: TokenStream) -
 
             if field.init_config.is_none() || field.is_init_if_needed {
                 let idx = field.index;
+                let account = field.access();
+                let target = access_of(target_expr, fields);
                 let error_logic = error_or(
                     &config.custom_error,
                     quote! { naclac_lang::prelude::NaclacError::Unauthorized.err(#idx) },
@@ -80,9 +82,9 @@ pub fn generate_relational_checks(fields: &[ParsedField], prefix: TokenStream) -
 
                 let check_logic = if field.is_optional {
                     quote! {
-                        if let Some(__account) = &#prefix.#field_name {
+                        if let Some(__account) = &#prefix.#account {
                             let __val = __account.#relation_field;
-                            let __target_key = (#prefix.#target_expr).address();
+                            let __target_key = (#prefix.#target).address();
                             if __val != __target_key {
                                 return Err(#error_logic);
                             }
@@ -90,8 +92,8 @@ pub fn generate_relational_checks(fields: &[ParsedField], prefix: TokenStream) -
                     }
                 } else {
                     quote! {
-                        let __val = #prefix.#field_name.#relation_field;
-                        let __target_key = (#prefix.#target_expr).address();
+                        let __val = #prefix.#account.#relation_field;
+                        let __target_key = (#prefix.#target).address();
                         if __val != __target_key {
                             return Err(#error_logic);
                         }

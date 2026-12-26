@@ -18,15 +18,13 @@ pub struct Deposit {
     #[account(mut)]
     pub treasury: Account<Treasury>,
 
-    /// SAFETY: a lamport-only PDA with no data, checked by `seeds` against the
-    /// treasury's stored vault bump, which only `create_treasury` writes, from
-    /// the canonical search; it is only the destination of a transfer.
+    /// Holds the treasury's lamports. `create_treasury` stored its canonical bump.
     #[account(
         mut,
         seeds = VaultPda::seeds(treasury.address()),
         bump = treasury.vault_bump
     )]
-    pub vault: UncheckedAccount,
+    pub vault: SystemAccount,
 
     pub system_program: Program<System>,
 }

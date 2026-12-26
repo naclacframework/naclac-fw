@@ -177,6 +177,37 @@ fn the_withheld_fee_helpers_are_guarded_and_take_up_to_the_source_limit() {
 }
 
 #[test]
+fn the_zero_address_is_refused_as_an_optional_authority() {
+    let account = info(1);
+    let zero = key(0);
+    let token_2022 = readonly(program(TOKEN_2022_PROGRAM_ID));
+    let refused: Result<()> = Err(NaclacError::InvalidInstructionData.into());
+    let initialized = initialize_token_group(
+        token_2022,
+        writable(account),
+        readonly(account),
+        readonly(account),
+        Some(&zero),
+        10,
+    );
+    assert!(initialized == refused);
+    let updated = update_token_group_authority(
+        token_2022,
+        writable(account),
+        readonly(account),
+        Some(&zero),
+    );
+    assert!(updated == refused);
+    let updated = update_token_metadata_authority(
+        token_2022,
+        writable(account),
+        readonly(account),
+        Some(&zero),
+    );
+    assert!(updated == refused);
+}
+
+#[test]
 fn the_group_helpers_are_guarded() {
     let group = info(1);
     let mint = info(2);

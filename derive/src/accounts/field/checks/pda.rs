@@ -17,10 +17,11 @@ const CONST_SEEDS_EXPLICIT_BUMP_MSG: &str =
     "Naclac Error: every seed of this PDA is a constant, so its bump is found at compile time. \
      Write a bare `bump` instead of `bump = <value>`.";
 
-/// Matches literal `UncheckedAccount` for early spanned errors; aliases are
-/// caught later by the `OWNER_VALIDATED` assertion.
-fn names_unchecked_type(ty: &syn::Type) -> bool {
+/// True for a type whose owner does not prove its address is a PDA, so a bare `bump` takes the
+/// canonical search. Aliases are caught later by the `OWNER_VALIDATED` assertion.
+fn may_be_a_wallet(ty: &syn::Type) -> bool {
     crate::type_classify::is_exactly(ty, "UncheckedAccount")
+        || crate::type_classify::is_exactly(ty, "SystemAccount")
 }
 
 /// Which phase of a field's checks the PDA check belongs to.
@@ -152,7 +153,7 @@ fn dynamic_creation(field: &ParsedField, pda_seeds: &PdaSeeds) -> TokenStream {
     let mut use_stored_or_searched_bump = false;
 
     match &field.pda_bump {
-        Some(PdaBump::Auto) if field.init_config.is_none() && !names_unchecked_type(&field.ty) => {
+        Some(PdaBump::Auto) if field.init_config.is_none() && !may_be_a_wallet(&field.ty) => {
             use_stored_or_searched_bump = true;
         }
         Some(PdaBump::Auto) => {
@@ -169,7 +170,7 @@ fn dynamic_creation(field: &ParsedField, pda_seeds: &PdaSeeds) -> TokenStream {
             );
         }
         None => {
-            if names_unchecked_type(&field.ty) {
+            if may_be_a_wallet(&field.ty) {
                 find_pda_error = Some(HASH_ONLY_INELIGIBLE_MSG.to_string());
             } else {
                 use_hash_only_search = true;

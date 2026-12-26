@@ -10,6 +10,7 @@ use accounts_constraints_borsh_client::{
         build_check_address, build_check_address_relational, build_check_duplicate_mut,
         build_check_executable, CheckDuplicateMutAccounts,
         build_check_external_pda, build_check_owner, build_check_owner_relational,
+        build_check_system_account, CheckSystemAccountAccounts,
         build_check_rent_exempt, build_close_vault, build_close_vault_self,
         build_init_if_needed_ledger, build_init_note, build_init_seeded, build_init_vault, build_related_vault,
         build_related_vault_custom_error, build_require_signer, build_touch_mut_vault,
@@ -1084,4 +1085,36 @@ fn typed_seeds_reject_a_pda_derived_for_a_different_owner() {
     .send_and_confirm();
     // `typed_seeded` is field index 1: 10000 + 1*100 + ConstraintSeeds(6).
     assert_custom_code(result, 10106);
+}
+
+/// `SystemAccount`: accepts a wallet and a lamport-only PDA, and rejects an account of another
+/// program and a PDA of other seeds.
+#[test]
+fn a_system_account_must_belong_to_the_system_program() {
+    let provider = setup();
+    let check = |wallet: Address, sol_vault: Address| {
+        build_check_system_account(
+            &provider,
+            PROGRAM_ID,
+            CheckSystemAccountAccounts { wallet, sol_vault },
+        )
+        .send_and_confirm()
+    };
+    let vault_of = |wallet: &Address| {
+        Address::find_program_address(&[b"sol_vault", wallet.as_ref()], &PROGRAM_ID).0
+    };
+
+    let wallet = Keypair::new().address();
+    check(wallet, vault_of(&wallet)).expect("a wallet and its SOL vault must be accepted");
+
+    let another = Keypair::new().address();
+    // `sol_vault` is field index 1 -> 10000 + 1*100 + ConstraintSeeds(6) = 10106.
+    assert_custom_code(check(wallet, vault_of(&another)), 10106);
+    assert_custom_code(check(wallet, another), 10106);
+
+    provider
+        .set_account(&another, vec![0; 8], &PROGRAM_ID, 10_000_000)
+        .expect("the account should be stored");
+    // `wallet` is field index 0 -> 10000 + 0*100 + ConstraintOwner(4) = 10004.
+    assert_custom_code(check(another, vault_of(&another)), 10004);
 }

@@ -60,7 +60,7 @@ struct Attrs {
 }
 
 /// The `T` of a `Remaining<T>` type, or `None` for any other type.
-fn item_type(ty: &Type) -> Option<&Type> {
+pub(super) fn item_type(ty: &Type) -> Option<&Type> {
     let Type::Path(type_path) = ty else {
         return None;
     };

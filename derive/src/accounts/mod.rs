@@ -6,6 +6,7 @@ mod account_metas;
 mod bumps;
 pub(crate) mod field;
 mod field_loaders;
+mod group;
 mod idl_build;
 mod ix_args;
 mod layout;
@@ -20,7 +21,11 @@ mod variant;
 
 use {
     crate::{
-        accounts::field::{checks, load_order, parser, realloc},
+        accounts::field::{
+            checks, load_order,
+            parser::{self, FieldGroup},
+            realloc,
+        },
         type_classify,
     },
     bumps::Bumps,
@@ -30,7 +35,7 @@ use {
     proc_macro2::TokenStream as TokenStream2,
     quote::quote,
     remaining::RemainingField,
-    syn::{parse_macro_input, Data, DeriveInput, Fields},
+    syn::{parse_macro_input, Data, DeriveInput, Fields, FieldsNamed},
     variant::{Variant, Variants},
 };
 
@@ -44,13 +49,31 @@ struct Shared<'a> {
 }
 
 impl Shared<'_> {
+    /// The members of the struct literal, with each group's accounts in a literal of their own.
     fn struct_instantiation(&self) -> Vec<TokenStream2> {
-        self.fields
-            .iter()
-            .map(|field| &field.ident)
-            .chain(self.remaining.map(|remaining| &remaining.ident))
-            .map(|field_name| quote! { #field_name })
-            .collect()
+        let mut members = Vec::new();
+        let mut fields = self.fields.iter().peekable();
+        while let Some(field) = fields.next() {
+            let first = &field.ident;
+            let Some(FieldGroup { ident, path }) = &field.group else {
+                members.push(quote! { #first });
+                continue;
+            };
+            let mut accounts = vec![first];
+            while let Some(next) = fields.next_if(|next| {
+                next.group
+                    .as_ref()
+                    .is_some_and(|group| group.ident == *ident)
+            }) {
+                accounts.push(&next.ident);
+            }
+            members.push(quote! { #ident: #path { #(#accounts),* } });
+        }
+        if let Some(remaining) = self.remaining {
+            let ident = &remaining.ident;
+            members.push(quote! { #ident });
+        }
+        members
     }
 
     /// The end of `load_and_validate`, once `__me` has passed every check: grows the `realloc`
@@ -72,77 +95,114 @@ impl Shared<'_> {
 
 const PUBKEY_DEPRECATED: &str = "Naclac Error: 'Pubkey' is deprecated in Solana v3; use 'Address'.";
 
-/// Expands `#[derive(Accounts)]`, emitting each layout behind
-/// `#[cfg(feature = "...")]` for the calling crate's compiler to select.
+/// Expands `#[derive(Accounts)]`. A struct with groups is expanded by `expand_with_groups`, once
+/// the macros of its groups have passed their structs along.
 pub fn expand_derive_accounts(item: TokenStream) -> TokenStream {
     let ast = parse_macro_input!(item as DeriveInput);
-    let struct_name = &ast.ident;
+    let fields = match named_fields(&ast) {
+        Ok(fields) => fields,
+        Err(err) => return err.to_compile_error().into(),
+    };
+    let helper = group::helper_macro(&ast);
+    let expanded = match group::next_call(&quote! { #ast }, fields, &[]) {
+        Ok(Some(call)) => Ok(call),
+        Ok(None) => expand_struct(&ast, fields, &[]),
+        Err(err) => Err(err),
+    }
+    .unwrap_or_else(|err| err.to_compile_error());
+    quote! {
+        #helper
+        #expanded
+    }
+    .into()
+}
 
-    let fields_named = match &ast.data {
+/// Expands `__accounts_with_groups!`: asks the next group for its struct, or expands the struct
+/// when every group is known.
+pub fn expand_with_groups(input: TokenStream) -> TokenStream {
+    let collected = parse_macro_input!(input as group::Collected);
+    with_groups(collected)
+        .unwrap_or_else(|err| err.to_compile_error())
+        .into()
+}
+
+fn with_groups(collected: group::Collected) -> syn::Result<TokenStream2> {
+    let group::Collected { outer, groups } = collected;
+    let ast: DeriveInput = syn::parse2(outer.clone())?;
+    if let Some(call) = group::next_call(&outer, named_fields(&ast)?, &groups)? {
+        return Ok(call);
+    }
+    let ast: DeriveInput = syn::parse2(group::resolve_at_call_site(outer))?;
+    let groups = groups
+        .into_iter()
+        .map(|tokens| syn::parse2(group::resolve_at_call_site(tokens)))
+        .collect::<syn::Result<Vec<DeriveInput>>>()?;
+    let flat = group::flatten(&ast, named_fields(&ast)?, &groups)?;
+    expand_struct(&ast, &flat.fields, &flat.groups)
+}
+
+fn named_fields(ast: &DeriveInput) -> syn::Result<&FieldsNamed> {
+    let struct_name = &ast.ident;
+    let fields = match &ast.data {
         Data::Struct(data_struct) => match &data_struct.fields {
-            Fields::Named(fields_named) => fields_named,
+            Fields::Named(fields) => fields,
             _ => {
-                return syn::Error::new_spanned(
+                return Err(syn::Error::new_spanned(
                     struct_name,
                     "Naclac Error: #[derive(Accounts)] must have named fields.",
-                )
-                .to_compile_error()
-                .into();
+                ));
             }
         },
         _ => {
-            return syn::Error::new_spanned(
+            return Err(syn::Error::new_spanned(
                 struct_name,
                 "Naclac Error: #[derive(Accounts)] can only be used on structs.",
-            )
-            .to_compile_error()
-            .into();
+            ));
         }
     };
-
     if let Some(param) = ast.generics.params.first() {
-        return syn::Error::new_spanned(
+        return Err(syn::Error::new_spanned(
             param,
             "Naclac Error: an Accounts struct takes no generic or lifetime parameters; its \
              account types need none. Remove them.",
-        )
-        .to_compile_error()
-        .into();
+        ));
     }
+    Ok(fields)
+}
+
+/// The expansion of an Accounts struct whose declared accounts are `fields`, emitting each layout
+/// behind `#[cfg(feature = "...")]` for the calling crate's compiler to select. `groups` holds the
+/// group of each field, and is empty for a struct without groups.
+fn expand_struct(
+    ast: &DeriveInput,
+    fields_named: &FieldsNamed,
+    groups: &[Option<FieldGroup>],
+) -> syn::Result<TokenStream2> {
+    let struct_name = &ast.ident;
 
     for field in &fields_named.named {
         let ty = &field.ty;
         if type_classify::is_deprecated_pubkey(ty) {
-            return syn::Error::new_spanned(ty, PUBKEY_DEPRECATED)
-                .to_compile_error()
-                .into();
+            return Err(syn::Error::new_spanned(ty, PUBKEY_DEPRECATED));
         }
     }
 
-    let (declared_fields_named, remaining_field) = match remaining::split(fields_named) {
-        Ok(split) => split,
-        Err(err) => return err.to_compile_error().into(),
-    };
+    let (declared_fields_named, remaining_field) = remaining::split(fields_named)?;
     let fields_named = &declared_fields_named;
 
-    let parsed_fields = match parser::parse_struct_fields(fields_named) {
-        Ok(fields) => fields,
-        Err(err) => return err.to_compile_error().into(),
-    };
+    let mut parsed_fields = parser::parse_struct_fields(fields_named)?;
+    for (field, group) in parsed_fields.iter_mut().zip(groups) {
+        field.group = group.clone();
+    }
     let args = InstructionArgs::parse(&ast.attrs);
 
     for ty in &args.types {
         if type_classify::is_deprecated_pubkey(ty) {
-            return syn::Error::new_spanned(ty, PUBKEY_DEPRECATED)
-                .to_compile_error()
-                .into();
+            return Err(syn::Error::new_spanned(ty, PUBKEY_DEPRECATED));
         }
     }
 
-    let load_order = match load_order::load_order(&parsed_fields) {
-        Ok(order) => order,
-        Err(err) => return err.to_compile_error().into(),
-    };
+    let load_order = load_order::load_order(&parsed_fields)?;
 
     let variants = Variants {
         zero_copy: Variant::build(Layout::ZeroCopy, &parsed_fields, &args, &load_order),
@@ -192,7 +252,7 @@ pub fn expand_derive_accounts(item: TokenStream) -> TokenStream {
         .iter()
         .any(|attr| attr.path().is_ident("__naclac_event_cpi"));
 
-    let expanded = quote! {
+    Ok(quote! {
         #bumps_struct_def
 
         impl #impl_generics naclac_lang::prelude::EventCpiAccounts for #struct_name #ty_generics #where_clause {
@@ -224,6 +284,5 @@ pub fn expand_derive_accounts(item: TokenStream) -> TokenStream {
         #loadable_impls
 
         #idl_build_accounts_tokens
-    };
-    expanded.into()
+    })
 }

@@ -22,15 +22,13 @@ pub struct Execute {
     #[account(mut, treasury = treasury, recipient = recipient)]
     pub proposal: Account<Proposal>,
 
-    /// SAFETY: a lamport-only PDA with no data, checked by `seeds` against the
-    /// treasury's stored vault bump, which only `create_treasury` writes, from
-    /// the canonical search; it is only the source of a signed transfer.
+    /// Holds the treasury's lamports. `create_treasury` stored its canonical bump.
     #[account(
         mut,
         seeds = VaultPda::seeds(treasury.address()),
         bump = treasury.vault_bump
     )]
-    pub vault: UncheckedAccount,
+    pub vault: SystemAccount,
 
     /// SAFETY: only the destination of lamports, checked against the
     /// proposal's recipient.

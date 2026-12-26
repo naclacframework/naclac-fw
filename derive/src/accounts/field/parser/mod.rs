@@ -8,7 +8,11 @@ mod validate;
 pub(crate) use attrs::{is_reserved_key, parse_relation, parse_value_with_error};
 pub(crate) use validate::has_safety_doc_comment;
 
-use syn::{FieldsNamed, Ident, Type};
+use {
+    proc_macro2::TokenStream,
+    quote::quote,
+    syn::{FieldsNamed, Ident, Type},
+};
 
 /// Bare `bump` (canonical) or explicit `bump = <expr>` (disallowed with `init`).
 pub enum PdaBump {
@@ -39,8 +43,17 @@ impl PdaSeeds {
     }
 }
 
+/// A `#[account(group)]` field: its name and the Accounts struct it holds.
+#[derive(Clone)]
+pub struct FieldGroup {
+    pub ident: Ident,
+    pub path: syn::Path,
+}
+
 pub struct ParsedField {
     pub ident: Ident,
+    /// The group this account belongs to, or `None` for a field of the struct itself.
+    pub group: Option<FieldGroup>,
     pub ty: Type,
     pub is_signer: bool,
     pub is_mut: bool,
@@ -77,6 +90,34 @@ pub struct ParsedField {
     pub has_safety_doc: bool,
     /// Deferred field parse error so sibling fields still parse.
     pub parse_error: Option<syn::Error>,
+}
+
+impl ParsedField {
+    /// The path of this account inside the loaded struct: `mint`, or `transfer.mint` in a group.
+    pub fn access(&self) -> TokenStream {
+        let ident = &self.ident;
+        match &self.group {
+            Some(FieldGroup { ident: group, .. }) => quote! { #group.#ident },
+            None => quote! { #ident },
+        }
+    }
+}
+
+/// The path inside the loaded struct of the account an expression starts with, followed by the
+/// rest of the expression. An expression that starts with no account is returned as written.
+pub fn access_of(expr: &impl quote::ToTokens, fields: &[ParsedField]) -> TokenStream {
+    let tokens = quote! { #expr };
+    let group = match tokens.clone().into_iter().next() {
+        Some(proc_macro2::TokenTree::Ident(first)) => fields
+            .iter()
+            .find(|field| field.ident == first)
+            .and_then(|field| field.group.as_ref()),
+        _ => None,
+    };
+    match group {
+        Some(FieldGroup { ident, .. }) => quote! { #ident.#tokens },
+        None => tokens,
+    }
 }
 
 /// One `namespace::key = value` constraint.
@@ -132,6 +173,7 @@ pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>
                 };
                 ParsedField {
                     ident,
+                    group: None,
                     ty,
                     is_optional,
                     is_signer: false,

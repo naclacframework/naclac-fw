@@ -15,11 +15,12 @@ use {
 #[cfg(feature = "bytemuck")]
 use crate::{prelude::Loaded, wrappers::HoldsBorrow};
 
-/// The field types `token::` (`D = TokenAccount`) and `mint::` (`D = Mint`) can go on: `D`'s own
-/// account types, and types that claim no data type, which the constraint checks at runtime.
-/// On any other type, such as a program's own account, its bytes would be read as `D`.
+/// The field types `token::` and `associated_token::` (`D = TokenAccount`) and `mint::`
+/// (`D = Mint`) can go on: `D`'s own account types, and types that claim no data type, which the
+/// constraint checks at runtime. On any other type, such as a program's own account, its bytes
+/// would be read as `D`.
 #[diagnostic::on_unimplemented(
-    message = "Naclac Error: `{Self}` can't take this constraint. Put `token::` on a token account or `mint::` on a mint (`Account`/`InterfaceAccount`), or use `UncheckedAccount`."
+    message = "Naclac Error: `{Self}` can't take this constraint. Put `token::` on a token account (or `associated_token::`), `mint::` on a mint (`Account`/`InterfaceAccount`), or use `UncheckedAccount`."
 )]
 pub trait ConstraintTarget<D> {}
 
@@ -294,7 +295,7 @@ pub mod mint {
 /// `associated_token::mint` / `authority` / `bump` / `token_program` / `associated_token_program`.
 pub mod associated_token {
     use {
-        super::token_program_address,
+        super::{token_program_address, ConstraintTarget},
         crate::{
             associated_token::{
                 check_associated_token_address, create, create_idempotent,
@@ -330,7 +331,10 @@ pub mod associated_token {
 
     pub const RULES: ConstraintRules = ConstraintRules { rules: &[] };
 
-    impl<A: ToUncheckedAccount + NaclacAccount> AccountConstraint<A> for Constraint {
+    impl<A> AccountConstraint<A> for Constraint
+    where
+        A: ToUncheckedAccount + NaclacAccount + ConstraintTarget<TokenAccount>,
+    {
         type Args<'a> = Args;
 
         #[inline(always)]
@@ -373,7 +377,10 @@ pub mod associated_token {
         }
     }
 
-    impl<A: ToUncheckedAccount + NaclacAccount> AccountConstraintCreate<A> for Constraint {
+    impl<A> AccountConstraintCreate<A> for Constraint
+    where
+        A: ToUncheckedAccount + NaclacAccount + ConstraintTarget<TokenAccount>,
+    {
         #[inline(always)]
         fn create(args: &Args, creation: ConstraintCreation<'_>) -> crate::prelude::Result<()> {
             let index = creation.index;

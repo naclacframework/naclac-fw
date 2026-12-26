@@ -45,8 +45,8 @@ pub use crate::wrappers::{Account, InterfaceAccount, Migration};
 pub use crate::wrappers::{
     AsRefByteSlice, AssociatedToken, CpiHandle, CpiHandleMut, Discriminator, Id, Ids, Interface,
     ItemCheck, MaxLen1, MaxLen2, MaxLen3, NaclacAccount, Owner, Program, Remaining, RemainingIter,
-    RemainingRules, SerializedBounds, Signer, System, ToAddress, ToCpiHandle, ToCpiHandleMut,
-    ToUncheckedAccount, Token, Token2022, TokenInterface, ValidateInterfaceLayout,
+    RemainingRules, SerializedBounds, Signer, System, SystemAccount, ToAddress, ToCpiHandle,
+    ToCpiHandleMut, ToUncheckedAccount, Token, Token2022, TokenInterface, ValidateInterfaceLayout,
 };
 
 #[cfg(feature = "bytemuck")]

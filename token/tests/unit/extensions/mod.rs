@@ -70,11 +70,10 @@ fn official_mint() -> Vec<u8> {
     data
 }
 
-/// The length Token-2022 itself requires for a token account of a mint with `types`.
-fn official_account_len(types: &[ExtensionType]) -> usize {
-    let required = ExtensionType::get_required_init_account_extensions(types);
-    ExtensionType::try_calculate_account_len::<state::Account>(&required)
-        .unwrap_or_else(|_| panic!("sized extensions"))
+/// The length Token-2022 itself computes for a token account of the mint whose data is `mint`.
+fn official_account_len(mint: &[u8]) -> usize {
+    official::account_len::try_calculate_account_len_from_mint_data(mint, &[])
+        .unwrap_or_else(|_| panic!("a mint Token-2022 can size"))
 }
 
 #[test]
@@ -100,13 +99,14 @@ fn a_token_account_is_sized_as_token_2022_requires_for_its_mint() {
         ExtensionType::Pausable,
         ExtensionType::PermissionedBurn,
     ];
+    let mint = |entries: &[(u16, &[u8])]| with_extensions(mint_data(key(1), 6), MINT, entries);
     for extension in types {
-        let data = mint_with(&[(extension as u16, 4)]);
-        assert!(token_account_space(&data) == Ok(official_account_len(&[extension])));
+        let data = mint(&[(extension as u16, &[0u8; 4])]);
+        assert!(token_account_space(&data) == Ok(official_account_len(&data)));
     }
-    let entries: Vec<(u16, usize)> = types.iter().map(|&t| (t as u16, 4)).collect();
-    let all = token_account_space(&mint_with(&entries));
-    assert!(all == Ok(official_account_len(&types)));
+    let entries: Vec<(u16, &[u8])> = types.iter().map(|&t| (t as u16, &[0u8; 4][..])).collect();
+    let all = mint(&entries);
+    assert!(token_account_space(&all) == Ok(official_account_len(&all)));
     assert!(token_account_space(&mint_data(key(1), 6)) == Ok(165));
 }
 
@@ -207,6 +207,44 @@ fn entries_after_the_uninitialized_marker_are_not_read() {
     data.extend_from_slice(&1u16.to_le_bytes());
     data.extend_from_slice(&0u16.to_le_bytes());
     assert!(outcome(&data) == Some(None));
+}
+
+#[test]
+fn a_tail_too_short_for_an_entry_ends_them() {
+    for tail in [&[7u8][..], &[0, 0], &[0, 0, 0]] {
+        let mut data = mint_with(&[(18, 64)]);
+        data.extend_from_slice(tail);
+        assert!(outcome(&data) == Some(None));
+    }
+}
+
+/// Token-2022 appends two zero bytes where an account would otherwise have a multisig's length.
+#[test]
+fn the_padding_token_2022_adds_at_a_multisigs_length_ends_the_entries() {
+    let types = [
+        ExtensionType::TransferFeeConfig,
+        ExtensionType::PermanentDelegate,
+        ExtensionType::NonTransferable,
+        ExtensionType::Pausable,
+    ];
+    let len = ExtensionType::try_calculate_account_len::<state::Mint>(&types)
+        .unwrap_or_else(|_| panic!("sized extensions"));
+    let entries: [(u16, &[u8]); 4] = [
+        (1, &[0u8; 108]),
+        (12, &[0u8; 32]),
+        (9, &[]),
+        (26, &[0u8; 33]),
+    ];
+    let mut data = with_extensions(mint_data(key(1), 6), MINT, &entries);
+    data.extend_from_slice(&[0, 0]);
+    assert!(data.len() == len && len == 357);
+    assert!(StateWithExtensions::<state::Mint>::unpack(&data).is_ok());
+    assert!(matches!(
+        get_extension::<MintCloseAuthority>(&data, 82),
+        Err(NaclacError::ConstraintAccountIsNone)
+    ));
+    assert!(first_extension_outside(&data, 82, MINT, &[1, 9, 12, 26]) == Ok(None));
+    assert!(token_account_space(&data) == Ok(official_account_len(&data)));
 }
 
 #[test]

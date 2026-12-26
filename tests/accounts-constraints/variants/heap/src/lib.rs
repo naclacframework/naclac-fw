@@ -41,6 +41,10 @@ pub mod accounts_constraints_borsh {
         check_owner_relational::check_owner_relational(ctx)
     }
 
+    pub fn check_system_account(ctx: Context<CheckSystemAccount>) -> Result {
+        check_system_account::check_system_account(ctx)
+    }
+
     pub fn check_address(ctx: Context<CheckAddress>) -> Result {
         check_address::check_address(ctx)
     }

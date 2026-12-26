@@ -11,6 +11,7 @@ pub mod program;
 pub mod remaining;
 pub mod serialized_bounds;
 pub mod signer;
+mod system_account;
 mod traits;
 mod unchecked_impls;
 
@@ -30,6 +31,7 @@ pub use {
     remaining::{ItemCheck, Remaining, RemainingIter, RemainingRules},
     serialized_bounds::{MaxLen1, MaxLen2, MaxLen3, SerializedBounds},
     signer::*,
+    system_account::SystemAccount,
     traits::{
         AsRefByteSlice, Discriminator, Id, Ids, NaclacAccount, Owner, ToAddress,
         ToUncheckedAccount, ToUncheckedAccounts, ValidateInterfaceLayout,

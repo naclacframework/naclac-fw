@@ -111,7 +111,7 @@ fn remaining_dup_check(shared: &Shared) -> TokenStream {
         .iter()
         .filter(|f| f.is_mut && !f.is_alias)
         .map(|f| {
-            let name = &f.ident;
+            let name = f.access();
             let compare = quote! {
                 let __rem_addr = naclac_lang::prelude::ToAddress::address(__rem_acc);
                 if naclac_lang::prelude::ToAddress::address(__decl) == __rem_addr {

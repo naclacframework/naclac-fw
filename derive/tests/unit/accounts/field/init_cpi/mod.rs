@@ -132,7 +132,10 @@ fn space_is_refused_on_an_account_a_namespace_creates() {
              system_program: Program<System>"
         ));
         assert!(generated.contains("compile_error!"), "{generated}");
-        assert!(generated.contains("`space`on`made`isneverread"), "{generated}");
+        assert!(
+            generated.contains("`space`on`made`isneverread"),
+            "{generated}"
+        );
     }
 }
 

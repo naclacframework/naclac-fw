@@ -1,7 +1,7 @@
 //! Dynamic resizing codegen for `#[account(realloc = .., realloc::payer = ..)]`.
 
 use {
-    crate::accounts::field::parser::{ParsedField, ReallocSpace},
+    crate::accounts::field::parser::{access_of, ParsedField, ReallocSpace},
     proc_macro2::TokenStream,
     quote::{format_ident, quote},
 };
@@ -65,11 +65,11 @@ fn resize_each(
         let Some(config) = &field.realloc else {
             continue;
         };
-        let target = &field.ident;
-        let payer = &config.payer;
+        let target = field.access();
+        let payer = access_of(&config.payer, fields);
         // Evaluated while loading and carried in `Bumps`: `teardown` has no `#[instruction(..)]`
         // locals.
-        let space_var = format_ident!("__realloc_space_{}", target);
+        let space_var = format_ident!("__realloc_space_{}", field.ident);
         let new_space = quote! { #bumps.#space_var };
         let resize_args = quote! { __target, &mut #receiver.#payer, #new_space };
         let body = body(field, &new_space, &resize_args);

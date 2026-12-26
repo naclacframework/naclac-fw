@@ -155,29 +155,30 @@ impl crate::prelude::ValidateInterfaceLayout for Mint {
     }
 }
 
+/// The `N` bytes at `offset`. Panics if `data` is shorter than `offset + N`.
+fn bytes_at<const N: usize>(data: &[u8], offset: usize) -> [u8; N] {
+    data[offset..offset + N]
+        .try_into()
+        .unwrap_or_else(|_| panic!("slice length mismatch"))
+}
+
 /// Reads `COption<Address>` at `tag_offset`; returns `None` unless tag is `[1, 0, 0, 0]`.
 fn read_coption_address(data: &[u8], tag_offset: usize) -> Option<Address> {
     if data[tag_offset..tag_offset + 4] != [1u8, 0, 0, 0] {
         return None;
     }
-    let bytes: [u8; 32] = data[tag_offset + 4..tag_offset + 36]
-        .try_into()
-        .unwrap_or_else(|_| panic!("slice length mismatch"));
-    Some(Address::new_from_array(bytes))
+    Some(Address::new_from_array(bytes_at(data, tag_offset + 4)))
 }
 
 impl TokenAccount {
     pub fn mint(&self) -> Address {
-        let bytes = unsafe { *(self.0.as_ptr() as *const [u8; 32]) };
-        Address::new_from_array(bytes)
+        Address::new_from_array(bytes_at(&self.0, 0))
     }
     pub fn owner(&self) -> Address {
-        let bytes = unsafe { *(self.0.as_ptr().add(32) as *const [u8; 32]) };
-        Address::new_from_array(bytes)
+        Address::new_from_array(bytes_at(&self.0, 32))
     }
     pub fn amount(&self) -> u64 {
-        let bytes = unsafe { *(self.0.as_ptr().add(64) as *const [u8; 8]) };
-        u64::from_le_bytes(bytes)
+        u64::from_le_bytes(bytes_at(&self.0, 64))
     }
     pub fn delegate(&self) -> Option<Address> {
         read_coption_address(&self.0, 72)
@@ -194,16 +195,10 @@ impl TokenAccount {
         if self.0[109..113] != [1u8, 0, 0, 0] {
             return None;
         }
-        let bytes: [u8; 8] = self.0[113..121]
-            .try_into()
-            .unwrap_or_else(|_| panic!("slice length mismatch"));
-        Some(u64::from_le_bytes(bytes))
+        Some(u64::from_le_bytes(bytes_at(&self.0, 113)))
     }
     pub fn delegated_amount(&self) -> u64 {
-        let bytes: [u8; 8] = self.0[121..129]
-            .try_into()
-            .unwrap_or_else(|_| panic!("slice length mismatch"));
-        u64::from_le_bytes(bytes)
+        u64::from_le_bytes(bytes_at(&self.0, 121))
     }
     pub fn close_authority(&self) -> Option<Address> {
         read_coption_address(&self.0, 129)
@@ -212,8 +207,7 @@ impl TokenAccount {
 
 impl Mint {
     pub fn supply(&self) -> u64 {
-        let bytes = unsafe { *(self.0.as_ptr().add(36) as *const [u8; 8]) };
-        u64::from_le_bytes(bytes)
+        u64::from_le_bytes(bytes_at(&self.0, 36))
     }
     pub fn decimals(&self) -> u8 {
         self.0[44]
@@ -236,12 +230,7 @@ impl TokenAccount {
         if data.len() < 32 {
             return Err(NaclacError::AccountDataTooSmall);
         }
-        let actual = Address::new_from_array(
-            data[0..32]
-                .try_into()
-                .unwrap_or_else(|_| panic!("slice length mismatch")),
-        );
-        if &actual != expected {
+        if &Address::new_from_array(bytes_at(data, 0)) != expected {
             return Err(NaclacError::ConstraintTokenMint);
         }
         Ok(())
@@ -255,12 +244,7 @@ impl TokenAccount {
         if data.len() < 64 {
             return Err(NaclacError::AccountDataTooSmall);
         }
-        let actual = Address::new_from_array(
-            data[32..64]
-                .try_into()
-                .unwrap_or_else(|_| panic!("slice length mismatch")),
-        );
-        if &actual != expected {
+        if &Address::new_from_array(bytes_at(data, 32)) != expected {
             return Err(NaclacError::ConstraintTokenAuthority);
         }
         Ok(())
@@ -290,12 +274,7 @@ impl Mint {
         if data[0..4] != [1u8, 0, 0, 0] {
             return Err(NaclacError::Unauthorized);
         }
-        let actual = Address::new_from_array(
-            data[4..36]
-                .try_into()
-                .unwrap_or_else(|_| panic!("slice length mismatch")),
-        );
-        if &actual != expected {
+        if &Address::new_from_array(bytes_at(data, 4)) != expected {
             return Err(NaclacError::ConstraintMintAuthority);
         }
         Ok(())
@@ -312,12 +291,7 @@ impl Mint {
         if data[46..50] != [1u8, 0, 0, 0] {
             return Err(NaclacError::Unauthorized);
         }
-        let actual = Address::new_from_array(
-            data[50..82]
-                .try_into()
-                .unwrap_or_else(|_| panic!("slice length mismatch")),
-        );
-        if &actual != expected {
+        if &Address::new_from_array(bytes_at(data, 50)) != expected {
             return Err(NaclacError::ConstraintMintFreezeAuthority);
         }
         Ok(())

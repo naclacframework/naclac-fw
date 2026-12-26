@@ -49,8 +49,8 @@ pub(super) fn signer_helpers(fields: &[ParsedField], args: &InstructionArgs) -> 
             .iter()
             .filter(|other| mentions(&other.ident.to_string()))
             .map(|other| {
-                let name = &other.ident;
-                quote! { let #name = &self.#name; }
+                let (name, access) = (&other.ident, other.access());
+                quote! { let #name = &self.#access; }
             });
         let (arg_names, arg_types): (Vec<_>, Vec<_>) = args
             .names
