@@ -3,8 +3,12 @@
 use {
     crate::{
         constraints::{mint, token},
-        prelude::{NaclacError, UncheckedAccount, TOKEN_PROGRAM_ID},
-        test_support::{account, key, mint_data, token_account_data},
+        prelude::{
+            InterfaceAccount, NaclacError, UncheckedAccount, TOKEN_2022_PROGRAM_ID,
+            TOKEN_PROGRAM_ID,
+        },
+        test_support::{account, key, mint_data, token_account_data, with_extensions},
+        token::Mint,
     },
     naclac_core::constraint::{AccountConstraint, AccountConstraintInit},
 };
@@ -41,7 +45,15 @@ fn a_short_account_is_an_error_not_an_out_of_bounds_read() {
 }
 
 #[test]
-fn init_reads_its_space_without_touching_an_account() {
+fn init_reads_a_mint_that_a_wrapper_holds_and_can_still_write() {
+    let data = with_extensions(mint_data(key(1), 6), 1, &[(1, &[0u8; 108])]);
+    let minted = account(key(9), TOKEN_2022_PROGRAM_ID, &data);
+    let Ok(mut held) = InterfaceAccount::<Mint>::try_from_mut(&minted, 0) else {
+        panic!("a Token-2022 mint loads");
+    };
+    let args = token::Args::default().mint(minted);
     let space = <token::Constraint as AccountConstraintInit<UncheckedAccount>>::space;
-    assert!(space(&token::Args::default()) == 165);
+    // SAFETY: the wrapper holds the mint but no reference into its data is live.
+    assert!(unsafe { space(&args) } == Ok(178));
+    core::hint::black_box(&mut *held);
 }

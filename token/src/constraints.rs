@@ -94,6 +94,7 @@ pub mod token {
             require_owned_by, require_token_program_owner, token_program_address, ConstraintTarget,
         },
         crate::{
+            extensions::token_account_space,
             prelude::{
                 Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, UncheckedAccount,
                 ValidateInterfaceLayout,
@@ -151,8 +152,12 @@ pub mod token {
         A: ToUncheckedAccount + NaclacAccount + ConstraintTarget<TokenAccount>,
     {
         #[inline(always)]
-        fn space(_args: &Args) -> usize {
-            165
+        unsafe fn space(args: &Args) -> core::result::Result<usize, NaclacError> {
+            let Some(mint) = &args.mint else {
+                return Err(NaclacError::ConstraintAccountIsNone);
+            };
+            // SAFETY: the caller guarantees that nothing can write to the mint's data.
+            token_account_space(unsafe { mint.read_held_data() })
         }
 
         #[inline(always)]
@@ -252,8 +257,8 @@ pub mod mint {
         A: ToUncheckedAccount + NaclacAccount + ConstraintTarget<Mint>,
     {
         #[inline(always)]
-        fn space(_args: &Args) -> usize {
-            82
+        unsafe fn space(_args: &Args) -> core::result::Result<usize, NaclacError> {
+            Ok(82)
         }
 
         #[inline(always)]

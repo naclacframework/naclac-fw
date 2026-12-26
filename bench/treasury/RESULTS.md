@@ -11,7 +11,7 @@ The raw numbers, as machine-readable JSON, are in [results.json](results.json).
 
 ## How the numbers were produced
 
-- CI run: `Bench` workflow, run 50413189878, commit `9baf5bc` of `pending`.
+- CI run: `Bench` workflow, run 51984187704, commit `e91e127` of `pending`.
 - Every program is built one at a time with
   `cargo build-sbf --tools-version v1.58 --arch v3`, the flags `naclac build`
   passes.
@@ -30,11 +30,14 @@ The raw numbers, as machine-readable JSON, are in [results.json](results.json).
 - `resize_note` rejects a size below the account's own size. Naclac, Anchor v2
   and Quasar do that in the framework; Anchor v1 has no such check, so its
   handler does it.
+- `migrate_note` uses each framework's own `Migration` account type. Anchor v2
+  has none, so its program has one instruction fewer, which also makes its
+  `.so` smaller.
 - Anchor uses its default features, plus `no-log-ix-name`.
 
 | Framework | Source                                               | Revision                                   |
 | :-------- | :--------------------------------------------------- | :----------------------------------------- |
-| Naclac    | `naclacframework/naclac-fw`, branch `pending`        | `9baf5bcc3972340ea2c2247ecd064e2317beb380` |
+| Naclac    | `naclacframework/naclac-fw`, branch `pending`        | `e91e127db89b8cddb7db8efd8c9ab341daf1c7a4` |
 | Anchor v1 | crates.io `anchor-lang`                              | `=1.2.2`                                   |
 | Anchor v2 | `otter-sec/anchor`, branch `release-bump/2.0.0-rc.4` | `abde9c2e06048594c9d88bc6a28a8f23fa283967` |
 | Quasar    | `blueshift-gg/quasar`, branch `master`               | `b0de7db4cd271654a2dcf78807dd865e98e0b339` |
@@ -45,37 +48,39 @@ Anchor v1 uses borsh only.
 
 | Instruction            | Naclac bytemuck | Naclac wincode | Naclac borsh | Anchor v1 (borsh) |
 | :--------------------- | --------------: | -------------: | -----------: | ----------------: |
-| `create_treasury`      |           3,261 |          3,614 |        3,850 |             7,909 |
-| `add_member`           |             477 |            835 |        1,193 |             1,943 |
-| `remove_member`        |             561 |            868 |        1,619 |             2,290 |
-| `set_status`           |             451 |            801 |        1,393 |             2,077 |
-| `deposit`              |           2,450 |          2,845 |        3,398 |             5,902 |
-| `propose`              |           3,012 |          3,791 |        4,716 |             8,233 |
-| `approve`              |             878 |          1,587 |        2,330 |             3,007 |
-| `execute`              |           4,571 |          5,380 |        6,586 |            10,512 |
-| `close_proposal`       |             608 |          1,104 |        1,652 |             1,698 |
-| `init_note`            |           2,491 |          2,642 |        2,813 |             5,610 |
-| `resize_note`          |           2,111 |          2,229 |        2,427 |             3,976 |
-| `merge_notes`          |             612 |            875 |        1,222 |             2,575 |
-| **`.so` size (bytes)** |          42,840 |         55,472 |       87,624 |           264,880 |
+| `create_treasury`      |           3,278 |          3,627 |        3,869 |             7,907 |
+| `add_member`           |             468 |            831 |        1,188 |             1,947 |
+| `remove_member`        |             550 |            847 |        1,627 |             2,288 |
+| `set_status`           |             448 |            782 |        1,399 |             2,077 |
+| `deposit`              |           2,433 |          2,816 |        3,391 |             5,902 |
+| `propose`              |           3,015 |          3,777 |        4,723 |             8,231 |
+| `approve`              |             867 |          1,574 |        2,345 |             3,009 |
+| `execute`              |           4,540 |          5,338 |        6,585 |            10,516 |
+| `close_proposal`       |             542 |            774 |        1,045 |             1,698 |
+| `init_note`            |           2,493 |          2,645 |        2,819 |             5,610 |
+| `resize_note`          |           2,045 |          2,144 |        2,347 |             3,974 |
+| `merge_notes`          |             593 |            850 |        1,205 |             2,577 |
+| `migrate_note`         |           2,093 |          2,144 |        2,389 |             4,013 |
+| **`.so` size (bytes)** |          41,712 |         56,360 |       89,648 |           277,232 |
 
 ## Pinocchio runtime: Naclac against Anchor v2 and Quasar
 
 | Instruction            | Naclac bytemuck | Naclac wincode | Anchor v2 | Quasar |
 | :--------------------- | --------------: | -------------: | --------: | -----: |
-| `create_treasury`      |           2,463 |          2,871 |     2,648 |  2,537 |
-| `add_member`           |             116 |            471 |       201 |    192 |
-| `remove_member`        |             197 |            483 |       282 |    252 |
-| `set_status`           |              96 |            414 |       182 |    182 |
-| `deposit`              |           1,761 |          2,127 |     3,604 |  1,965 |
-| `propose`              |           2,200 |          2,943 |     2,344 |  2,200 |
-| `approve`              |             335 |            970 |       460 |    399 |
-| `execute`              |           3,126 |          3,887 |     5,793 |  3,592 |
-| `close_proposal`       |             107 |            600 |       201 |    155 |
-| `init_note`            |           1,824 |          1,846 |     1,979 |  1,893 |
-| `resize_note`          |           1,480 |          1,523 |     1,611 |  1,520 |
-| `merge_notes`          |             142 |            323 |       278 |    238 |
-| **`.so` size (bytes)** |          40,384 |         54,856 |    74,352 | 45,040 |
+| `create_treasury`      |           2,572 |          2,940 |     2,648 |  2,537 |
+| `add_member`           |             129 |            485 |       201 |    192 |
+| `remove_member`        |             211 |            497 |       282 |    253 |
+| `set_status`           |              99 |            430 |       182 |    183 |
+| `deposit`              |           1,778 |          2,161 |     3,604 |  1,965 |
+| `propose`              |           2,269 |          3,030 |     2,344 |  2,201 |
+| `approve`              |             353 |          1,037 |       460 |    399 |
+| `execute`              |           3,157 |          3,972 |     5,793 |  3,594 |
+| `close_proposal`       |             123 |            359 |       201 |    157 |
+| `init_note`            |           1,891 |          1,983 |     1,979 |  1,892 |
+| `resize_note`          |           1,478 |          1,523 |     1,611 |  1,518 |
+| `merge_notes`          |             158 |            396 |       278 |    238 |
+| `migrate_note`         |           1,514 |          1,649 |       n/a |  1,571 |
+| **`.so` size (bytes)** |          39,704 |         57,072 |    74,352 | 48,504 |
 
 ## What each column is
 

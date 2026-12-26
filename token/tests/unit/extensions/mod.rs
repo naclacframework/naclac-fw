@@ -70,6 +70,54 @@ fn official_mint() -> Vec<u8> {
     data
 }
 
+/// The length Token-2022 itself requires for a token account of a mint with `types`.
+fn official_account_len(types: &[ExtensionType]) -> usize {
+    let required = ExtensionType::get_required_init_account_extensions(types);
+    ExtensionType::try_calculate_account_len::<state::Account>(&required)
+        .unwrap_or_else(|_| panic!("sized extensions"))
+}
+
+#[test]
+fn a_token_account_is_sized_as_token_2022_requires_for_its_mint() {
+    let types = [
+        ExtensionType::TransferFeeConfig,
+        ExtensionType::MintCloseAuthority,
+        ExtensionType::ConfidentialTransferMint,
+        ExtensionType::DefaultAccountState,
+        ExtensionType::NonTransferable,
+        ExtensionType::InterestBearingConfig,
+        ExtensionType::PermanentDelegate,
+        ExtensionType::TransferHook,
+        ExtensionType::ConfidentialTransferFeeConfig,
+        ExtensionType::MetadataPointer,
+        ExtensionType::TokenMetadata,
+        ExtensionType::GroupPointer,
+        ExtensionType::TokenGroup,
+        ExtensionType::GroupMemberPointer,
+        ExtensionType::TokenGroupMember,
+        ExtensionType::ConfidentialMintBurn,
+        ExtensionType::ScaledUiAmount,
+        ExtensionType::Pausable,
+        ExtensionType::PermissionedBurn,
+    ];
+    for extension in types {
+        let data = mint_with(&[(extension as u16, 4)]);
+        assert!(token_account_space(&data) == Ok(official_account_len(&[extension])));
+    }
+    let entries: Vec<(u16, usize)> = types.iter().map(|&t| (t as u16, 4)).collect();
+    let all = token_account_space(&mint_with(&entries));
+    assert!(all == Ok(official_account_len(&types)));
+    assert!(token_account_space(&mint_data(key(1), 6)) == Ok(165));
+}
+
+#[test]
+fn a_token_account_is_not_sized_from_a_malformed_mint() {
+    let mut data = mint_with(&[(1, 108)]);
+    data.truncate(data.len() - 1);
+    let error = Err(NaclacError::InvalidAccountDiscriminator);
+    assert!(token_account_space(&data) == error);
+}
+
 #[test]
 fn the_extensions_of_an_official_mint_are_found_with_their_values() {
     let data = official_mint();

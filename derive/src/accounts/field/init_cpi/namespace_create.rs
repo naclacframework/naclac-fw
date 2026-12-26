@@ -23,6 +23,15 @@ pub(super) fn tokens(ctx: &InitCtx, namespace: &Namespace, create: &Create) -> T
     let signer_seeds_logic = &ctx.signer_seeds_logic;
     let system_program_idx = ctx.system_program_idx;
 
+    if let Some(space) = &ctx.init_config.space {
+        let message = format!(
+            "Naclac Error: `space` on `{}` is never read: `{}::` sets the size of the account it \
+             creates. Remove it.",
+            field.ident, namespace.name
+        );
+        return syn::Error::new_spanned(space, message).to_compile_error();
+    }
+
     let written = builtin_namespaces::written(field, namespace);
     if let Some(err) = builtin_namespaces::first_missing(create.required, &written, field) {
         return err;

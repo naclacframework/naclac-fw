@@ -73,6 +73,10 @@ pub mod token_zc {
         create_ata_idempotent::create_ata_idempotent(ctx)
     }
 
+    pub fn init_sized_vault(ctx: Context<InitSizedVault>) -> Result {
+        init_sized_vault::init_sized_vault(ctx)
+    }
+
     pub fn check_ata_constraints(ctx: Context<CheckAtaConstraints>, ata_bump: u8) -> Result {
         check_ata_constraints::check_ata_constraints(ctx, ata_bump)
     }

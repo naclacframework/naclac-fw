@@ -219,12 +219,13 @@ pub const INFORMATIONAL_MINT_EXTENSIONS: &[u16] = &[
     <crate::spl_token_group_interface::state::TokenGroupMember as Extension>::TYPE,
 ];
 
-/// Returns the first TLV entry type not in `allowed`, or `Err` on a malformed region.
-fn first_extension_outside(
+/// Returns the first TLV entry type `stop` accepts, in stored order, or `Err` on a malformed
+/// region.
+fn find_extension_type(
     data: &[u8],
     base_len: usize,
     account_type: u8,
-    allowed: &[u16],
+    mut stop: impl FnMut(u16) -> bool,
 ) -> core::result::Result<Option<u16>, NaclacError> {
     if data.len() <= EXTENSION_BASE_OFFSET {
         return Ok(None);
@@ -256,12 +257,59 @@ fn first_extension_outside(
         if value_end > tlv.len() {
             return Err(NaclacError::InvalidAccountDiscriminator);
         }
-        if !allowed.contains(&entry_type) {
+        if stop(entry_type) {
             return Ok(Some(entry_type));
         }
         offset = value_end;
     }
     Ok(None)
+}
+
+/// Returns the first TLV entry type not in `allowed`, or `Err` on a malformed region.
+fn first_extension_outside(
+    data: &[u8],
+    base_len: usize,
+    account_type: u8,
+    allowed: &[u16],
+) -> core::result::Result<Option<u16>, NaclacError> {
+    find_extension_type(data, base_len, account_type, |entry_type| {
+        !allowed.contains(&entry_type)
+    })
+}
+
+/// The bytes one TLV entry holding `Ext` takes.
+fn tlv_len<Ext: Extension>() -> usize {
+    4 + core::mem::size_of::<Ext>()
+}
+
+/// The TLV bytes Token-2022 requires on every token account of a mint that has the extension
+/// `mint_extension`.
+fn required_account_extension_len(mint_extension: u16) -> usize {
+    match mint_extension {
+        <TransferFeeConfig as Extension>::TYPE => tlv_len::<TransferFeeAmount>(),
+        <NonTransferable as Extension>::TYPE => {
+            tlv_len::<NonTransferableAccount>() + tlv_len::<ImmutableOwner>()
+        }
+        <TransferHook as Extension>::TYPE => tlv_len::<TransferHookAccount>(),
+        <PausableConfig as Extension>::TYPE => tlv_len::<PausableAccount>(),
+        _ => 0,
+    }
+}
+
+/// The length Token-2022 needs for a new token account of the mint whose data is `mint`.
+#[inline(never)]
+pub(crate) fn token_account_space(mint: &[u8]) -> core::result::Result<usize, NaclacError> {
+    let mut extensions = 0;
+    find_extension_type(mint, 82, 1, |mint_extension| {
+        extensions += required_account_extension_len(mint_extension);
+        false
+    })?;
+    Ok(if extensions == 0 {
+        EXTENSION_BASE_OFFSET
+    } else {
+        // The account type byte comes before the TLV entries.
+        EXTENSION_BASE_OFFSET + 1 + extensions
+    })
 }
 
 fn read_first_extension_outside<A: NaclacAccount + ToUncheckedAccount + Owner>(

@@ -87,7 +87,8 @@ impl PluginInit<'_> {
 
                 let __init_args = #args;
                 let __owner = #init::owner(&__init_args).map_err(|e| e.err(#idx))?;
-                let __space = #init::space(&__init_args);
+                // SAFETY: the fields are still being loaded, so nothing refers to their data.
+                let __space = unsafe { #init::space(&__init_args) }.map_err(|e| e.err(#idx))?;
                 let __payer_info = naclac_lang::prelude::ToUncheckedAccount::to_unchecked_account(#payer_ref);
 
                 #[cfg(feature = "solana")]

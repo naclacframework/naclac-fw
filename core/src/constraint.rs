@@ -17,7 +17,13 @@ pub trait AccountConstraint<A> {
 /// Constraint that also creates the account via the system program for `init`
 /// / `init_if_needed`, using `space` and `owner`, then calling `initialize`.
 pub trait AccountConstraintInit<A>: AccountConstraint<A> {
-    fn space(args: &Self::Args<'_>) -> usize;
+    /// The length the account is created with.
+    ///
+    /// # Safety
+    ///
+    /// It may read another account's data while a wrapper holds that data borrowed, so no
+    /// reference that can write to an account in `args` may be live.
+    unsafe fn space(args: &Self::Args<'_>) -> core::result::Result<usize, NaclacError>;
 
     fn owner(args: &Self::Args<'_>) -> core::result::Result<Address, NaclacError>;
 

@@ -10,7 +10,7 @@ use {
             InterfaceAccount, NaclacAccount, ToUncheckedAccount, ASSOCIATED_TOKEN_PROGRAM_ID,
             SYSTEM_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
         },
-        test_support::{account, key, mint_data, program, token_account_data},
+        test_support::{account, key, mint_data, program, token_account_data, with_extensions},
         token::{Mint, TokenAccount},
     },
     naclac_core::constraint::{
@@ -214,9 +214,14 @@ fn a_mint_constraint_rejects_a_multisig_that_reads_as_a_match() {
 #[test]
 fn init_allocates_the_base_length_under_the_named_token_program() {
     let space = <TokenRules as AccountConstraintInit<UncheckedAccount>>::space;
-    assert!(space(&token::Args::default()) == 165);
+    // SAFETY: nothing else refers to the test accounts' data.
+    assert!(unsafe { space(&matching_token_args()) } == Ok(165));
+    // SAFETY: as above.
+    let no_mint = unsafe { space(&token::Args::default()) };
+    assert!(no_mint == Err(NaclacError::ConstraintAccountIsNone));
     let space = <MintRules as AccountConstraintInit<UncheckedAccount>>::space;
-    assert!(space(&mint::Args::default()) == 82);
+    // SAFETY: as above.
+    assert!(unsafe { space(&mint::Args::default()) } == Ok(82));
 
     let token_owner = <TokenRules as AccountConstraintInit<UncheckedAccount>>::owner;
     let mint_owner = <MintRules as AccountConstraintInit<UncheckedAccount>>::owner;
@@ -233,6 +238,18 @@ fn init_allocates_the_base_length_under_the_named_token_program() {
     let args = mint::Args::default().token_program(program(key(3)));
     assert!(mint_owner(&args) == mismatch);
     assert!(mint_owner(&mint::Args::default()) == mismatch);
+}
+
+#[test]
+fn init_sizes_a_token_account_while_its_mint_is_held_for_writing() {
+    let base = mint_data(key(1), 6);
+    let data = with_extensions(base, 1, &[(1, &[0u8; 108])]);
+    let mint = account(key(1), TOKEN_2022_PROGRAM_ID, &data);
+    let _held = InterfaceAccount::<Mint>::try_from_mut(&mint, 0).unwrap();
+    let args = token::Args::default().mint(mint);
+    let space = <TokenRules as AccountConstraintInit<UncheckedAccount>>::space;
+    // SAFETY: the wrapper holds the mint but no reference into its data is live.
+    assert!(unsafe { space(&args) } == Ok(178));
 }
 
 #[test]

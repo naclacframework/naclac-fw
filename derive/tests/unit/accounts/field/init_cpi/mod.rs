@@ -116,6 +116,27 @@ fn an_associated_token_account_is_created_through_its_constraint() {
 }
 
 #[test]
+fn space_is_refused_on_an_account_a_namespace_creates() {
+    for keys in [
+        "mint::decimals = 6, mint::authority = owner",
+        "token::mint = mint, token::authority = owner",
+        "associated_token::mint = mint, associated_token::authority = owner",
+    ] {
+        let generated = init_code(&format!(
+            "#[account(init, payer = payer, space = 200, {keys})] made: Account<Made>,
+             mint: Account<Mint>,
+             owner: Signer,
+             #[account(mut)] payer: Signer,
+             token_program: Program<Token>,
+             associated_token_program: Program<AssociatedToken>,
+             system_program: Program<System>"
+        ));
+        assert!(generated.contains("compile_error!"), "{generated}");
+        assert!(generated.contains("`space`on`made`isneverread"), "{generated}");
+    }
+}
+
+#[test]
 fn an_init_field_must_be_empty_and_an_init_if_needed_field_need_not() {
     let created = mint_init_code("init");
     let maybe_created = mint_init_code("init_if_needed");

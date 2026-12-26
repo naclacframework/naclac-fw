@@ -4,6 +4,7 @@ use token_zc_client::{
     instructions::{
         build_check_remaining_vaults, build_check_remaining_vaults_unchecked,
         CheckRemainingVaultsAccounts, CheckRemainingVaultsUncheckedAccounts,
+        build_init_sized_vault, InitSizedVaultAccounts,
         build_check_ata_constraints, build_check_mint_freeze_authority, build_check_vault_constraints, build_check_vault_unchecked,
         build_check_vault_program, build_create_ata, build_create_ata_idempotent, build_create_mint,
         build_create_mint_with_freeze, build_init_mint_authority, build_mint_to_vault,
@@ -937,4 +938,72 @@ fn check_ata_constraints_validates_mint_authority_and_pda_bump() {
     // (owner, token_program, mint) — must still be rejected on the address
     // recomputation, same `ConstraintSeeds` (6) -> 10206.
     assert_custom_code(spoofed_result, 10206);
+}
+
+/// An initialized 6-decimal mint, followed by zero-valued extensions of the given
+/// `(type, value length)`.
+fn mint_bytes_with(extensions: &[(u16, usize)]) -> Vec<u8> {
+    let mut data = vec![0u8; 82];
+    data[0] = 1;
+    data[44] = 6;
+    data[45] = 1;
+    if extensions.is_empty() {
+        return data;
+    }
+    data.resize(165, 0);
+    data.push(1);
+    for &(extension_type, len) in extensions {
+        data.extend_from_slice(&extension_type.to_le_bytes());
+        data.extend_from_slice(&(len as u16).to_le_bytes());
+        data.resize(data.len() + len, 0);
+    }
+    data
+}
+
+#[test]
+fn a_token_account_is_created_at_the_length_its_mint_requires() {
+    let provider = setup();
+    let transfer_fee = (1, 108);
+    let non_transferable = (9, 0);
+    let transfer_hook = (14, 64);
+    let metadata_pointer = (18, 64);
+    let pausable = (26, 33);
+    let all = [transfer_fee, non_transferable, transfer_hook, pausable];
+    let cases: [(Address, &[(u16, usize)], usize); 8] = [
+        (TOKEN_PROGRAM_ID, &[], 165),
+        (TOKEN_2022_PROGRAM_ID, &[], 165),
+        (TOKEN_2022_PROGRAM_ID, &[metadata_pointer], 165),
+        (TOKEN_2022_PROGRAM_ID, &[transfer_fee], 178),
+        (TOKEN_2022_PROGRAM_ID, &[non_transferable], 174),
+        (TOKEN_2022_PROGRAM_ID, &[transfer_hook], 171),
+        (TOKEN_2022_PROGRAM_ID, &[pausable], 170),
+        (TOKEN_2022_PROGRAM_ID, &all, 195),
+    ];
+
+    for (token_program, extensions, expected_len) in cases {
+        let mint = Keypair::new().address();
+        provider
+            .set_account(&mint, mint_bytes_with(extensions), &token_program, 10_000_000)
+            .expect("set_account for the mint should succeed");
+        let (sized_vault, _) =
+            Address::find_program_address(&[b"sized_vault", mint.as_ref()], &PROGRAM_ID);
+
+        build_init_sized_vault(
+            &provider,
+            PROGRAM_ID,
+            InitSizedVaultAccounts {
+                payer: provider.payer.address(),
+                mint,
+                sized_vault,
+                token_program,
+                system_program: Address::default(),
+            },
+        )
+        .send_and_confirm()
+        .unwrap_or_else(|e| panic!("init of a vault for {extensions:?} failed: {e:?}"));
+
+        let data = provider.get_account_data(&sized_vault).expect("the vault should exist");
+        assert_eq!(data.len(), expected_len, "vault length for {extensions:?}");
+        assert_eq!(data[108], 1, "the vault should be initialized for {extensions:?}");
+    }
 }

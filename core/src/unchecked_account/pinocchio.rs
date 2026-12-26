@@ -52,6 +52,20 @@ impl UncheckedAccount {
         self.view.executable()
     }
 
+    /// The account's data, read without a borrow check, so also while a wrapper holds it
+    /// borrowed.
+    ///
+    /// # Safety
+    ///
+    /// No reference that can write to the data may be live, and nothing may write to it, while
+    /// the slice is in use.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub unsafe fn read_held_data(&self) -> &[u8] {
+        // SAFETY: the caller guarantees that no reference can write to the data.
+        unsafe { self.view.borrow_unchecked() }
+    }
+
     /// The account's data, read without taking a borrow. Fails if it is mutably borrowed.
     ///
     /// # Safety
