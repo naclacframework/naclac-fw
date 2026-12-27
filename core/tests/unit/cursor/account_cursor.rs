@@ -191,10 +191,10 @@ fn the_slow_path_names_both_slots_of_every_repeat() {
     let input = input(&MIXED);
     let walk =
         |mutable: &[usize], unique: &[usize]| input.walk_slow(input.cursor(7), mutable, unique);
-    for slot in 0..MIXED.len() {
+    for (slot, kind) in MIXED.iter().enumerate() {
         let mutable = walk(&[slot], &[]);
         let unique = walk(&[], &[slot]);
-        let is_repeat = matches!(MIXED[slot], Repeat(_));
+        let is_repeat = matches!(kind, Repeat(_));
         let repeats_it = |other: &Slot| matches!(other, Repeat(s) if *s as usize == slot);
         let involved = is_repeat || MIXED.iter().any(repeats_it);
         assert!(mutable.is_err() == involved);

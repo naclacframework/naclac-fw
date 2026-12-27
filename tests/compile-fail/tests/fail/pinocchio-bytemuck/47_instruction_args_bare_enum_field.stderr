@@ -14,12 +14,12 @@ help: the trait `Pod` is not implemented for `Mode`
    = help: the following other types implement trait `Pod`:
              ()
              Args
+             DefaultAccountState
              FixedString<N>
              FixedVec<T, N>
              ImmutableOwner
              InterestBearingConfig
              ManuallyDrop<T>
-             MaybeNull<T>
            and $N others
    = note: required for `Mode` to implement `ZcField`
 note: required by a bound in `assert_impl`
@@ -46,9 +46,9 @@ help: the trait `naclac_lang::prelude::PodValidate` is not implemented for `Mode
              Args
              FixedString<N>
              FixedVec<T, N>
+             Mint
              Opt<T>
              TokenAccount
              ZcStorage<E, SIZE>
              [T; N]
-             f32
            and $N others

@@ -125,8 +125,10 @@ impl Loaded {
         }
     }
 
-    /// The runtime's list: both accounts, then the account each repeat names.
+    /// The runtime's list: both accounts, then the account each repeat names. Writes the repeats'
+    /// own records too, so that the two always agree.
     fn list(&mut self, repeats: Repeats) -> [AccountView; 4] {
+        self.repeats = [repeats.0[0] as u64, repeats.0[1] as u64];
         let start = self as *mut Loaded as *mut u8;
         let address = |slot: u8| {
             // SAFETY: both offsets are inside `self`, which outlives the list.
@@ -300,7 +302,6 @@ fn prove_an_optional_field_takes_only_a_repeat_of_the_program_id() {
 fn check_forbidden_repeat(repeat: usize) {
     let repeats = Repeats::any();
     let mut loaded = Loaded::any(repeats);
-    loaded.repeats = [repeats.0[0] as u64, repeats.0[1] as u64];
     let list = loaded.list(repeats);
     let mut_mask: [u64; 4] = kani::any();
     let unique_mask: [u64; 4] = kani::any();
@@ -358,6 +359,12 @@ fn prove_the_slow_path_checks_both_repeats_of_one_walk() {
         !is_program(loaded.account(named)) && (mutable || unique)
     };
     let expected = forbidden(0) || forbidden(1);
+    let last = list[1].account_ptr() as *mut RuntimeAccount;
+    for repeat in 0..2 {
+        // SAFETY: both repeats are laid out behind the second account.
+        let marker = unsafe { AccountCursor::repeat_marker(last, 1, repeat + 2) };
+        assert!(marker == repeats.0[repeat], "a repeat's record must be read back");
+    }
 
     // SAFETY: the list has four entries, laid out behind `loaded`'s records.
     let result = unsafe { at_repeat(&list).finish_walk_slow(&[], 4, &mut_mask, &unique_mask) };
@@ -376,8 +383,8 @@ fn prove_the_slow_path_rejects_a_marker_that_names_no_earlier_slot() {
     let mut loaded = Loaded::any(repeats);
     let marker: u8 = kani::any();
     kani::assume(marker >= 2);
-    loaded.repeats[0] = marker as u64;
     let list = loaded.list(repeats);
+    loaded.repeats[0] = marker as u64;
     let cursor = at_repeat(&list);
     // SAFETY: the list has at least three entries, laid out behind `loaded`'s records.
     let result = unsafe { cursor.finish_walk_slow(&[], 3, &kani::any(), &kani::any()) };

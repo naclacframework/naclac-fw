@@ -12,12 +12,12 @@ help: the trait `Pod` is not implemented for `Mode`
    = help: the following other types implement trait `Pod`:
              ()
              Address
-             ApplyPendingBalanceData
-             BatchedGroupedCiphertext2HandlesValidityProofContext
-             BatchedGroupedCiphertext2HandlesValidityProofData
-             BatchedGroupedCiphertext3HandlesValidityProofContext
-             BatchedGroupedCiphertext3HandlesValidityProofData
-             BatchedRangeProofContext
+             DefaultAccountState
+             FixedString<N>
+             FixedVec<T, N>
+             ImmutableOwner
+             InterestBearingConfig
+             Log
            and $N others
 note: required by a bound in `_::{closure#0}::check::assert_impl`
   --> tests/fail/solana-bytemuck/49_event_bare_enum_field.rs:9:1
@@ -70,12 +70,12 @@ help: the trait `Pod` is not implemented for `Mode`
    = help: the following other types implement trait `Pod`:
              ()
              Address
-             ApplyPendingBalanceData
-             BatchedGroupedCiphertext2HandlesValidityProofContext
-             BatchedGroupedCiphertext2HandlesValidityProofData
-             BatchedGroupedCiphertext3HandlesValidityProofContext
-             BatchedGroupedCiphertext3HandlesValidityProofData
-             BatchedRangeProofContext
+             DefaultAccountState
+             FixedString<N>
+             FixedVec<T, N>
+             ImmutableOwner
+             InterestBearingConfig
+             Log
            and $N others
    = note: required for `Mode` to implement `ZcField`
 note: required by a bound in `_::{closure#0}::assert_impl`
