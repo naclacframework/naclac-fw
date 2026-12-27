@@ -30,7 +30,7 @@ pub struct TokenMetadataInitializeParams {
 
 /// Initializes `TokenMetadata` on an allocated, rent-exempt account after
 /// `initialize_mint(_signed)`.
-fninitialize_token_metadata(
+fn initialize_token_metadata(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -50,7 +50,7 @@ fninitialize_token_metadata(
 }
 
 #[inline(never)]
-fninitialize_token_metadata_signed(
+fn initialize_token_metadata_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -82,7 +82,7 @@ fninitialize_token_metadata_signed(
 }
 
 /// Sets or replaces a base field or `Field::Key` entry in `TokenMetadata`.
-fnupdate_token_metadata_field(
+fn update_token_metadata_field(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -93,7 +93,7 @@ fnupdate_token_metadata_field(
 }
 
 #[inline(never)]
-fnupdate_token_metadata_field_signed(
+fn update_token_metadata_field_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -115,7 +115,7 @@ fnupdate_token_metadata_field_signed(
 }
 
 /// Removes a key from `additional_metadata` (errors if absent when `idempotent` is `false`).
-fnremove_token_metadata_key(
+fn remove_token_metadata_key(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -126,7 +126,7 @@ fnremove_token_metadata_key(
 }
 
 #[inline(never)]
-fnremove_token_metadata_key_signed(
+fn remove_token_metadata_key_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -148,7 +148,7 @@ fnremove_token_metadata_key_signed(
 }
 
 /// Updates `TokenMetadata`'s update authority (`None` removes it permanently).
-fnupdate_token_metadata_authority(
+fn update_token_metadata_authority(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     current_authority: CpiHandle<'_>,
@@ -158,7 +158,7 @@ fnupdate_token_metadata_authority(
 }
 
 #[inline(never)]
-fnupdate_token_metadata_authority_signed(
+fn update_token_metadata_authority_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     current_authority: CpiHandle<'_>,
@@ -181,7 +181,7 @@ fnupdate_token_metadata_authority_signed(
 }
 
 /// Emits `TokenMetadata` as return data, optionally sliced to `[start, end)`. No signer needed.
-fnemit_token_metadata(
+fn emit_token_metadata(
     program: CpiHandle<'_>,
     metadata: CpiHandle<'_>,
     start: Option<u64>,

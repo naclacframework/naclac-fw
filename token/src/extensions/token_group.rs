@@ -21,7 +21,7 @@ impl Extension for spl_token_group_interface::state::TokenGroupMember {
 
 /// Initializes a `TokenGroup` on an allocated, rent-exempt account after
 /// `initialize_mint(_signed)`.
-fninitialize_token_group(
+fn initialize_token_group(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
     mint: CpiHandle<'_>,
@@ -41,7 +41,7 @@ fninitialize_token_group(
 }
 
 #[inline(never)]
-fninitialize_token_group_signed(
+fn initialize_token_group_signed(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
     mint: CpiHandle<'_>,
@@ -77,7 +77,7 @@ fninitialize_token_group_signed(
 }
 
 /// Updates a `TokenGroup`'s max member count (fails if below current member count).
-fnupdate_token_group_max_size(
+fn update_token_group_max_size(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -87,7 +87,7 @@ fnupdate_token_group_max_size(
 }
 
 #[inline(never)]
-fnupdate_token_group_max_size_signed(
+fn update_token_group_max_size_signed(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -105,7 +105,7 @@ fnupdate_token_group_max_size_signed(
 }
 
 /// Updates a `TokenGroup`'s update authority (`None` removes it permanently).
-fnupdate_token_group_authority(
+fn update_token_group_authority(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
     current_authority: CpiHandle<'_>,
@@ -115,7 +115,7 @@ fnupdate_token_group_authority(
 }
 
 #[inline(never)]
-fnupdate_token_group_authority_signed(
+fn update_token_group_authority_signed(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
     current_authority: CpiHandle<'_>,
@@ -156,7 +156,7 @@ pub struct TokenGroupMemberInitializeAccounts<'a> {
 
 /// Initializes a `TokenGroupMember` on an allocated, rent-exempt account after
 /// `initialize_mint(_signed)` and `initialize_token_group`.
-fninitialize_token_group_member(
+fn initialize_token_group_member(
     program: CpiHandle<'_>,
     accounts: TokenGroupMemberInitializeAccounts<'_>,
 ) -> Result<()> {
@@ -164,7 +164,7 @@ fninitialize_token_group_member(
 }
 
 #[inline(never)]
-fninitialize_token_group_member_signed(
+fn initialize_token_group_member_signed(
     program: CpiHandle<'_>,
     accounts: TokenGroupMemberInitializeAccounts<'_>,
     signer_seeds: &[CpiSigner<'_, '_>],

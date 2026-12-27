@@ -10,7 +10,7 @@ use {
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Result},
 };
 
-pub(crate) fnclose_account(
+pub(crate) fn close_account(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,
     destination: CpiHandleMut<'_>,
@@ -20,7 +20,7 @@ pub(crate) fnclose_account(
 }
 
 #[inline(never)]
-pub(crate) fnclose_account_signed(
+pub(crate) fn close_account_signed(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,
     destination: CpiHandleMut<'_>,

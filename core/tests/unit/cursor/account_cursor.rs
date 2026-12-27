@@ -2,7 +2,11 @@
 
 use {
     super::{AccountCursor, STATIC_ACCOUNT_DATA},
-    crate::cursor::{account_header_check, mut_mask_set_bit, MAX_ACCOUNT_ENTRIES, NON_DUP_MARKER},
+    crate::{
+        cursor::{account_header_check, mut_mask_set_bit, MAX_ACCOUNT_ENTRIES, NON_DUP_MARKER},
+        error::NaclacError,
+        prelude::{Address, ProgramError},
+    },
     alloc::{boxed::Box, vec, vec::Vec},
     core::mem::{size_of, MaybeUninit},
     pinocchio::account::AccountView,
@@ -61,4 +65,32 @@ fn a_duplicate_of_a_read_only_slot_is_accepted_fast_whatever_other_slots_are_mut
         let other_mut: Vec<usize> = (0..=255).filter(|&s| s != dup_of as usize).collect();
         assert!(dup_fast_accepts(dup_of, &other_mut));
     }
+}
+
+/// Walks one declared mutable account at the zero address, then a trailing repeat of it.
+fn walk_a_trailing_repeat_of_a_mutable_slot(program_id: [u8; 32]) -> Result<(), ProgramError> {
+    let mut input = input_with_trailing_dup(1, 0);
+    let mut lookup = vec![MaybeUninit::<AccountView>::uninit(); 2];
+    let program_id: &'static Address = Box::leak(Box::new(Address::new_from_array(program_id)));
+    let declared = mut_mask_set_bit([0u64; 4], 0);
+    let (expected, mask) = account_header_check(false, false, false);
+    unsafe {
+        AccountCursor::new(
+            input.as_mut_ptr() as *mut u8,
+            lookup.as_mut_ptr() as *mut AccountView,
+            program_id,
+        )
+        .finish_walk_slow(&[(expected, mask, false)], 2, &declared, &declared)
+    }
+}
+
+#[test]
+fn a_trailing_repeat_of_a_mutable_slot_is_reported_at_the_declared_slot() {
+    let result = walk_a_trailing_repeat_of_a_mutable_slot([7; 32]);
+    assert!(result == Err(NaclacError::ConstraintDuplicateMutableAccount.err(0)));
+}
+
+#[test]
+fn a_trailing_repeat_of_the_program_id_is_not_reported() {
+    assert!(walk_a_trailing_repeat_of_a_mutable_slot([0; 32]).is_ok());
 }

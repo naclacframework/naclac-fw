@@ -348,7 +348,7 @@ fn an_optional_account_of_a_group_is_saved_when_present() {
 fn a_list_after_a_group_may_not_repeat_a_mutable_account_of_the_group() {
     let fixture = Fixture::new();
     let error = failure(fixture.audit(None, &[fixture.vault]));
-    assert_eq!(error, InstructionError::Custom(10_325));
+    assert_eq!(error, InstructionError::Custom(10_125));
 }
 
 #[test]

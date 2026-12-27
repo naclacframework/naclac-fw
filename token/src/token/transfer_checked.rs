@@ -17,7 +17,7 @@ pub(crate) struct CheckedTransferParams {
     pub decimals: u8,
 }
 
-pub(crate) fntransfer_checked(
+pub(crate) fn transfer_checked(
     program: CpiHandle<'_>,
     from: CpiHandleMut<'_>,
     mint: CpiHandle<'_>,
@@ -38,7 +38,7 @@ pub(crate) fntransfer_checked(
 }
 
 #[inline(never)]
-pub(crate) fntransfer_checked_signed(
+pub(crate) fn transfer_checked_signed(
     program: CpiHandle<'_>,
     from: CpiHandleMut<'_>,
     mint: CpiHandle<'_>,

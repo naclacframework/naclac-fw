@@ -9,7 +9,7 @@ use {
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Result},
 };
 
-pub(crate) fnrevoke(
+pub(crate) fn revoke(
     program: CpiHandle<'_>,
     source: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
@@ -18,7 +18,7 @@ pub(crate) fnrevoke(
 }
 
 #[inline(never)]
-pub(crate) fnrevoke_signed(
+pub(crate) fn revoke_signed(
     program: CpiHandle<'_>,
     source: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,

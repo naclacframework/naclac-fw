@@ -10,7 +10,7 @@ use {
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Result},
 };
 
-pub(crate) fnthaw_account(
+pub(crate) fn thaw_account(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,
     mint: CpiHandle<'_>,
@@ -20,7 +20,7 @@ pub(crate) fnthaw_account(
 }
 
 #[inline(never)]
-pub(crate) fnthaw_account_signed(
+pub(crate) fn thaw_account_signed(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,
     mint: CpiHandle<'_>,

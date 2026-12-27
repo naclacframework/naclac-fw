@@ -99,56 +99,6 @@ pub(super) fn unique_mask_body(shared: &Shared) -> TokenStream {
     slot_mask_body(shared, |field| !field.is_dup && !field.is_alias)
 }
 
-/// Rejects trailing accounts duplicating a declared mutable non-alias slot.
-/// Pinocchio enforces this via cursor duplicate markers instead.
-fn remaining_dup_check(shared: &Shared) -> TokenStream {
-    if shared.remaining.is_none() {
-        return quote! {};
-    }
-    let n_declared_accounts = shared.fields.len();
-    let items: Vec<TokenStream> = shared
-        .fields
-        .iter()
-        .filter(|f| f.is_mut && !f.is_alias)
-        .map(|f| {
-            let name = f.access();
-            let compare = quote! {
-                let __rem_addr = naclac_lang::prelude::ToAddress::address(__rem_acc);
-                if naclac_lang::prelude::ToAddress::address(__decl) == __rem_addr {
-                    return Err(naclac_lang::prelude::NaclacError::ConstraintDuplicateMutableAccount.err(__rem_check_idx));
-                }
-            };
-            if f.is_optional {
-                quote! {
-                    if let Some(__decl) = &__me.#name {
-                        #compare
-                    }
-                }
-            } else {
-                quote! {
-                    {
-                        let __decl = &__me.#name;
-                        #compare
-                    }
-                }
-            }
-        })
-        .collect();
-    if items.is_empty() {
-        quote! {}
-    } else {
-        quote! {
-            {
-                let mut __rem_check_idx = #n_declared_accounts;
-                for __rem_acc in remaining_accounts {
-                    #(#items)*
-                    __rem_check_idx += 1;
-                }
-            }
-        }
-    }
-}
-
 fn loadable_impl(shared: &Shared, cfg: &TokenStream, variant: &Variant) -> TokenStream {
     let struct_name = shared.struct_name;
     let (_, ty_generics, where_clause) = shared.generics.split_for_impl();
@@ -160,7 +110,6 @@ fn loadable_impl(shared: &Shared, cfg: &TokenStream, variant: &Variant) -> Token
     let struct_instantiation = shared.struct_instantiation();
     let relational_checks = &shared.relational_checks;
     let created_flag_decls = crate::accounts::field::checks::created_flag_decls(shared.fields);
-    let remaining_dup_check = remaining_dup_check(shared);
     let remaining_build = super::remaining::build(shared, &quote! { remaining_accounts });
     let remaining_accounts_decl = if shared.remaining.is_some() {
         quote! { let remaining_accounts = &accounts[#n_declared_accounts..]; }
@@ -197,7 +146,6 @@ fn loadable_impl(shared: &Shared, cfg: &TokenStream, variant: &Variant) -> Token
                 #remaining_accounts_decl
                 #remaining_build
                 let mut __me = Self { #(#struct_instantiation),* };
-                #remaining_dup_check
                 #(#relational_checks)*
                 #loaded_result
             }

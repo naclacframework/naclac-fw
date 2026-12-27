@@ -19,7 +19,7 @@ pub enum AuthorityType {
     CloseAccount,
 }
 
-pub(crate) fnset_authority(
+pub(crate) fn set_authority(
     program: CpiHandle<'_>,
     account_or_mint: CpiHandleMut<'_>,
     current_authority: CpiHandle<'_>,
@@ -37,7 +37,7 @@ pub(crate) fnset_authority(
 }
 
 #[inline(never)]
-pub(crate) fnset_authority_signed(
+pub(crate) fn set_authority_signed(
     program: CpiHandle<'_>,
     account_or_mint: CpiHandleMut<'_>,
     current_authority: CpiHandle<'_>,

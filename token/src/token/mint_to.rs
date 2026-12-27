@@ -9,7 +9,7 @@ use {
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Result},
 };
 
-pub(crate) fnmint_to(
+pub(crate) fn mint_to(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     to: CpiHandleMut<'_>,
@@ -20,7 +20,7 @@ pub(crate) fnmint_to(
 }
 
 #[inline(never)]
-pub(crate) fnmint_to_signed(
+pub(crate) fn mint_to_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     to: CpiHandleMut<'_>,

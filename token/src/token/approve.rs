@@ -10,7 +10,7 @@ use {
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Result},
 };
 
-pub(crate) fnapprove(
+pub(crate) fn approve(
     program: CpiHandle<'_>,
     to: CpiHandleMut<'_>,
     delegate: CpiHandle<'_>,
@@ -21,7 +21,7 @@ pub(crate) fnapprove(
 }
 
 #[inline(never)]
-pub(crate) fnapprove_signed(
+pub(crate) fn approve_signed(
     program: CpiHandle<'_>,
     to: CpiHandleMut<'_>,
     delegate: CpiHandle<'_>,

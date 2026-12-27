@@ -10,7 +10,7 @@ use {
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Result},
 };
 
-pub(crate) fnburn(
+pub(crate) fn burn(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     from: CpiHandleMut<'_>,
@@ -21,7 +21,7 @@ pub(crate) fnburn(
 }
 
 #[inline(never)]
-pub(crate) fnburn_signed(
+pub(crate) fn burn_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     from: CpiHandleMut<'_>,
