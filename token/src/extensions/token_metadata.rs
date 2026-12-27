@@ -3,11 +3,11 @@
 //! `UpdateField` and `RemoveKey` resize the metadata account in place without a payer, so it must
 //! be pre-funded for rent exemption at its maximum size.
 
+pub use spl_token_metadata_interface::state::Field;
 use {
     super::Token2022Program,
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Result, String},
 };
-pub use spl_token_metadata_interface::state::Field;
 
 /// Borsh-serializes `data` with its `SPL_DISCRIMINATOR_SLICE` without `TokenMetadataInstruction`'s
 /// `.unwrap()`, avoiding `core::fmt` in on-chain binaries.

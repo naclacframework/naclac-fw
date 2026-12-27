@@ -44,12 +44,12 @@ pub mod prelude {
 
     #[cfg(any(feature = "solana", feature = "pinocchio"))]
     pub use crate::extensions::{
-        CpiGuard, DefaultAccountState, DefaultAccountStateCpi, Extension, Field, GroupMemberPointer,
-        GroupMemberPointerCpi, GroupPointer, GroupPointerCpi, ImmutableOwner, ImmutableOwnerCpi,
-        InterestBearingConfig, InterestBearingMintCpi, MemoTransfer, MemoTransferCpi,
-        MetadataPointer, MetadataPointerCpi, MintCloseAuthority, MintCloseAuthorityCpi,
-        NonTransferable, NonTransferableAccount, NonTransferableCpi, PausableAccount,
-        PausableConfig, PausableCpi, PermanentDelegate, PermanentDelegateCpi,
+        CpiGuard, DefaultAccountState, DefaultAccountStateCpi, Extension, Field,
+        GroupMemberPointer, GroupMemberPointerCpi, GroupPointer, GroupPointerCpi, ImmutableOwner,
+        ImmutableOwnerCpi, InterestBearingConfig, InterestBearingMintCpi, MemoTransfer,
+        MemoTransferCpi, MetadataPointer, MetadataPointerCpi, MintCloseAuthority,
+        MintCloseAuthorityCpi, NonTransferable, NonTransferableAccount, NonTransferableCpi,
+        PausableAccount, PausableConfig, PausableCpi, PermanentDelegate, PermanentDelegateCpi,
         PermissionedBurnCheckedParams, PermissionedBurnConfig, PermissionedBurnCpi,
         ScaledUiAmountConfig, ScaledUiAmountCpi, Token2022Program, TokenGroupCpi,
         TokenGroupMemberInitializeAccounts, TokenInterfaceAccountExtensions, TokenMetadataCpi,

@@ -5,7 +5,9 @@ use crate::prelude::vec;
 #[cfg(not(feature = "pinocchio"))]
 use crate::wrappers::ToAddress;
 use {
-    super::{ceil_div_u128, read_optional_address, read_u16, read_u64, Extension, Token2022Program},
+    super::{
+        ceil_div_u128, read_optional_address, read_u16, read_u64, Extension, Token2022Program,
+    },
     crate::prelude::{
         Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Pod, Result, Zeroable,
     },

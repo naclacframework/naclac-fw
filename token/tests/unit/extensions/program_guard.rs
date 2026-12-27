@@ -87,9 +87,7 @@ fn the_mint_updates_are_guarded() {
     guarded(|p| p.resume_mint(writable(mint), readonly(authority)));
     guarded(|p| p.transfer_hook_update(writable(mint), readonly(authority), Some(&a)));
     guarded(|p| p.set_transfer_fee(writable(mint), readonly(authority), 100, 1_000));
-    guarded(|p| {
-        p.update_scaled_ui_amount_multiplier(writable(mint), readonly(authority), 2.0, 10)
-    });
+    guarded(|p| p.update_scaled_ui_amount_multiplier(writable(mint), readonly(authority), 2.0, 10));
 }
 
 #[test]

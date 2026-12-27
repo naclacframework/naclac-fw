@@ -99,9 +99,7 @@ fn every_method_rejects_a_wrong_system_or_token_program() {
         assert!(ata.create_signed(accounts!(), &[]) == refused);
         assert!(ata.create_idempotent(accounts!()) == refused);
         assert!(ata.create_idempotent_signed(accounts!(), &[]) == refused);
-        assert!(
-            ata.create_idempotent_with_extra_accounts_signed(accounts!(), &[], &[]) == refused
-        );
+        assert!(ata.create_idempotent_with_extra_accounts_signed(accounts!(), &[], &[]) == refused);
     }
 }
 
@@ -150,9 +148,7 @@ fn the_program_wrapper_methods_run() {
     assert!(ata.create_signed(accounts!(), &[]) == Ok(()));
     assert!(ata.create_idempotent(accounts!()) == Ok(()));
     assert!(ata.create_idempotent_signed(accounts!(), &[]) == Ok(()));
-    assert!(
-        ata.create_idempotent_with_extra_accounts_signed(accounts!(), &[], &[]) == Ok(())
-    );
+    assert!(ata.create_idempotent_with_extra_accounts_signed(accounts!(), &[], &[]) == Ok(()));
 }
 
 #[cfg(not(feature = "pinocchio"))]

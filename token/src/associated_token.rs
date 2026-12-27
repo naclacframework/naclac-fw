@@ -255,7 +255,7 @@ pub(crate) fn create_idempotent_with_extra_accounts_signed(
         let ix_accounts = &ix_accounts_all[..extra_len + 6];
 
         let instruction = ::pinocchio::instruction::InstructionView {
-            program_id: &::pinocchio_associated_token_account::ID,
+            program_id: program.info.view.address(),
             accounts: ix_accounts,
             data: &[CREATE_IDEMPOTENT],
         };
