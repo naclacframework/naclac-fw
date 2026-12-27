@@ -16,6 +16,8 @@ use {
 const ID: u64 = 7;
 const BALANCE: u64 = 5_000_000;
 const AMOUNT: u64 = 1_000_000;
+/// The most two instructions of one program may differ by in finding their handler.
+const DISPATCH_CU: u64 = 50;
 
 type Outcome = Result<NaclacTransactionMetadata, NaclacClientError>;
 
@@ -210,6 +212,33 @@ fn a_grouped_instruction_writes_what_the_flat_one_writes() {
     grouped
         .read(BALANCE - 2 * AMOUNT)
         .expect("both payments should be taken from the balance");
+}
+
+#[test]
+fn a_grouped_instruction_costs_what_the_flat_one_costs() {
+    let flat = Fixture::new();
+    let grouped = Fixture::new();
+    for payment in ["first", "second"] {
+        let flat_cost = flat
+            .pay_flat()
+            .expect("the flat payment should succeed")
+            .compute_units_consumed;
+        let grouped_cost = grouped
+            .pay_grouped()
+            .expect("the grouped payment should succeed")
+            .compute_units_consumed;
+        println!("{payment} payment: flat {flat_cost} CU, grouped {grouped_cost} CU");
+        assert!(
+            grouped_cost.abs_diff(flat_cost) <= DISPATCH_CU,
+            "flat {flat_cost} CU, grouped {grouped_cost} CU"
+        );
+        for fixture in [&flat, &grouped] {
+            fixture
+                .provider
+                .expire_blockhash()
+                .expect("a new blockhash should be issued");
+        }
+    }
 }
 
 #[test]

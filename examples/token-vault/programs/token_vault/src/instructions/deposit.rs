@@ -2,6 +2,7 @@ use {
     crate::{
         errors::VaultError,
         events::TokenDeposited,
+        groups::VaultTransfer,
         state::{user_account::UserAccount, vault::Vault},
     },
     naclac_lang::prelude::*,
@@ -10,68 +11,32 @@ use {
 #[derive(Accounts)]
 #[instruction(vault_id: u64)]
 pub struct Deposit {
-    #[account(mut)]
-    pub payer: Signer,
-
-    #[account(mint::token_program = token_program)]
-    pub mint: InterfaceAccount<Mint>,
-
-    #[account(
-        seeds = Vault::seeds(vault_id),
-        bump
-    )]
-    pub vault_account: Account<Vault>,
-
-    #[account(
-        mut,
-        token::mint = mint,
-        token::authority = vault_account,
-        token::token_program = token_program,
-    )]
-    pub vault_token_account: InterfaceAccount<TokenAccount>,
-
-    #[account(
-        mut,
-        token::mint = mint,
-        token::token_program = token_program,
-    )]
-    pub user_token_account: InterfaceAccount<TokenAccount>,
+    #[account(group)]
+    pub transfer: VaultTransfer,
 
     #[account(
         init_if_needed,
-        payer = payer,
-        seeds = UserAccount::seeds(vault_id, payer.address(), mint.address()),
+        payer = transfer.payer,
+        seeds = UserAccount::seeds(vault_id, transfer.payer.address(), transfer.mint.address()),
         bump
     )]
     pub user_account: Account<UserAccount>,
-
-    pub token_program: Interface<TokenInterface>,
 
     pub system_program: Program<System>,
 }
 
 pub fn deposit(ctx: Context<Deposit>, vault_id: u64, amount: u64) -> Result {
     require!(amount > 0, VaultError::ZeroAmount);
+    let transfer = &mut ctx.accounts.transfer;
     require!(
-        ctx.accounts
+        transfer
             .mint
             .first_extension_outside(INFORMATIONAL_MINT_EXTENSIONS)?
             .is_none(),
         VaultError::UnsupportedMintExtension
     );
 
-    let decimals = ctx.accounts.mint.decimals();
-
-    ctx.accounts.token_program.transfer_checked(
-        TransferCheckedAccounts {
-            from: &mut ctx.accounts.user_token_account,
-            mint: &ctx.accounts.mint,
-            to: &mut ctx.accounts.vault_token_account,
-            authority: &ctx.accounts.payer,
-        },
-        amount,
-        decimals,
-    )?;
+    transfer.take_from_user(amount)?;
 
     let user = &mut ctx.accounts.user_account;
     user.balance = user
@@ -81,15 +46,15 @@ pub fn deposit(ctx: Context<Deposit>, vault_id: u64, amount: u64) -> Result {
 
     if user.owner == Address::default() {
         user.vault_id = vault_id;
-        user.owner = ctx.accounts.payer.address();
-        user.mint = ctx.accounts.mint.address();
+        user.owner = transfer.payer.address();
+        user.mint = transfer.mint.address();
         user.bump = ctx.bumps.user_account;
     }
 
     emit!(TokenDeposited {
-        user: ctx.accounts.payer.address(),
+        user: transfer.payer.address(),
         amount,
-        total_vault_balance: ctx.accounts.vault_token_account.amount(),
+        total_vault_balance: transfer.vault_token_account.amount(),
     });
 
     Ok(())
