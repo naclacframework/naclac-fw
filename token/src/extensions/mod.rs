@@ -22,6 +22,7 @@ pub(crate) fn reject_zero_address(address: Option<&Address>) -> Result<()> {
 
 pub mod cpi_guard;
 pub mod default_account_state;
+pub mod extension_authority;
 pub mod group_member_pointer;
 pub mod group_pointer;
 pub mod immutable_owner;
@@ -41,11 +42,11 @@ pub mod transfer_fee;
 pub mod transfer_hook;
 
 pub use {
-    cpi_guard::*, default_account_state::*, group_member_pointer::*, group_pointer::*,
-    immutable_owner::*, interest_bearing_mint::*, memo_transfer::*, metadata_pointer::*,
-    mint_close_authority::*, non_transferable::*, pausable::*, permanent_delegate::*,
-    permissioned_burn::*, scaled_ui_amount::*, token_2022_program::*, token_group::*,
-    token_metadata::*, transfer_fee::*, transfer_hook::*,
+    cpi_guard::*, default_account_state::*, extension_authority::*, group_member_pointer::*,
+    group_pointer::*, immutable_owner::*, interest_bearing_mint::*, memo_transfer::*,
+    metadata_pointer::*, mint_close_authority::*, non_transferable::*, pausable::*,
+    permanent_delegate::*, permissioned_burn::*, scaled_ui_amount::*, token_2022_program::*,
+    token_group::*, token_metadata::*, transfer_fee::*, transfer_hook::*,
 };
 
 /// Invokes an SPL interface `Instruction` via the active runtime's CPI helper.

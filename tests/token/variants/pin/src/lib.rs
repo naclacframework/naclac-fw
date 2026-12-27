@@ -89,6 +89,13 @@ pub mod token {
         set_mint_authority::set_mint_authority(ctx, authority_type)
     }
 
+    pub fn set_mint_close_authority(
+        ctx: Context<SetMintCloseAuthority>,
+        new_authority: Option<Address>,
+    ) -> Result {
+        set_mint_close_authority::set_mint_close_authority(ctx, new_authority)
+    }
+
     pub fn freeze_vault_account(ctx: Context<FreezeVaultAccount>) -> Result {
         freeze_vault_account::freeze_vault_account(ctx)
     }

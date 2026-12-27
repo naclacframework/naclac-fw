@@ -44,18 +44,18 @@ pub mod prelude {
 
     #[cfg(any(feature = "solana", feature = "pinocchio"))]
     pub use crate::extensions::{
-        CpiGuard, DefaultAccountState, DefaultAccountStateCpi, Extension, Field,
-        GroupMemberPointer, GroupMemberPointerCpi, GroupPointer, GroupPointerCpi, ImmutableOwner,
-        ImmutableOwnerCpi, InterestBearingConfig, InterestBearingMintCpi, MemoTransfer,
-        MemoTransferCpi, MetadataPointer, MetadataPointerCpi, MintCloseAuthority,
-        MintCloseAuthorityCpi, NonTransferable, NonTransferableAccount, NonTransferableCpi,
-        PausableAccount, PausableConfig, PausableCpi, PermanentDelegate, PermanentDelegateCpi,
-        PermissionedBurnCheckedParams, PermissionedBurnConfig, PermissionedBurnCpi,
-        ScaledUiAmountConfig, ScaledUiAmountCpi, Token2022Program, TokenGroupCpi,
-        TokenGroupMemberInitializeAccounts, TokenInterfaceAccountExtensions, TokenMetadataCpi,
-        TokenMetadataInitializeParams, TransferCheckedWithFeeParams, TransferFeeAmount,
-        TransferFeeConfig, TransferFeeCpi, TransferHook, TransferHookAccount, TransferHookCpi,
-        INFORMATIONAL_MINT_EXTENSIONS, MAX_TRANSFER_FEE_SOURCE_ACCOUNTS,
+        CpiGuard, DefaultAccountState, DefaultAccountStateCpi, Extension, ExtensionAuthorityCpi,
+        ExtensionAuthorityType, Field, GroupMemberPointer, GroupMemberPointerCpi, GroupPointer,
+        GroupPointerCpi, ImmutableOwner, ImmutableOwnerCpi, InterestBearingConfig,
+        InterestBearingMintCpi, MemoTransfer, MemoTransferCpi, MetadataPointer, MetadataPointerCpi,
+        MintCloseAuthority, MintCloseAuthorityCpi, NonTransferable, NonTransferableAccount,
+        NonTransferableCpi, PausableAccount, PausableConfig, PausableCpi, PermanentDelegate,
+        PermanentDelegateCpi, PermissionedBurnCheckedParams, PermissionedBurnConfig,
+        PermissionedBurnCpi, ScaledUiAmountConfig, ScaledUiAmountCpi, Token2022Program,
+        TokenGroupCpi, TokenGroupMemberInitializeAccounts, TokenInterfaceAccountExtensions,
+        TokenMetadataCpi, TokenMetadataInitializeParams, TransferCheckedWithFeeParams,
+        TransferFeeAmount, TransferFeeConfig, TransferFeeCpi, TransferHook, TransferHookAccount,
+        TransferHookCpi, INFORMATIONAL_MINT_EXTENSIONS, MAX_TRANSFER_FEE_SOURCE_ACCOUNTS,
         TOKEN_METADATA_EXTENSION_TYPE,
     };
 

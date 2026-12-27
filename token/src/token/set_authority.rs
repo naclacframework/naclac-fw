@@ -10,6 +10,7 @@ use {
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result},
 };
 
+/// The authorities every token program has. Each value is the instruction's authority type byte.
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[repr(u8)]
 pub enum AuthorityType {
@@ -36,7 +37,6 @@ pub(crate) fn set_authority(
     )
 }
 
-#[inline(never)]
 pub(crate) fn set_authority_signed(
     program: CpiHandle<'_>,
     account_or_mint: CpiHandleMut<'_>,
@@ -45,9 +45,30 @@ pub(crate) fn set_authority_signed(
     new_authority: Option<&Address>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
+    send_set_authority(
+        program,
+        account_or_mint,
+        current_authority,
+        authority_type as u8,
+        new_authority,
+        signer_seeds,
+    )
+}
+
+/// Sends `SetAuthority` with `authority_type` as the instruction's authority type byte.
+#[inline(never)]
+pub(crate) fn send_set_authority(
+    program: CpiHandle<'_>,
+    account_or_mint: CpiHandleMut<'_>,
+    current_authority: CpiHandle<'_>,
+    authority_type: u8,
+    new_authority: Option<&Address>,
+    signer_seeds: &[CpiSigner<'_, '_>],
+) -> Result<()> {
+    let (data, len) = instruction_data(authority_type, new_authority);
+
     #[cfg(not(feature = "pinocchio"))]
     {
-        let (data, len) = instruction_data(authority_type, new_authority);
         invoke(
             program,
             [
@@ -67,37 +88,16 @@ pub(crate) fn set_authority_signed(
             InstructionAccount::readonly_signer(current_authority.info.view.address()),
         ];
         let handles = [account_or_mint, current_authority];
-        match new_authority {
-            Some(new_authority) => {
-                let new_authority: &[u8] = new_authority.as_ref();
-                let mut data = [0u8; 35];
-                data[0] = SET_AUTHORITY;
-                data[1] = authority_type as u8;
-                data[2] = 1;
-                data[3..].copy_from_slice(new_authority);
-                invoke(&program, &accounts, &handles, &data, signer_seeds)
-            }
-            None => invoke(
-                &program,
-                &accounts,
-                &handles,
-                &[SET_AUTHORITY, authority_type as u8, 0],
-                signer_seeds,
-            ),
-        }
+        invoke(&program, &accounts, &handles, &data[..len], signer_seeds)
     }
 }
 
 /// The instruction data and how many of its 35 bytes are used: 3 when the
 /// authority is cleared, 35 when it is set to a new address.
-#[cfg(not(feature = "pinocchio"))]
-fn instruction_data(
-    authority_type: AuthorityType,
-    new_authority: Option<&Address>,
-) -> ([u8; 35], usize) {
+fn instruction_data(authority_type: u8, new_authority: Option<&Address>) -> ([u8; 35], usize) {
     let mut data = [0u8; 35];
     data[0] = SET_AUTHORITY;
-    data[1] = authority_type as u8;
+    data[1] = authority_type;
     match new_authority {
         Some(new_authority) => {
             let new_authority: &[u8] = new_authority.as_ref();

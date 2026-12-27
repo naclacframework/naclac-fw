@@ -24,6 +24,7 @@ use token_client::{
         build_check_transfer_fee_config,
         build_check_transfer_hook, build_check_vault_constraints, build_check_vault_unchecked, build_check_vault_program,
         build_close_mint2022,
+        build_set_mint_close_authority, SetMintCloseAuthorityAccounts,
         build_close_vault_account, build_create_ata, build_create_ata_idempotent, build_create_mint,
         build_create_mint2022, build_create_mint2022_dual_token_program,
         build_create_mint2022_with_default_account_state,
@@ -4725,4 +4726,93 @@ fn a_token_account_is_created_at_the_length_its_mint_requires() {
         assert_eq!(data.len(), expected_len, "vault length for {extensions:?}");
         assert_eq!(data[108], 1, "the vault should be initialized for {extensions:?}");
     }
+}
+
+/// `set_extension_authority_signed` against real Token-2022: a revoked close authority can no
+/// longer close the mint, and a handed-over one no longer belongs to the old authority.
+#[test]
+fn mint_close_authority_can_be_revoked_and_handed_over() {
+    let provider = setup();
+    let (mint_authority_pda, _bump) = get_mint_authority_pda(&PROGRAM_ID);
+    build_init_mint_authority(
+        &provider,
+        PROGRAM_ID,
+        InitMintAuthorityAccounts {
+            payer: provider.payer.address(),
+            mint_authority: mint_authority_pda,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("init_mint_authority should succeed");
+
+    let create_mint = |id: u64| {
+        let (mint, _) =
+            Address::find_program_address(&[b"mint", &id.to_le_bytes()], &PROGRAM_ID);
+        build_create_mint2022_with_mint_close_authority(
+            &provider,
+            PROGRAM_ID,
+            id,
+            6,
+            CreateMint2022WithMintCloseAuthorityAccounts {
+                payer: provider.payer.address(),
+                mint,
+                mint_authority: mint_authority_pda,
+                token_program: TOKEN_2022_PROGRAM_ID,
+                system_program: Address::default(),
+            },
+        )
+        .send_and_confirm()
+        .expect("create_mint2022_with_mint_close_authority should succeed");
+        mint
+    };
+    let set_close_authority = |mint: Address, new_authority: Option<Address>| {
+        build_set_mint_close_authority(
+            &provider,
+            PROGRAM_ID,
+            new_authority,
+            SetMintCloseAuthorityAccounts {
+                mint,
+                mint_authority: mint_authority_pda,
+                token_program: TOKEN_2022_PROGRAM_ID,
+            },
+        )
+        .send_and_confirm()
+    };
+    let check_close_authority = |mint: Address, expected: Option<Address>| {
+        build_check_mint_close_authority(
+            &provider,
+            PROGRAM_ID,
+            expected,
+            CheckMintCloseAuthorityAccounts { mint },
+        )
+        .send_and_confirm()
+        .expect("the mint must store the expected close authority");
+    };
+
+    let revoked = create_mint(511);
+    set_close_authority(revoked, None).expect("revoking the close authority should succeed");
+    check_close_authority(revoked, None);
+    let closed = build_close_mint2022(
+        &provider,
+        PROGRAM_ID,
+        CloseMint2022Accounts {
+            mint: revoked,
+            destination: Keypair::new().address(),
+            mint_authority: mint_authority_pda,
+            token_program: TOKEN_2022_PROGRAM_ID,
+        },
+    )
+    .send_and_confirm();
+    assert!(closed.is_err(), "a revoked close authority must not close the mint");
+
+    let handed_over = create_mint(512);
+    let new_authority = Keypair::new().address();
+    set_close_authority(handed_over, Some(new_authority))
+        .expect("handing over the close authority should succeed");
+    check_close_authority(handed_over, Some(new_authority));
+    assert!(
+        set_close_authority(handed_over, None).is_err(),
+        "the old authority must not change the close authority any more"
+    );
 }

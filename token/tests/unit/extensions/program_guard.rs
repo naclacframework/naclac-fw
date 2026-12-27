@@ -9,7 +9,7 @@ use {
             TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
         },
         test_support::{account, key, program},
-        wrappers::{Interface, Program, Token2022, TokenInterface},
+        wrappers::{Interface, Program, Token, Token2022, TokenInterface},
     },
     alloc::vec::Vec,
 };
@@ -88,6 +88,28 @@ fn the_mint_updates_are_guarded() {
     guarded(|p| p.transfer_hook_update(writable(mint), readonly(authority), Some(&a)));
     guarded(|p| p.set_transfer_fee(writable(mint), readonly(authority), 100, 1_000));
     guarded(|p| p.update_scaled_ui_amount_multiplier(writable(mint), readonly(authority), 2.0, 10));
+    for new_authority in [Some(&a), None] {
+        guarded(|p| {
+            p.set_extension_authority(
+                writable(mint),
+                readonly(authority),
+                ExtensionAuthorityType::CloseMint,
+                new_authority,
+            )
+        });
+    }
+}
+
+/// Stops compiling if `Program<Token>` gets the Token-2022 extension methods: the call to
+/// `probe` would then match both implementations.
+#[test]
+fn the_token_program_type_has_no_extension_methods() {
+    trait Probe<A> {
+        fn probe() {}
+    }
+    impl<T> Probe<()> for T {}
+    impl<T: Token2022Program> Probe<u8> for T {}
+    <Program<Token> as Probe<_>>::probe();
 }
 
 #[test]
@@ -359,6 +381,13 @@ fn every_signed_method_runs() {
         p.transfer_hook_update_signed(writable(mint), readonly(authority), Some(&a), &[]),
         p.pause_mint_signed(writable(mint), readonly(authority), &[]),
         p.resume_mint_signed(writable(mint), readonly(authority), &[]),
+        p.set_extension_authority_signed(
+            writable(mint),
+            readonly(authority),
+            ExtensionAuthorityType::Pause,
+            None,
+            &[],
+        ),
         p.enable_required_memo_transfers_signed(writable(source), readonly(authority), &[]),
         p.disable_required_memo_transfers_signed(writable(source), readonly(authority), &[]),
         p.permissioned_burn_signed(
