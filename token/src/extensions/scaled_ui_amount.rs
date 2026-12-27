@@ -1,11 +1,10 @@
 //! `ScaledUiAmountConfig` mint extension and its initialize/update CPIs.
 
-#[cfg(not(feature = "pinocchio"))]
-use crate::prelude::vec;
-#[cfg(not(feature = "pinocchio"))]
-use crate::wrappers::ToAddress;
 use {
-    super::{read_optional_address, Extension, Token2022Program},
+    super::{
+        instruction::{optional_address, send_as, AUTHORIZED, SETUP},
+        read_optional_address, Extension, Token2022Program,
+    },
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
@@ -49,7 +48,28 @@ impl ScaledUiAmountConfig {
     }
 }
 
-/// Wire encoding: `[43, 0]`, 32-byte `authority` (zero = `None`), LE `f64` `multiplier`.
+/// `[43, 0, authority, multiplier]`.
+pub(crate) fn scaled_ui_amount_setup_data(
+    authority: Option<&Address>,
+    multiplier: f64,
+) -> Result<[u8; 42]> {
+    let mut data = [0u8; 42];
+    data[0] = 43;
+    data[2..34].copy_from_slice(&optional_address(authority)?);
+    data[34..42].copy_from_slice(&multiplier.to_le_bytes());
+    Ok(data)
+}
+
+/// `[43, 1, multiplier, effective_timestamp]`.
+pub(crate) fn scaled_ui_amount_update_data(multiplier: f64, effective_timestamp: i64) -> [u8; 18] {
+    let mut data = [0u8; 18];
+    data[0] = 43;
+    data[1] = 1;
+    data[2..10].copy_from_slice(&multiplier.to_le_bytes());
+    data[10..18].copy_from_slice(&effective_timestamp.to_le_bytes());
+    data
+}
+
 #[inline(never)]
 fn initialize_scaled_ui_amount_config(
     program: CpiHandle<'_>,
@@ -57,55 +77,8 @@ fn initialize_scaled_ui_amount_config(
     authority: Option<&Address>,
     multiplier: f64,
 ) -> Result<()> {
-    super::reject_zero_address(authority)?;
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = vec![43u8, 0u8];
-        data.extend_from_slice(authority.map(|a| a.as_ref()).unwrap_or(&[0u8; 32]));
-        data.extend_from_slice(&multiplier.to_le_bytes());
-
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![solana_instruction::AccountMeta::new(
-                mint.info.address(),
-                false,
-            )],
-            data,
-        };
-        let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, &[])
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let ix = ::pinocchio_token_2022::instructions::scaled_ui_amount::Initialize {
-            mint_account: &mint.info.view,
-            authority: authority.map(|a| a.as_address()),
-            multiplier,
-            token_program: program.info.view.address(),
-        };
-        ix.invoke()
-    }
-}
-
-/// Schedules a new UI multiplier at `effective_timestamp` (signed by the multiplier authority).
-/// Wire encoding: `[43, 1]`, LE `f64` `multiplier`, LE `i64` `effective_timestamp`.
-/// Builds raw `InstructionView` on pinocchio to avoid multisig generics.
-fn update_scaled_ui_amount_multiplier(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    authority: CpiHandle<'_>,
-    multiplier: f64,
-    effective_timestamp: i64,
-) -> Result<()> {
-    update_scaled_ui_amount_multiplier_signed(
-        program,
-        mint,
-        authority,
-        multiplier,
-        effective_timestamp,
-        &[],
-    )
+    let data = scaled_ui_amount_setup_data(authority, multiplier)?;
+    send_as(program, [mint.into()], SETUP, &data, &[])
 }
 
 #[inline(never)]
@@ -117,47 +90,14 @@ fn update_scaled_ui_amount_multiplier_signed(
     effective_timestamp: i64,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = vec![43u8, 1u8];
-        data.extend_from_slice(&multiplier.to_le_bytes());
-        data.extend_from_slice(&effective_timestamp.to_le_bytes());
-
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![
-                solana_instruction::AccountMeta::new(mint.info.address(), false),
-                solana_instruction::AccountMeta::new_readonly(authority.info.address(), true),
-            ],
-            data,
-        };
-        let accounts = [CpiHandle::from(mint), authority, program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let mut data = [0u8; 18];
-        data[0] = 43;
-        data[1] = 1;
-        data[2..10].copy_from_slice(&multiplier.to_le_bytes());
-        data[10..18].copy_from_slice(&effective_timestamp.to_le_bytes());
-
-        let mint_handle: CpiHandle<'_> = CpiHandle::from(mint);
-        let ix_accounts = [
-            ::pinocchio::instruction::InstructionAccount::writable(mint_handle.info.view.address()),
-            ::pinocchio::instruction::InstructionAccount::readonly_signer(
-                authority.info.view.address(),
-            ),
-        ];
-        let instruction = ::pinocchio::instruction::InstructionView {
-            program_id: program.info.view.address(),
-            accounts: &ix_accounts,
-            data: &data,
-        };
-        let handles = [mint_handle, authority];
-        crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
-    }
+    let data = scaled_ui_amount_update_data(multiplier, effective_timestamp);
+    send_as(
+        program,
+        [mint.into(), authority],
+        AUTHORIZED,
+        &data,
+        signer_seeds,
+    )
 }
 
 pub trait ScaledUiAmountCpi: Token2022Program {
@@ -179,12 +119,12 @@ pub trait ScaledUiAmountCpi: Token2022Program {
         multiplier: f64,
         effective_timestamp: i64,
     ) -> Result<()> {
-        update_scaled_ui_amount_multiplier(
-            self.token_2022_handle()?,
+        self.update_scaled_ui_amount_multiplier_signed(
             mint,
             authority,
             multiplier,
             effective_timestamp,
+            &[],
         )
     }
 

@@ -1,12 +1,11 @@
 //! `NonTransferable` (mint) and `NonTransferableAccount` (token-account) zero-byte markers, plus
 //! the mint's initialize CPI. Token-2022 attaches `NonTransferableAccount` automatically.
 
-#[cfg(not(feature = "pinocchio"))]
-use crate::prelude::vec;
-#[cfg(not(feature = "pinocchio"))]
-use crate::wrappers::ToAddress;
 use {
-    super::{Extension, Token2022Program},
+    super::{
+        instruction::{send_as, SETUP},
+        Extension, Token2022Program,
+    },
     crate::prelude::{CpiHandle, CpiHandleMut, Pod, Result, Zeroable},
 };
 
@@ -34,31 +33,12 @@ impl Extension for NonTransferableAccount {
     const ACCOUNT_TYPE: u8 = 2; // AccountType::Account
 }
 
-/// Discriminant `32` (`InitializeNonTransferableMint`), no payload.
+/// `InitializeNonTransferableMint`, which has no payload.
+pub(crate) const NON_TRANSFERABLE_DATA: [u8; 1] = [32];
+
 #[inline(never)]
 fn initialize_non_transferable_mint(program: CpiHandle<'_>, mint: CpiHandleMut<'_>) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![solana_instruction::AccountMeta::new(
-                mint.info.address(),
-                false,
-            )],
-            data: vec![32u8],
-        };
-        let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, &[])
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let ix = ::pinocchio_token_2022::instructions::InitializeNonTransferableMint {
-            mint: &mint.info.view,
-            token_program: program.info.view.address(),
-        };
-        ix.invoke()
-    }
+    send_as(program, [mint.into()], SETUP, &NON_TRANSFERABLE_DATA, &[])
 }
 
 pub trait NonTransferableCpi: Token2022Program {

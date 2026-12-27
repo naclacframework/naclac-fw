@@ -46,28 +46,19 @@ pub(super) fn dispatch_items(
 
     items.push(syn::parse_quote! {
         #[cfg(not(feature = "solana"))]
-        pub(crate) fn #dispatch_func_name<const __NACLAC_LOOKUP: usize>(
+        pub(crate) fn #dispatch_func_name(
             program_id: &'static naclac_lang::prelude::Address,
-            __input: *mut u8,
+            __accounts: *const naclac_lang::pinocchio::AccountView,
             __num_accounts: usize,
-            __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>;
-                __NACLAC_LOOKUP],
             instruction_data: &'static [u8],
         ) -> naclac_lang::prelude::ProgramResult {
-            const {
-                assert!(
-                    __NACLAC_LOOKUP >= <#ctx_struct>::LOOKUP_SLOTS,
-                    "Naclac Error: the program's account lookup array is smaller than this instruction's accounts struct needs."
-                )
-            };
             #args_deserialization
-            // SAFETY: runtime entrypoint pointers and `__lookup` length asserted above.
+            // SAFETY: the entrypoint passes the runtime's own list and its length.
             let (mut accounts, bumps) = unsafe {
                 #ctx_struct::load_and_validate::<#ix_disc_len>(
                     program_id,
-                    __input,
+                    __accounts,
                     __num_accounts,
-                    __lookup.as_mut_ptr(),
                     instruction_data,
                 )
             }?;

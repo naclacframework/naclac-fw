@@ -1,96 +1,242 @@
 //! Unit tests for `src/cursor/account_cursor.rs`.
 
 use {
-    super::{AccountCursor, STATIC_ACCOUNT_DATA},
+    super::{account_list, AccountCursor, STATIC_ACCOUNT_DATA},
     crate::{
-        cursor::{account_header_check, mut_mask_set_bit, MAX_ACCOUNT_ENTRIES, NON_DUP_MARKER},
+        cursor::{account_header_check, mut_mask_set_bit, NON_DUP_MARKER},
         error::NaclacError,
         prelude::{Address, ProgramError},
     },
     alloc::{boxed::Box, vec, vec::Vec},
-    core::mem::{size_of, MaybeUninit},
-    pinocchio::account::AccountView,
+    core::mem::size_of,
+    pinocchio::account::{AccountView, RuntimeAccount},
 };
 
 const RECORD_WORDS: usize = (size_of::<u64>() + STATIC_ACCOUNT_DATA) / size_of::<u64>();
 const _: () = assert!(RECORD_WORDS * size_of::<u64>() == size_of::<u64>() + STATIC_ACCOUNT_DATA);
 
-fn input_with_trailing_dup(non_dup: usize, dup_of: u8) -> Vec<u64> {
-    let words = 1 + non_dup * RECORD_WORDS + 1;
-    let mut input = vec![0u64; words];
-    input[0] = (non_dup + 1) as u64;
-    for account in 0..non_dup {
-        input[1 + account * RECORD_WORDS] = NON_DUP_MARKER as u64;
-    }
-    input[words - 1] = dup_of as u64;
-    input
+const NO_FLAGS: (u32, u32) = account_header_check(false, false, false);
+const WRITABLE: (u32, u32) = account_header_check(false, true, false);
+
+#[derive(Clone, Copy)]
+enum Slot {
+    ReadOnly,
+    Writable,
+    /// A repeat of the account in an earlier slot.
+    Repeat(u8),
+}
+use Slot::{ReadOnly, Repeat, Writable};
+
+/// The runtime's records for `slots`, every account at the zero address with no data, and the
+/// list of their addresses.
+struct Input {
+    _records: Vec<u64>,
+    list: Vec<AccountView>,
 }
 
-/// Walks `dup_of + 1` read-only accounts, then runs the fast dup path against `mut_slots`.
-fn dup_fast_accepts(dup_of: u8, mut_slots: &[usize]) -> bool {
-    let non_dup = dup_of as usize + 1;
-    let mut input = input_with_trailing_dup(non_dup, dup_of);
-    let mut lookup = vec![MaybeUninit::<AccountView>::uninit(); MAX_ACCOUNT_ENTRIES];
-    let program_id: &'static crate::prelude::Address =
-        Box::leak(Box::<crate::prelude::Address>::default());
-    let mut_mask = mut_slots
-        .iter()
-        .fold([0u64; 4], |mask, &slot| mut_mask_set_bit(mask, slot));
-    let (expected, mask) = account_header_check(false, false, false);
-    unsafe {
-        let mut cursor = AccountCursor::new(
-            input.as_mut_ptr() as *mut u8,
-            lookup.as_mut_ptr() as *mut AccountView,
-            program_id,
-        );
-        for _ in 0..non_dup {
-            assert!(cursor.try_declared_fast(expected, mask));
+fn input(slots: &[Slot]) -> Input {
+    let mut records = vec![0u64; slots.len() * RECORD_WORDS];
+    let start = records.as_mut_ptr();
+    let mut list: Vec<AccountView> = Vec::new();
+    let mut word = 0;
+    for slot in slots {
+        // SAFETY: `word` stays inside `records`, which `Input` keeps alive.
+        let record = unsafe { start.add(word) };
+        let first = |header: u64| unsafe {
+            *record = header;
+            AccountView::new_unchecked(record as *mut RuntimeAccount)
+        };
+        let (view, words) = match *slot {
+            ReadOnly => (first(NON_DUP_MARKER as u64), RECORD_WORDS),
+            Writable => (first(NON_DUP_MARKER as u64 | 1 << 16), RECORD_WORDS),
+            Repeat(earlier) => {
+                unsafe { *record = earlier as u64 };
+                (list[earlier as usize], 1)
+            }
+        };
+        list.push(view);
+        word += words;
+    }
+    Input {
+        _records: records,
+        list,
+    }
+}
+
+impl Input {
+    /// A cursor for a program at `[program; 32]`.
+    fn cursor(&self, program: u8) -> AccountCursor {
+        let program_id: &'static Address =
+            Box::leak(Box::new(Address::new_from_array([program; 32])));
+        unsafe { AccountCursor::new(self.list.as_ptr(), program_id) }
+    }
+
+    fn walk_slow(
+        &self,
+        cursor: AccountCursor,
+        mut_slots: &[usize],
+        unique_slots: &[usize],
+    ) -> Result<(), ProgramError> {
+        let mask = |slots: &[usize]| {
+            slots
+                .iter()
+                .fold([0u64; 4], |mask, &slot| mut_mask_set_bit(mask, slot))
+        };
+        unsafe {
+            cursor.finish_walk_slow(&[], self.list.len(), &mask(mut_slots), &mask(unique_slots))
         }
-        let accepted = cursor.try_declared_dup_fast(expected, mask, &mut_mask);
-        assert!(cursor.consumed() as usize == non_dup + accepted as usize);
+    }
+}
+
+fn accounts_then_repeat(kind: Slot, repeat_of: u8) -> Vec<Slot> {
+    let mut slots = vec![kind; repeat_of as usize + 1];
+    slots.push(Repeat(repeat_of));
+    slots
+}
+
+/// Whether each fast path (plain, `dup`, optional) accepts the last account of `slots`.
+fn fast_paths_accept(slots: &[Slot], program: u8) -> [bool; 3] {
+    let input = input(slots);
+    let (expected, mask) = NO_FLAGS;
+    let paths: [unsafe fn(&mut AccountCursor, u32, u32) -> bool; 3] = [
+        AccountCursor::try_declared_fast,
+        AccountCursor::try_declared_dup_fast,
+        AccountCursor::try_declared_optional_fast,
+    ];
+    paths.map(|path| {
+        let mut cursor = input.cursor(program);
+        for _ in 1..slots.len() {
+            assert!(unsafe { cursor.try_declared_dup_fast(expected, mask) });
+        }
+        let accepted = unsafe { path(&mut cursor, expected, mask) };
+        assert!(cursor.consumed as usize == slots.len() - 1 + accepted as usize);
         accepted
+    })
+}
+
+const DISTANCES: [u8; 8] = [0, 1, 63, 64, 65, 127, 128, 253];
+
+#[test]
+fn no_fast_path_accepts_a_repeat_of_a_writable_account() {
+    for repeat_of in DISTANCES {
+        let slots = accounts_then_repeat(Writable, repeat_of);
+        assert!(fast_paths_accept(&slots, 7) == [false; 3]);
     }
 }
 
 #[test]
-fn a_duplicate_of_a_mutable_slot_is_never_accepted_fast() {
-    for dup_of in [0u8, 63, 64, 65, 127, 128, 200, 253] {
-        assert!(!dup_fast_accepts(dup_of, &[dup_of as usize]));
+fn only_a_dup_field_accepts_a_repeat_of_a_read_only_account() {
+    for repeat_of in DISTANCES {
+        let slots = accounts_then_repeat(ReadOnly, repeat_of);
+        assert!(fast_paths_accept(&slots, 7) == [false, true, false]);
     }
 }
 
 #[test]
-fn a_duplicate_of_a_read_only_slot_is_accepted_fast_whatever_other_slots_are_mutable() {
-    for dup_of in [0u8, 63, 64, 65, 127, 128, 200, 253] {
-        let other_mut: Vec<usize> = (0..=255).filter(|&s| s != dup_of as usize).collect();
-        assert!(dup_fast_accepts(dup_of, &other_mut));
-    }
+fn a_plain_field_rejects_a_repeat_right_after_an_accepted_repeat() {
+    let slots = [ReadOnly, ReadOnly, Repeat(1), Repeat(0)];
+    assert!(fast_paths_accept(&slots, 7) == [false, true, false]);
 }
 
-/// Walks one declared mutable account at the zero address, then a trailing repeat of it.
-fn walk_a_trailing_repeat_of_a_mutable_slot(program_id: [u8; 32]) -> Result<(), ProgramError> {
-    let mut input = input_with_trailing_dup(1, 0);
-    let mut lookup = vec![MaybeUninit::<AccountView>::uninit(); 2];
-    let program_id: &'static Address = Box::leak(Box::new(Address::new_from_array(program_id)));
-    let declared = mut_mask_set_bit([0u64; 4], 0);
-    let (expected, mask) = account_header_check(false, false, false);
-    unsafe {
-        AccountCursor::new(
-            input.as_mut_ptr() as *mut u8,
-            lookup.as_mut_ptr() as *mut AccountView,
-            program_id,
-        )
-        .finish_walk_slow(&[(expected, mask, false)], 2, &declared, &declared)
+#[test]
+fn an_optional_field_accepts_a_repeat_of_the_program_id() {
+    let slots = accounts_then_repeat(Writable, 0);
+    assert!(fast_paths_accept(&slots, 0) == [false, false, true]);
+}
+
+#[test]
+fn a_new_account_is_accepted_after_repeats() {
+    let slots = [ReadOnly, Repeat(0), Repeat(0), ReadOnly];
+    assert!(fast_paths_accept(&slots, 7) == [true; 3]);
+}
+
+#[test]
+fn a_first_occurrence_needs_the_declared_flags() {
+    let (expected, mask) = WRITABLE;
+    for (slot, accepted) in [(ReadOnly, false), (Writable, true)] {
+        let input = input(&[slot]);
+        assert!(unsafe { input.cursor(7).try_declared_fast(expected, mask) } == accepted);
+        assert!(unsafe { input.cursor(7).try_declared_dup_fast(expected, mask) } == accepted);
+        assert!(unsafe { input.cursor(7).try_declared_optional_fast(expected, mask) } == accepted);
     }
 }
 
 #[test]
 fn a_trailing_repeat_of_a_mutable_slot_is_reported_at_the_declared_slot() {
-    let result = walk_a_trailing_repeat_of_a_mutable_slot([7; 32]);
+    let input = input(&[ReadOnly, Repeat(0)]);
+    let result = input.walk_slow(input.cursor(7), &[0], &[0]);
     assert!(result == Err(NaclacError::ConstraintDuplicateMutableAccount.err(0)));
 }
 
 #[test]
 fn a_trailing_repeat_of_the_program_id_is_not_reported() {
-    assert!(walk_a_trailing_repeat_of_a_mutable_slot([0; 32]).is_ok());
+    let input = input(&[ReadOnly, Repeat(0)]);
+    assert!(input.walk_slow(input.cursor(0), &[0], &[0]).is_ok());
+}
+
+/// Two runs of repeats, so a repeat's record is found at every distance from a full one.
+const MIXED: [Slot; 8] = [
+    ReadOnly,
+    ReadOnly,
+    Repeat(0),
+    Repeat(1),
+    ReadOnly,
+    Repeat(4),
+    Repeat(1),
+    ReadOnly,
+];
+
+#[test]
+fn the_slow_path_names_both_slots_of_every_repeat() {
+    let input = input(&MIXED);
+    let walk =
+        |mutable: &[usize], unique: &[usize]| input.walk_slow(input.cursor(7), mutable, unique);
+    for slot in 0..MIXED.len() {
+        let mutable = walk(&[slot], &[]);
+        let unique = walk(&[], &[slot]);
+        let is_repeat = matches!(MIXED[slot], Repeat(_));
+        let repeats_it = |other: &Slot| matches!(other, Repeat(s) if *s as usize == slot);
+        let involved = is_repeat || MIXED.iter().any(repeats_it);
+        assert!(mutable.is_err() == involved);
+        assert!(unique.is_err() == is_repeat);
+        if involved {
+            assert!(mutable == Err(NaclacError::ConstraintDuplicateMutableAccount.err(slot)));
+        }
+        if is_repeat {
+            assert!(unique == Err(NaclacError::ConstraintDuplicateAccount.err(slot)));
+        }
+    }
+}
+
+#[test]
+fn the_slow_path_continues_from_any_slot_the_fast_path_stopped_at() {
+    let input = input(&MIXED);
+    let (expected, mask) = NO_FLAGS;
+    for taken in 0..=6 {
+        let mut cursor = input.cursor(7);
+        for _ in 0..taken {
+            assert!(unsafe { cursor.try_declared_dup_fast(expected, mask) });
+        }
+        let result = input.walk_slow(cursor, &[1], &[]);
+        assert!(result == Err(NaclacError::ConstraintDuplicateMutableAccount.err(1)));
+    }
+}
+
+#[test]
+fn a_marker_that_names_no_earlier_slot_is_an_error() {
+    let mut input = input(&[ReadOnly, ReadOnly]);
+    input.list[1] = input.list[0];
+    let result = input.walk_slow(input.cursor(7), &[], &[]);
+    assert!(result == Err(NaclacError::AccountBorrowFailed.err(1)));
+}
+
+#[test]
+fn the_list_is_at_the_first_aligned_address_after_the_program_id() {
+    let buffer = [0u64; 8];
+    let start = buffer.as_ptr() as *const u8;
+    for offset in 0..=16usize {
+        let list = unsafe { account_list(start.add(offset)) };
+        let expected = (offset + 32).next_multiple_of(8);
+        assert!(list as *const u8 == unsafe { start.add(expected) });
+    }
 }

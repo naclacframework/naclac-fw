@@ -1,14 +1,20 @@
 //! `TransferChecked`: moves tokens between two token accounts of one mint,
 //! checking the mint's decimals.
 
-#[cfg(not(feature = "pinocchio"))]
-use super::invoke::Role;
 #[cfg(feature = "pinocchio")]
 use pinocchio::instruction::InstructionAccount;
 use {
-    super::invoke::{invoke, TRANSFER_CHECKED},
+    super::invoke::{invoke, Role, TRANSFER_CHECKED},
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Result},
 };
+
+/// The roles of `[source, mint, destination, authority]` in a checked transfer.
+pub(crate) const TRANSFER_CHECKED_ROLES: [Role; 4] = [
+    Role::Writable,
+    Role::Readonly,
+    Role::Writable,
+    Role::ReadonlySigner,
+];
 
 /// Amount and decimals for `transfer_checked_signed`.
 #[derive(Copy, Clone, Debug)]
@@ -47,7 +53,7 @@ pub(crate) fn transfer_checked_signed(
     params: CheckedTransferParams,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let data = instruction_data(params);
+    let data = transfer_checked_data(params);
 
     #[cfg(not(feature = "pinocchio"))]
     {
@@ -86,7 +92,7 @@ pub(crate) fn transfer_checked_signed(
 
 /// `[TRANSFER_CHECKED, amount, decimals]` with the amount little-endian.
 #[inline(always)]
-fn instruction_data(params: CheckedTransferParams) -> [u8; 10] {
+pub(crate) fn transfer_checked_data(params: CheckedTransferParams) -> [u8; 10] {
     let CheckedTransferParams { amount, decimals } = params;
     let amount = amount.to_le_bytes();
     [

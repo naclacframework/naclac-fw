@@ -82,6 +82,7 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
         #panic_support
 
         // SIMD-0321: r1 = account input, r2 = ix_data[0] (`len` at -8, program id at +len).
+        // SIMD-0449: the list of account records follows the program id.
         #[cfg(all(not(feature = "no-entrypoint"), not(feature = "solana")))]
         #[no_mangle]
         pub unsafe extern "C" fn entrypoint(input: *mut u8, ix_data_ptr: *const u8) -> u64 {
@@ -95,7 +96,9 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
                     &*(ix_data_ptr.add(len) as *const naclac_lang::prelude::Address),
                 )
             };
-            __naclac_dispatch_to_u64(program_id, input, num_accounts, instruction_data)
+            // SAFETY: the program id is where the loader placed it.
+            let accounts = unsafe { naclac_lang::prelude::account_list(ix_data_ptr.add(len)) };
+            __naclac_dispatch_to_u64(program_id, input, accounts, num_accounts, instruction_data)
         }
 
         #[cfg(all(not(feature = "no-entrypoint"), not(feature = "solana")))]
@@ -103,6 +106,7 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
         fn __naclac_dispatch_to_u64(
             program_id: &'static naclac_lang::prelude::Address,
             input: *mut u8,
+            accounts: *const naclac_lang::pinocchio::AccountView,
             num_accounts: usize,
             instruction_data: &'static [u8],
         ) -> u64 {
@@ -112,15 +116,6 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
                 ));
             }
             let instruction_discriminator = #disc_read;
-            let mut __lookup_storage =
-                [core::mem::MaybeUninit::<naclac_lang::pinocchio::AccountView>::uninit();
-                    #mod_name::__NACLAC_LOOKUP_SLOTS];
-            // SAFETY: `'static` stands for "until this frame returns". The dispatch below is the
-            // last use of the storage and nothing else borrows it. The program exits after it, so
-            // a reference a handler kept is never read.
-            let __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>;
-                #mod_name::__NACLAC_LOOKUP_SLOTS] =
-                unsafe { &mut *(&mut __lookup_storage as *mut _) };
             match instruction_discriminator {
                 #(#direct_return_arms,)*
                 _ => naclac_lang::prelude::program_result_to_u64(Err(
@@ -178,10 +173,12 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
             }
         }
 
-        // SIMD-0321 layout: [u64 len][ix_data][program_id: 32]; `ix_data_ptr` points to ix_data[0].
+        // SIMD-0321 and SIMD-0449 layout: [u64 len][ix_data][program_id: 32][padding][u64 per
+        // account]; `ix_data_ptr` points to ix_data[0].
         #[cfg(not(feature = "solana"))]
         /// # Safety
-        /// `input` and `ix_data_ptr` must be valid SIMD-0321 pointers supplied by the BPF loader.
+        /// `input` and `ix_data_ptr` must be the pointers the BPF loader passed, on a cluster with
+        /// SIMD-0321 and SIMD-0449 active.
         pub unsafe fn process_instruction(input: *mut u8, ix_data_ptr: *const u8) -> naclac_lang::prelude::ProgramResult {
             let num_accounts = unsafe { *(input as *const u64) } as usize;
             let len = unsafe { *(ix_data_ptr.sub(8) as *const u64) } as usize;
@@ -189,7 +186,8 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
                 unsafe { core::slice::from_raw_parts(ix_data_ptr, len) };
             let program_id: &'static naclac_lang::prelude::Address =
                 unsafe { &*(ix_data_ptr.add(len) as *const naclac_lang::prelude::Address) };
-            process_instruction_inner(program_id, input, num_accounts, instruction_data)
+            let accounts = unsafe { naclac_lang::prelude::account_list(ix_data_ptr.add(len)) };
+            process_instruction_inner(program_id, input, accounts, num_accounts, instruction_data)
         }
 
         #[cfg(not(feature = "solana"))]
@@ -197,6 +195,7 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
         fn process_instruction_inner(
             program_id: &'static naclac_lang::prelude::Address,
             input: *mut u8,
+            accounts: *const naclac_lang::pinocchio::AccountView,
             num_accounts: usize,
             instruction_data: &'static [u8],
         ) -> naclac_lang::prelude::ProgramResult {
@@ -204,15 +203,6 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
                 return Err(naclac_lang::prelude::NaclacError::InvalidInstructionData.err(0));
             }
             let instruction_discriminator = #disc_read;
-            let mut __lookup_storage =
-                [core::mem::MaybeUninit::<naclac_lang::pinocchio::AccountView>::uninit();
-                    #mod_name::__NACLAC_LOOKUP_SLOTS];
-            // SAFETY: `'static` stands for "until this frame returns". The dispatch below is the
-            // last use of the storage and nothing else borrows it. The program exits after it, so
-            // a reference a handler kept is never read.
-            let __lookup: &'static mut [core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>;
-                #mod_name::__NACLAC_LOOKUP_SLOTS] =
-                unsafe { &mut *(&mut __lookup_storage as *mut _) };
             match instruction_discriminator {
                 #(#match_arms),*
                 _ => Err(naclac_lang::prelude::NaclacError::InvalidInstructionData.err(0)),

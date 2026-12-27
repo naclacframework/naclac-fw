@@ -84,7 +84,7 @@ pub(super) fn expand(
         quote! { #disc_literal },
         quote! {
             #[cfg(not(feature = "solana"))]
-            { #mod_name::#dispatch_func_name(program_id, input, num_accounts, __lookup, instruction_data) }
+            { #mod_name::#dispatch_func_name(program_id, accounts, num_accounts, instruction_data) }
             #[cfg(feature = "solana")]
             { #mod_name::#dispatch_func_name(program_id, accounts, instruction_data, __dups_opt) }
         },

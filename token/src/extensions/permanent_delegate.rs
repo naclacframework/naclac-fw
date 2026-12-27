@@ -1,11 +1,10 @@
 //! `PermanentDelegate` mint extension and its initialize CPI.
 
-#[cfg(not(feature = "pinocchio"))]
-use crate::prelude::vec;
-#[cfg(not(feature = "pinocchio"))]
-use crate::wrappers::ToAddress;
 use {
-    super::{read_optional_address, Extension, Token2022Program},
+    super::{
+        instruction::{send_as, SETUP},
+        read_optional_address, Extension, Token2022Program,
+    },
     crate::prelude::{Address, CpiHandle, CpiHandleMut, Pod, Result, Zeroable},
 };
 
@@ -27,40 +26,22 @@ impl PermanentDelegate {
     }
 }
 
-/// Discriminant `35` followed by a non-optional 32-byte `delegate`.
+/// `[35, delegate]`.
+pub(crate) fn permanent_delegate_data(delegate: &Address) -> [u8; 33] {
+    let mut data = [0u8; 33];
+    data[0] = 35;
+    data[1..33].copy_from_slice(delegate.as_ref());
+    data
+}
+
 #[inline(never)]
 fn initialize_permanent_delegate(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     delegate: &Address,
 ) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = vec![35u8];
-        data.extend_from_slice(delegate.as_ref());
-
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![solana_instruction::AccountMeta::new(
-                mint.info.address(),
-                false,
-            )],
-            data,
-        };
-        let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, &[])
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let ix =
-            ::pinocchio_token_2022::instructions::permanent_delegate::InitializePermanentDelegate {
-                mint: &mint.info.view,
-                delegate: delegate.as_address(),
-                token_program: program.info.view.address(),
-            };
-        ix.invoke()
-    }
+    let data = permanent_delegate_data(delegate);
+    send_as(program, [mint.into()], SETUP, &data, &[])
 }
 
 pub trait PermanentDelegateCpi: Token2022Program {

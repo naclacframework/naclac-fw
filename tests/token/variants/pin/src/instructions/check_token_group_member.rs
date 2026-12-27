@@ -8,8 +8,7 @@ use naclac_lang::prelude::*;
 /// newtype from the real `solana_address::Address`
 /// (`spl_token_group_interface::state::TokenGroupMember`'s own field type)
 /// — `expected_mint`/`expected_group` go through `Address::as_address()`
-/// before comparing, same reasoning as `naclac-token`'s own `ix_addr`
-/// helper (`extensions/mod.rs`).
+/// before comparing.
 #[derive(Accounts)]
 pub struct CheckTokenGroupMember {
     pub member_mint: InterfaceAccount<Mint>,

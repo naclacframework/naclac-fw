@@ -1,12 +1,11 @@
 //! `PausableConfig` (mint) and `PausableAccount` (token-account) extensions, plus
 //! `PausableCpi`.
 
-#[cfg(not(feature = "pinocchio"))]
-use crate::prelude::vec;
-#[cfg(not(feature = "pinocchio"))]
-use crate::wrappers::ToAddress;
 use {
-    super::{Extension, Token2022Program},
+    super::{
+        instruction::{send_as, AUTHORIZED, SETUP},
+        Extension, Token2022Program,
+    },
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
@@ -43,139 +42,43 @@ impl Extension for PausableAccount {
     const ACCOUNT_TYPE: u8 = 2; // AccountType::Account
 }
 
-/// Wire encoding: `[44, 0]` followed by a non-optional 32-byte `authority`.
+/// `[44, 0, authority]`.
+pub(crate) fn pausable_setup_data(authority: &Address) -> [u8; 34] {
+    let mut data = [0u8; 34];
+    data[0] = 44;
+    data[2..34].copy_from_slice(authority.as_ref());
+    data
+}
+
+pub(crate) const PAUSE_DATA: [u8; 2] = [44, 1];
+pub(crate) const RESUME_DATA: [u8; 2] = [44, 2];
+
 #[inline(never)]
 fn initialize_pausable_config(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: &Address,
 ) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = vec![44u8, 0u8];
-        data.extend_from_slice(authority.as_ref());
-
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![solana_instruction::AccountMeta::new(
-                mint.info.address(),
-                false,
-            )],
-            data,
-        };
-        let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, &[])
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let ix = ::pinocchio_token_2022::instructions::pausable::Initialize {
-            mint: &mint.info.view,
-            authority: authority.as_address(),
-            token_program: program.info.view.address(),
-        };
-        ix.invoke()
-    }
+    let data = pausable_setup_data(authority);
+    send_as(program, [mint.into()], SETUP, &data, &[])
 }
 
-/// Pauses minting, burning, and transferring on the mint (signed by the pause authority).
-/// Wire encoding: `[44, 1]`. Builds raw `InstructionView` on pinocchio to avoid multisig generics.
-fn pause_mint(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    authority: CpiHandle<'_>,
-) -> Result<()> {
-    pause_mint_signed(program, mint, authority, &[])
-}
-
+/// Sends `Pause` or `Resume`, signed by the pause authority.
 #[inline(never)]
-fn pause_mint_signed(
+fn set_paused(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
+    data: &[u8; 2],
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![
-                solana_instruction::AccountMeta::new(mint.info.address(), false),
-                solana_instruction::AccountMeta::new_readonly(authority.info.address(), true),
-            ],
-            data: vec![44u8, 1u8],
-        };
-        let accounts = [CpiHandle::from(mint), authority, program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let mint_handle: CpiHandle<'_> = CpiHandle::from(mint);
-        let ix_accounts = [
-            ::pinocchio::instruction::InstructionAccount::writable(mint_handle.info.view.address()),
-            ::pinocchio::instruction::InstructionAccount::readonly_signer(
-                authority.info.view.address(),
-            ),
-        ];
-        let instruction = ::pinocchio::instruction::InstructionView {
-            program_id: program.info.view.address(),
-            accounts: &ix_accounts,
-            data: &[44u8, 1u8],
-        };
-        let handles = [mint_handle, authority];
-        crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
-    }
-}
-
-/// Resumes minting, burning, and transferring on the mint (signed by the pause authority).
-/// Wire encoding: `[44, 2]`.
-fn resume_mint(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    authority: CpiHandle<'_>,
-) -> Result<()> {
-    resume_mint_signed(program, mint, authority, &[])
-}
-
-#[inline(never)]
-fn resume_mint_signed(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    authority: CpiHandle<'_>,
-    signer_seeds: &[CpiSigner<'_, '_>],
-) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![
-                solana_instruction::AccountMeta::new(mint.info.address(), false),
-                solana_instruction::AccountMeta::new_readonly(authority.info.address(), true),
-            ],
-            data: vec![44u8, 2u8],
-        };
-        let accounts = [CpiHandle::from(mint), authority, program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let mint_handle: CpiHandle<'_> = CpiHandle::from(mint);
-        let ix_accounts = [
-            ::pinocchio::instruction::InstructionAccount::writable(mint_handle.info.view.address()),
-            ::pinocchio::instruction::InstructionAccount::readonly_signer(
-                authority.info.view.address(),
-            ),
-        ];
-        let instruction = ::pinocchio::instruction::InstructionView {
-            program_id: program.info.view.address(),
-            accounts: &ix_accounts,
-            data: &[44u8, 2u8],
-        };
-        let handles = [mint_handle, authority];
-        crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
-    }
+    send_as(
+        program,
+        [mint.into(), authority],
+        AUTHORIZED,
+        data,
+        signer_seeds,
+    )
 }
 
 pub trait PausableCpi: Token2022Program {
@@ -190,7 +93,7 @@ pub trait PausableCpi: Token2022Program {
 
     /// Pauses minting, burning and transferring, signed by the pause authority.
     fn pause_mint(&self, mint: CpiHandleMut<'_>, authority: CpiHandle<'_>) -> Result<()> {
-        pause_mint(self.token_2022_handle()?, mint, authority)
+        self.pause_mint_signed(mint, authority, &[])
     }
 
     fn pause_mint_signed(
@@ -199,12 +102,18 @@ pub trait PausableCpi: Token2022Program {
         authority: CpiHandle<'_>,
         signer_seeds: &[CpiSigner<'_, '_>],
     ) -> Result<()> {
-        pause_mint_signed(self.token_2022_handle()?, mint, authority, signer_seeds)
+        set_paused(
+            self.token_2022_handle()?,
+            mint,
+            authority,
+            &PAUSE_DATA,
+            signer_seeds,
+        )
     }
 
     /// Resumes a paused mint, signed by the pause authority.
     fn resume_mint(&self, mint: CpiHandleMut<'_>, authority: CpiHandle<'_>) -> Result<()> {
-        resume_mint(self.token_2022_handle()?, mint, authority)
+        self.resume_mint_signed(mint, authority, &[])
     }
 
     fn resume_mint_signed(
@@ -213,7 +122,13 @@ pub trait PausableCpi: Token2022Program {
         authority: CpiHandle<'_>,
         signer_seeds: &[CpiSigner<'_, '_>],
     ) -> Result<()> {
-        resume_mint_signed(self.token_2022_handle()?, mint, authority, signer_seeds)
+        set_paused(
+            self.token_2022_handle()?,
+            mint,
+            authority,
+            &RESUME_DATA,
+            signer_seeds,
+        )
     }
 }
 

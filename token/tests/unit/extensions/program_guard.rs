@@ -508,7 +508,6 @@ fn the_hook_transfer_rejects_another_program() {
         mint: readonly(info(2)),
         to: writable(info(3)),
         authority: readonly(info(4)),
-        hook_program: readonly(info(5)),
         extra_accounts: &[],
     };
     let result = interface(TOKEN_PROGRAM_ID).transfer_checked_with_hook(accounts, 1, 6);

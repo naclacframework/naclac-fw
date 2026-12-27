@@ -3,9 +3,8 @@ use crate::state::MintAuthority;
 use crate::constants::SEED_MINT_AUTHORITY;
 
 // Identical to `transfer_tokens.rs` but `token_program` is
-// `Program<Token2022>` — `transfer_checked_signed` (`token/src/token.rs`)
-// already branches internally on `program.address() == spl_token_2022::ID`,
-// so only the Accounts struct's static field type differs. `mint`/`from`/`to`
+// `Program<Token2022>` — only the Accounts struct's static field type
+// differs. `mint`/`from`/`to`
 // use `InterfaceAccount<...>` rather than plain `Mint`/`TokenAccount`, since
 // the latter now requires owner == the legacy Token program specifically and
 // would reject these genuinely Token-2022-owned accounts.

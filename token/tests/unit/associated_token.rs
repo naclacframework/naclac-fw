@@ -1,20 +1,28 @@
-//! Unit tests for `src/associated_token.rs`: the methods' program checks, the CPI variants behind
-//! them, and on solana the address derivation against the official instruction builder.
+//! Unit tests for `src/associated_token`: the methods' program checks, the CPI variants behind
+//! them, the hand-encoded instructions against the official builder, and on solana the address
+//! derivation.
 
 use {
-    super::*,
+    super::{
+        cpi::{
+            create_idempotent_signed, create_signed, CREATE, CREATE_IDEMPOTENT, CREATE_ROLES,
+        },
+        *,
+    },
     crate::{
         prelude::{
-            NaclacAccount, UncheckedAccount, ASSOCIATED_TOKEN_PROGRAM_ID, SYSTEM_PROGRAM_ID,
-            TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
+            Address, CpiHandle, CpiHandleMut, NaclacAccount, Result, UncheckedAccount,
+            ASSOCIATED_TOKEN_PROGRAM_ID, SYSTEM_PROGRAM_ID, TOKEN_2022_PROGRAM_ID,
+            TOKEN_PROGRAM_ID,
         },
         test_support::{account, key, program},
         wrappers::{AssociatedToken, Program},
     },
+    spl_associated_token_account::instruction::{
+        create_associated_token_account as create_ata,
+        create_associated_token_account_idempotent as create_ata_idempotent,
+    },
 };
-
-#[cfg(not(feature = "pinocchio"))]
-use spl_associated_token_account::instruction::create_associated_token_account as create_ata;
 
 type Call = fn(CpiHandle<'static>, AtaCpiAccounts<'static>) -> Result<()>;
 
@@ -172,5 +180,25 @@ fn the_derived_address_is_the_one_the_official_instruction_names() {
         assert!(check(&expected, &key(5), bump) == mismatch);
         assert!(check(&key(6), &mint, bump) == mismatch);
         assert!(find_associated_token_bump(&key(6), &wallet, &token_program, &mint).is_none());
+    }
+}
+
+#[test]
+fn the_instructions_are_built_as_the_associated_token_program_builds_them() {
+    let [payer, wallet, mint, token_program] = [1, 3, 4, 5].map(|seed| [seed; 32].into());
+    let official = [
+        (create_ata(&payer, &wallet, &mint, &token_program), CREATE),
+        (
+            create_ata_idempotent(&payer, &wallet, &mint, &token_program),
+            CREATE_IDEMPOTENT,
+        ),
+    ];
+    for (official, data) in official {
+        assert!(official.data == data);
+        assert!(official.accounts.len() == CREATE_ROLES.len());
+        #[cfg(not(feature = "pinocchio"))]
+        for (meta, role) in official.accounts.iter().zip(CREATE_ROLES) {
+            assert!((meta.is_signer, meta.is_writable) == role.flags());
+        }
     }
 }

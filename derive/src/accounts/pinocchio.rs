@@ -1,6 +1,6 @@
 //! The pinocchio runtime's entry point for an Accounts struct: one unsafe
-//! `load_and_validate` per layout that walks the serialized accounts in the
-//! entrypoint buffer itself, checking each declared slot as it goes.
+//! `load_and_validate` per layout that reads the runtime's list of accounts
+//! itself, checking each declared slot as it goes.
 
 use {
     super::{
@@ -12,7 +12,7 @@ use {
     quote::quote,
 };
 
-/// The walk over the entrypoint input shared by every layout: declared-slot
+/// The walk over the account list shared by every layout: declared-slot
 /// header checks, the fast and slow account walks and the `__views` binding.
 fn account_walk(shared: &Shared) -> TokenStream {
     let n_declared_accounts = shared.fields.len();
@@ -40,7 +40,6 @@ fn account_walk(shared: &Shared) -> TokenStream {
                 __cursor.try_declared_dup_fast(
                     __DECLARED_CHECKS[#i].0,
                     __DECLARED_CHECKS[#i].1,
-                    &Self::MUT_MASK,
                 )
             }
         } else if field.is_optional {
@@ -79,9 +78,10 @@ fn account_walk(shared: &Shared) -> TokenStream {
                 )
             }?;
         }
-        // SAFETY: every declared slot was initialized and `UncheckedAccount` is transparent.
+        // SAFETY: the list has an entry for every declared slot and `UncheckedAccount` is
+        // transparent.
         let __views = unsafe {
-            &*(__lookup_ptr as *const [naclac_lang::prelude::AccountType; #n_declared_accounts])
+            &*(__accounts as *const [naclac_lang::prelude::AccountType; #n_declared_accounts])
         };
     }
 }
@@ -118,10 +118,10 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
     let created_flag_decls = crate::accounts::field::checks::created_flag_decls(shared.fields);
     let remaining_slice = if shared.remaining.is_some() {
         quote! {
-            // SAFETY: when `__num_accounts > N`, the slow walk initialized `N..__num_accounts`.
+            // SAFETY: the list has `__num_accounts` entries, and the slow walk checked `N..`.
             let __remaining: &'static [naclac_lang::prelude::AccountType] = unsafe {
                 core::slice::from_raw_parts(
-                    (__lookup_ptr as *const naclac_lang::prelude::AccountType).add(#n_declared_accounts),
+                    (__accounts as *const naclac_lang::prelude::AccountType).add(#n_declared_accounts),
                     __num_accounts.wrapping_sub(#n_declared_accounts),
                 )
             };
@@ -132,21 +132,19 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
     let remaining_build = super::remaining::build(shared, &quote! { __remaining });
     quote! {
         /// # Safety
-        /// `__input` and `__num_accounts` must come from the entrypoint buffer,
-        /// and `__lookup` must hold at least `Self::LOOKUP_SLOTS` unused slots.
+        /// `__accounts` and `__num_accounts` must be the running instruction's own account
+        /// list and its length, and no account may be borrowed yet.
         #cfg
         pub unsafe fn load_and_validate<const __NACLAC_IX_DISC_LEN: usize>(
             program_id: &'static naclac_lang::prelude::Address,
-            __input: *mut u8,
+            __accounts: *const naclac_lang::pinocchio::AccountView,
             __num_accounts: usize,
-            __lookup: *mut core::mem::MaybeUninit<naclac_lang::pinocchio::AccountView>,
             instruction_data: &[u8],
         ) -> Result<(Self, #bumps_struct_name), naclac_lang::prelude::ProgramError> {
             #account_count_check
-            let __lookup_ptr = __lookup as *mut naclac_lang::pinocchio::AccountView;
-            // SAFETY: `__input` and `__lookup` capacity match the contract and bounds check.
+            // SAFETY: the caller upholds the cursor's contract.
             #cursor_binding = unsafe {
-                naclac_lang::prelude::AccountCursor::new(__input, __lookup_ptr, program_id)
+                naclac_lang::prelude::AccountCursor::new(__accounts, program_id)
             };
             #account_walk
             // Expected by `init_cpi` generated code.

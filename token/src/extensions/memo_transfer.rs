@@ -1,12 +1,11 @@
 //! `MemoTransfer` token-account extension and its enable/disable CPIs.
 //! `Enable` initializes the extension implicitly if absent.
 
-#[cfg(not(feature = "pinocchio"))]
-use crate::prelude::vec;
-#[cfg(not(feature = "pinocchio"))]
-use crate::wrappers::ToAddress;
 use {
-    super::{Extension, Token2022Program},
+    super::{
+        instruction::{send_as, AUTHORIZED},
+        Extension, Token2022Program,
+    },
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
@@ -28,106 +27,25 @@ impl MemoTransfer {
     }
 }
 
-/// Requires memos on inbound transfers (`[30, 0]`), adding the extension if absent.
-fn enable_required_memo_transfers(
-    program: CpiHandle<'_>,
-    account: CpiHandleMut<'_>,
-    owner: CpiHandle<'_>,
-) -> Result<()> {
-    enable_required_memo_transfers_signed(program, account, owner, &[])
-}
+pub(crate) const ENABLE_MEMO_TRANSFER: [u8; 2] = [30, 0];
+pub(crate) const DISABLE_MEMO_TRANSFER: [u8; 2] = [30, 1];
 
+/// Sends `Enable` or `Disable`, either of which adds the extension if it is absent.
 #[inline(never)]
-fn enable_required_memo_transfers_signed(
+fn set_required_memo_transfers(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,
     owner: CpiHandle<'_>,
+    data: &[u8; 2],
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![
-                solana_instruction::AccountMeta::new(account.info.address(), false),
-                solana_instruction::AccountMeta::new_readonly(owner.info.address(), true),
-            ],
-            data: vec![30u8, 0u8],
-        };
-        let accounts = [CpiHandle::from(account), owner, program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let account_handle: CpiHandle<'_> = CpiHandle::from(account);
-        let ix_accounts = [
-            ::pinocchio::instruction::InstructionAccount::writable(
-                account_handle.info.view.address(),
-            ),
-            ::pinocchio::instruction::InstructionAccount::readonly_signer(
-                owner.info.view.address(),
-            ),
-        ];
-        let instruction = ::pinocchio::instruction::InstructionView {
-            program_id: program.info.view.address(),
-            accounts: &ix_accounts,
-            data: &[30u8, 0u8],
-        };
-        let handles = [account_handle, owner];
-        crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
-    }
-}
-
-/// Stops requiring memos on inbound transfers (`[30, 1]`), adding the extension if absent.
-fn disable_required_memo_transfers(
-    program: CpiHandle<'_>,
-    account: CpiHandleMut<'_>,
-    owner: CpiHandle<'_>,
-) -> Result<()> {
-    disable_required_memo_transfers_signed(program, account, owner, &[])
-}
-
-#[inline(never)]
-fn disable_required_memo_transfers_signed(
-    program: CpiHandle<'_>,
-    account: CpiHandleMut<'_>,
-    owner: CpiHandle<'_>,
-    signer_seeds: &[CpiSigner<'_, '_>],
-) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![
-                solana_instruction::AccountMeta::new(account.info.address(), false),
-                solana_instruction::AccountMeta::new_readonly(owner.info.address(), true),
-            ],
-            data: vec![30u8, 1u8],
-        };
-        let accounts = [CpiHandle::from(account), owner, program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let account_handle: CpiHandle<'_> = CpiHandle::from(account);
-        let ix_accounts = [
-            ::pinocchio::instruction::InstructionAccount::writable(
-                account_handle.info.view.address(),
-            ),
-            ::pinocchio::instruction::InstructionAccount::readonly_signer(
-                owner.info.view.address(),
-            ),
-        ];
-        let instruction = ::pinocchio::instruction::InstructionView {
-            program_id: program.info.view.address(),
-            accounts: &ix_accounts,
-            data: &[30u8, 1u8],
-        };
-        let handles = [account_handle, owner];
-        crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
-    }
+    send_as(
+        program,
+        [account.into(), owner],
+        AUTHORIZED,
+        data,
+        signer_seeds,
+    )
 }
 
 pub trait MemoTransferCpi: Token2022Program {
@@ -137,7 +55,7 @@ pub trait MemoTransferCpi: Token2022Program {
         account: CpiHandleMut<'_>,
         owner: CpiHandle<'_>,
     ) -> Result<()> {
-        enable_required_memo_transfers(self.token_2022_handle()?, account, owner)
+        self.enable_required_memo_transfers_signed(account, owner, &[])
     }
 
     fn enable_required_memo_transfers_signed(
@@ -146,10 +64,11 @@ pub trait MemoTransferCpi: Token2022Program {
         owner: CpiHandle<'_>,
         signer_seeds: &[CpiSigner<'_, '_>],
     ) -> Result<()> {
-        enable_required_memo_transfers_signed(
+        set_required_memo_transfers(
             self.token_2022_handle()?,
             account,
             owner,
+            &ENABLE_MEMO_TRANSFER,
             signer_seeds,
         )
     }
@@ -160,7 +79,7 @@ pub trait MemoTransferCpi: Token2022Program {
         account: CpiHandleMut<'_>,
         owner: CpiHandle<'_>,
     ) -> Result<()> {
-        disable_required_memo_transfers(self.token_2022_handle()?, account, owner)
+        self.disable_required_memo_transfers_signed(account, owner, &[])
     }
 
     fn disable_required_memo_transfers_signed(
@@ -169,10 +88,11 @@ pub trait MemoTransferCpi: Token2022Program {
         owner: CpiHandle<'_>,
         signer_seeds: &[CpiSigner<'_, '_>],
     ) -> Result<()> {
-        disable_required_memo_transfers_signed(
+        set_required_memo_transfers(
             self.token_2022_handle()?,
             account,
             owner,
+            &DISABLE_MEMO_TRANSFER,
             signer_seeds,
         )
     }

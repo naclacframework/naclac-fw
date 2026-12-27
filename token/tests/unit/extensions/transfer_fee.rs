@@ -1,4 +1,4 @@
-//! Unit tests for `src/extensions/transfer_fee.rs`: the fee arithmetic against the official
+//! Unit tests for `src/extensions/transfer_fee`: the fee arithmetic against the official
 //! `TransferFeeConfig`.
 
 use {super::*, spl_token_2022_interface::extension::transfer_fee as official};

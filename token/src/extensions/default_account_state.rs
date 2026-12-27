@@ -1,11 +1,10 @@
 //! `DefaultAccountState` mint extension and its initialize/update CPIs.
 
-#[cfg(not(feature = "pinocchio"))]
-use crate::prelude::vec;
-#[cfg(not(feature = "pinocchio"))]
-use crate::wrappers::ToAddress;
 use {
-    super::{Extension, Token2022Program},
+    super::{
+        instruction::{send_as, AUTHORIZED, SETUP},
+        Extension, Token2022Program,
+    },
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
@@ -29,54 +28,23 @@ impl DefaultAccountState {
 }
 
 /// `[28, 0, state]`.
+pub(crate) fn default_account_state_setup_data(state: u8) -> [u8; 3] {
+    [28, 0, state]
+}
+
+/// `[28, 1, state]`.
+pub(crate) fn default_account_state_update_data(state: u8) -> [u8; 3] {
+    [28, 1, state]
+}
+
 #[inline(never)]
 fn initialize_default_account_state(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     state: u8,
 ) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let data = vec![28u8, 0u8, state];
-
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![solana_instruction::AccountMeta::new(
-                mint.info.address(),
-                false,
-            )],
-            data,
-        };
-        let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, &[])
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let data = [28u8, 0u8, state];
-
-        let mint_handle: CpiHandle<'_> = CpiHandle::from(mint);
-        let ix_accounts = [::pinocchio::instruction::InstructionAccount::writable(
-            mint_handle.info.view.address(),
-        )];
-        let instruction = ::pinocchio::instruction::InstructionView {
-            program_id: program.info.view.address(),
-            accounts: &ix_accounts,
-            data: &data,
-        };
-        let handles = [mint_handle];
-        crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, &[])
-    }
-}
-
-/// Updates the default account state (discriminant `[28, 1, state]`), signed by freeze authority.
-fn update_default_account_state(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    freeze_authority: CpiHandle<'_>,
-    state: u8,
-) -> Result<()> {
-    update_default_account_state_signed(program, mint, freeze_authority, state, &[])
+    let data = default_account_state_setup_data(state);
+    send_as(program, [mint.into()], SETUP, &data, &[])
 }
 
 #[inline(never)]
@@ -87,44 +55,14 @@ fn update_default_account_state_signed(
     state: u8,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let data = vec![28u8, 1u8, state];
-
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![
-                solana_instruction::AccountMeta::new(mint.info.address(), false),
-                solana_instruction::AccountMeta::new_readonly(
-                    freeze_authority.info.address(),
-                    true,
-                ),
-            ],
-            data,
-        };
-        let accounts = [CpiHandle::from(mint), freeze_authority, program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let data = [28u8, 1u8, state];
-
-        let mint_handle: CpiHandle<'_> = CpiHandle::from(mint);
-        let ix_accounts = [
-            ::pinocchio::instruction::InstructionAccount::writable(mint_handle.info.view.address()),
-            ::pinocchio::instruction::InstructionAccount::readonly_signer(
-                freeze_authority.info.view.address(),
-            ),
-        ];
-        let instruction = ::pinocchio::instruction::InstructionView {
-            program_id: program.info.view.address(),
-            accounts: &ix_accounts,
-            data: &data,
-        };
-        let handles = [mint_handle, freeze_authority];
-        crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
-    }
+    let data = default_account_state_update_data(state);
+    send_as(
+        program,
+        [mint.into(), freeze_authority],
+        AUTHORIZED,
+        &data,
+        signer_seeds,
+    )
 }
 
 pub trait DefaultAccountStateCpi: Token2022Program {
@@ -140,7 +78,7 @@ pub trait DefaultAccountStateCpi: Token2022Program {
         freeze_authority: CpiHandle<'_>,
         state: u8,
     ) -> Result<()> {
-        update_default_account_state(self.token_2022_handle()?, mint, freeze_authority, state)
+        self.update_default_account_state_signed(mint, freeze_authority, state, &[])
     }
 
     fn update_default_account_state_signed(

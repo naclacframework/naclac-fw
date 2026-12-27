@@ -19,7 +19,7 @@ fn prove_instruction_data_layout() {
     let count: usize = kani::any();
     kani::assume(count <= types.len());
 
-    match instruction_data(&types[..count]) {
+    match reallocate_data(&types[..count]) {
         Ok((data, len)) => {
             assert!(count <= 4);
             assert!(len == 1 + 2 * count);

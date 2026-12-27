@@ -1,15 +1,24 @@
 //! Unit tests for `src/extensions`: the TLV parser against accounts built by the official layout.
 //! The extension layouts and the CPI helpers have their own files.
 
+mod instructions;
 mod layouts;
 mod program_guard;
 
 use alloc::vec;
 use {
-    super::*,
+    super::{
+        account_size::token_account_space,
+        read::first_extension_outside,
+        tlv::{find_extension_bytes, get_extension, EXTENSION_BASE_OFFSET},
+        *,
+    },
     crate::{
-        prelude::{ProgramError, TOKEN_PROGRAM_ID},
+        prelude::{
+            InterfaceAccount, NaclacError, ProgramError, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
+        },
         test_support::{account, key, mint_data, token_account_data, with_extensions},
+        token::{Mint, TokenAccount},
     },
     alloc::vec::Vec,
     spl_token_2022_interface::{

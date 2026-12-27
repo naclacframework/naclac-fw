@@ -10,9 +10,7 @@ use crate::constants::SEED_MINT_AUTHORITY;
 /// Under the pinocchio backend, naclac's own `Address` is a distinct
 /// newtype from the real `solana_address::Address`
 /// (`spl_token_group_interface::state::TokenGroup`'s own field type) —
-/// `new_authority` goes through `Address::as_address()` before comparing,
-/// same reasoning as `naclac-token`'s own `ix_addr` helper
-/// (`extensions/mod.rs`).
+/// `new_authority` goes through `Address::as_address()` before comparing.
 #[derive(Accounts)]
 pub struct ExerciseUpdateTokenGroup {
     #[account(seeds = [SEED_MINT_AUTHORITY], bump)]

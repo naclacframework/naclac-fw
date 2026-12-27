@@ -44,7 +44,8 @@ fn test_fetcher_demo() {
     });
     let mint = mint_signer.address();
     let user2_signer = ground_keypair(|user2| {
-        get_user_account_pda(&program_id, vault_id1, &user2.address(), &mint).1 == 255
+        user2.address() != mint
+            && get_user_account_pda(&program_id, vault_id1, &user2.address(), &mint).1 == 255
     });
     let user2 = user2_signer.address();
     println!("👤 User 2: {}", user2);

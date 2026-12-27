@@ -14,7 +14,7 @@ fn the_instruction_data_is_what_both_token_programs_build() {
     let to = [3u8; 32].into();
     let authority = [4u8; 32].into();
     let (amount, decimals) = (0x0102_0304_0506_0708u64, 9u8);
-    let ours = instruction_data(CheckedTransferParams { amount, decimals });
+    let ours = transfer_checked_data(CheckedTransferParams { amount, decimals });
     let classic_data = classic::transfer_checked(
         &CLASSIC_ID,
         &from,

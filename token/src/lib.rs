@@ -33,6 +33,9 @@ pub mod constraints;
 pub mod extensions;
 
 #[cfg(any(feature = "solana", feature = "pinocchio"))]
+pub(crate) mod state;
+
+#[cfg(any(feature = "solana", feature = "pinocchio"))]
 pub use token::*;
 
 pub mod prelude {
@@ -63,36 +66,13 @@ pub mod prelude {
     #[cfg(all(feature = "solana", not(feature = "pinocchio")))]
     pub use crate::extensions::TransferCheckedWithHookAccounts;
 
-    #[cfg(feature = "pinocchio")]
-    pub use crate::{
-        pinocchio_associated_token_account, pinocchio_token, pinocchio_token_2022,
-        spl_token_group_interface, spl_token_metadata_interface,
-    };
-
-    #[cfg(all(feature = "solana", not(feature = "pinocchio")))]
-    pub use crate::{
-        spl_associated_token_account, spl_token, spl_token_2022, spl_token_group_interface,
-        spl_token_metadata_interface,
-    };
+    #[cfg(any(feature = "solana", feature = "pinocchio"))]
+    pub use crate::{spl_token_group_interface, spl_token_metadata_interface};
     pub use naclac_core::prelude::*;
 
     #[cfg(any(feature = "solana", feature = "pinocchio"))]
     pub use ::bytemuck::{Pod, Zeroable};
 }
-
-#[cfg(feature = "pinocchio")]
-pub extern crate pinocchio_associated_token_account;
-#[cfg(feature = "pinocchio")]
-pub extern crate pinocchio_token;
-#[cfg(feature = "pinocchio")]
-pub extern crate pinocchio_token_2022;
-
-#[cfg(all(feature = "solana", not(feature = "pinocchio")))]
-pub extern crate spl_associated_token_account;
-#[cfg(all(feature = "solana", not(feature = "pinocchio")))]
-pub extern crate spl_token;
-#[cfg(all(feature = "solana", not(feature = "pinocchio")))]
-pub extern crate spl_token_2022;
 
 #[cfg(any(feature = "solana", feature = "pinocchio"))]
 pub extern crate spl_token_group_interface;

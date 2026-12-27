@@ -66,7 +66,7 @@ pub use crate::{address, base58, declare_id, emit, emit_cpi, impl_naclac_pod, re
 pub use crate::{
     cursor::{
         account_count_error, account_header_check, default_lookup_slots, lookup_slots_with,
-        max_lookup_slots, mut_mask_set_bit, AccountBitvec, DuplicateSlots, MAX_ACCOUNT_ENTRIES,
+        mut_mask_set_bit, AccountBitvec, DuplicateSlots, MAX_ACCOUNT_ENTRIES,
     },
     system_program,
 };
@@ -115,7 +115,7 @@ pub use {
 
 #[cfg(feature = "pinocchio")]
 pub use crate::{
-    cursor::{parse_ix_context, AccountCursor},
+    cursor::{account_list, parse_ix_context, AccountCursor},
     result::program_result_to_u64,
     unchecked_account::RefMut,
 };

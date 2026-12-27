@@ -1,19 +1,40 @@
 //! CPI wrappers for `spl-token-metadata-interface` (`Initialize`, `UpdateField`, `RemoveKey`,
-//! `UpdateAuthority`, `Emit`), dispatched via `invoke_interface_instruction` on both runtimes.
-//! `UpdateField` and `RemoveKey` resize the metadata account in place without a payer, so it must
-//! be pre-funded for rent exemption at its maximum size.
+//! `UpdateAuthority`, `Emit`). `UpdateField` and `RemoveKey` resize the metadata account in
+//! place without a payer, so it must be pre-funded for rent exemption at its maximum size.
 
 pub use spl_token_metadata_interface::state::Field;
 use {
-    super::Token2022Program,
-    crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Result, String},
+    super::{
+        instruction::{optional_address, send_as, AUTHORIZED},
+        Token2022Program,
+    },
+    crate::{
+        prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result, String},
+        token::invoke::Role,
+    },
+    spl_discriminator::SplDiscriminate,
+    spl_token_metadata_interface::instruction::{
+        Emit, Initialize, RemoveKey, UpdateAuthority, UpdateField,
+    },
 };
 
+/// The roles of `[metadata, update authority, mint, mint authority]`.
+pub(crate) const TOKEN_METADATA_ROLES: [Role; 4] = [
+    Role::Writable,
+    Role::Readonly,
+    Role::Readonly,
+    Role::ReadonlySigner,
+];
+
+/// The roles of `[metadata]` for `Emit`.
+pub(crate) const TOKEN_METADATA_EMIT_ROLES: [Role; 1] = [Role::Readonly];
+
 /// Borsh-serializes `data` with its `SPL_DISCRIMINATOR_SLICE` without `TokenMetadataInstruction`'s
-/// `.unwrap()`, avoiding `core::fmt` in on-chain binaries.
-fn pack_metadata_instruction<T>(data: &T) -> crate::prelude::Vec<u8>
+/// `.unwrap()`, avoiding `core::fmt` in on-chain binaries. Used for the instructions that carry
+/// strings, whose length has no bound.
+pub(crate) fn pack_metadata_instruction<T>(data: &T) -> crate::prelude::Vec<u8>
 where
-    T: borsh::BorshSerialize + spl_discriminator::SplDiscriminate,
+    T: borsh::BorshSerialize + SplDiscriminate,
 {
     let mut buf = crate::prelude::Vec::from(T::SPL_DISCRIMINATOR_SLICE);
     buf.extend_from_slice(
@@ -22,31 +43,37 @@ where
     buf
 }
 
+/// `UpdateAuthority`: the new authority, all zeros for `None`.
+pub(crate) fn token_metadata_authority_data(
+    new_authority: Option<&Address>,
+) -> Result<[u8; 40]> {
+    let mut data = [0u8; 40];
+    data[..8].copy_from_slice(UpdateAuthority::SPL_DISCRIMINATOR_SLICE);
+    data[8..40].copy_from_slice(&optional_address(new_authority)?);
+    Ok(data)
+}
+
+/// `Emit`: each bound as `0`, or `1` and the value, with the number of bytes used.
+pub(crate) fn token_metadata_emit_data(start: Option<u64>, end: Option<u64>) -> ([u8; 26], usize) {
+    let mut data = [0u8; 26];
+    data[..8].copy_from_slice(Emit::SPL_DISCRIMINATOR_SLICE);
+    let mut len = 8;
+    for bound in [start, end] {
+        if let Some(value) = bound {
+            data[len] = 1;
+            data[len + 1..len + 9].copy_from_slice(&value.to_le_bytes());
+            len += 9;
+        } else {
+            len += 1;
+        }
+    }
+    (data, len)
+}
+
 pub struct TokenMetadataInitializeParams {
     pub name: String,
     pub symbol: String,
     pub uri: String,
-}
-
-/// Initializes `TokenMetadata` on an allocated, rent-exempt account after
-/// `initialize_mint(_signed)`.
-fn initialize_token_metadata(
-    program: CpiHandle<'_>,
-    metadata: CpiHandleMut<'_>,
-    update_authority: CpiHandle<'_>,
-    mint: CpiHandle<'_>,
-    mint_authority: CpiHandle<'_>,
-    params: TokenMetadataInitializeParams,
-) -> Result<()> {
-    initialize_token_metadata_signed(
-        program,
-        metadata,
-        update_authority,
-        mint,
-        mint_authority,
-        params,
-        &[],
-    )
 }
 
 #[inline(never)]
@@ -60,36 +87,14 @@ fn initialize_token_metadata_signed(
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
     let TokenMetadataInitializeParams { name, symbol, uri } = params;
-    let data = spl_token_metadata_interface::instruction::Initialize { name, symbol, uri };
-    let ix = solana_instruction::Instruction {
-        program_id: super::ix_addr(&program),
-        accounts: crate::prelude::vec![
-            solana_instruction::AccountMeta::new(super::ix_addr(&metadata.info), false),
-            solana_instruction::AccountMeta::new_readonly(super::ix_addr(&update_authority), false),
-            solana_instruction::AccountMeta::new_readonly(super::ix_addr(&mint), false),
-            solana_instruction::AccountMeta::new_readonly(super::ix_addr(&mint_authority), true),
-        ],
-        data: pack_metadata_instruction(&data),
-    };
-    let accounts = [
-        CpiHandle::from(metadata),
-        update_authority,
-        mint,
-        mint_authority,
+    let data = pack_metadata_instruction(&Initialize { name, symbol, uri });
+    send_as(
         program,
-    ];
-    super::invoke_interface_instruction(&ix, &accounts, signer_seeds)
-}
-
-/// Sets or replaces a base field or `Field::Key` entry in `TokenMetadata`.
-fn update_token_metadata_field(
-    program: CpiHandle<'_>,
-    metadata: CpiHandleMut<'_>,
-    update_authority: CpiHandle<'_>,
-    field: Field,
-    value: String,
-) -> Result<()> {
-    update_token_metadata_field_signed(program, metadata, update_authority, field, value, &[])
+        [metadata.into(), update_authority, mint, mint_authority],
+        TOKEN_METADATA_ROLES,
+        &data,
+        signer_seeds,
+    )
 }
 
 #[inline(never)]
@@ -101,28 +106,14 @@ fn update_token_metadata_field_signed(
     value: String,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let data = spl_token_metadata_interface::instruction::UpdateField { field, value };
-    let ix = solana_instruction::Instruction {
-        program_id: super::ix_addr(&program),
-        accounts: crate::prelude::vec![
-            solana_instruction::AccountMeta::new(super::ix_addr(&metadata.info), false),
-            solana_instruction::AccountMeta::new_readonly(super::ix_addr(&update_authority), true),
-        ],
-        data: pack_metadata_instruction(&data),
-    };
-    let accounts = [CpiHandle::from(metadata), update_authority, program];
-    super::invoke_interface_instruction(&ix, &accounts, signer_seeds)
-}
-
-/// Removes a key from `additional_metadata` (errors if absent when `idempotent` is `false`).
-fn remove_token_metadata_key(
-    program: CpiHandle<'_>,
-    metadata: CpiHandleMut<'_>,
-    update_authority: CpiHandle<'_>,
-    key: String,
-    idempotent: bool,
-) -> Result<()> {
-    remove_token_metadata_key_signed(program, metadata, update_authority, key, idempotent, &[])
+    let data = pack_metadata_instruction(&UpdateField { field, value });
+    send_as(
+        program,
+        [metadata.into(), update_authority],
+        AUTHORIZED,
+        &data,
+        signer_seeds,
+    )
 }
 
 #[inline(never)]
@@ -134,27 +125,14 @@ fn remove_token_metadata_key_signed(
     idempotent: bool,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let data = spl_token_metadata_interface::instruction::RemoveKey { idempotent, key };
-    let ix = solana_instruction::Instruction {
-        program_id: super::ix_addr(&program),
-        accounts: crate::prelude::vec![
-            solana_instruction::AccountMeta::new(super::ix_addr(&metadata.info), false),
-            solana_instruction::AccountMeta::new_readonly(super::ix_addr(&update_authority), true),
-        ],
-        data: pack_metadata_instruction(&data),
-    };
-    let accounts = [CpiHandle::from(metadata), update_authority, program];
-    super::invoke_interface_instruction(&ix, &accounts, signer_seeds)
-}
-
-/// Updates `TokenMetadata`'s update authority (`None` removes it permanently).
-fn update_token_metadata_authority(
-    program: CpiHandle<'_>,
-    metadata: CpiHandleMut<'_>,
-    current_authority: CpiHandle<'_>,
-    new_authority: Option<&Address>,
-) -> Result<()> {
-    update_token_metadata_authority_signed(program, metadata, current_authority, new_authority, &[])
+    let data = pack_metadata_instruction(&RemoveKey { idempotent, key });
+    send_as(
+        program,
+        [metadata.into(), update_authority],
+        AUTHORIZED,
+        &data,
+        signer_seeds,
+    )
 }
 
 #[inline(never)]
@@ -165,39 +143,32 @@ fn update_token_metadata_authority_signed(
     new_authority: Option<&Address>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let new_authority = solana_nullable::MaybeNull::try_from(new_authority.map(super::ix_addr_ref))
-        .map_err(|_| NaclacError::InvalidInstructionData)?;
-    let data = spl_token_metadata_interface::instruction::UpdateAuthority { new_authority };
-    let ix = solana_instruction::Instruction {
-        program_id: super::ix_addr(&program),
-        accounts: crate::prelude::vec![
-            solana_instruction::AccountMeta::new(super::ix_addr(&metadata.info), false),
-            solana_instruction::AccountMeta::new_readonly(super::ix_addr(&current_authority), true),
-        ],
-        data: pack_metadata_instruction(&data),
-    };
-    let accounts = [CpiHandle::from(metadata), current_authority, program];
-    super::invoke_interface_instruction(&ix, &accounts, signer_seeds)
+    let data = token_metadata_authority_data(new_authority)?;
+    send_as(
+        program,
+        [metadata.into(), current_authority],
+        AUTHORIZED,
+        &data,
+        signer_seeds,
+    )
 }
 
-/// Emits `TokenMetadata` as return data, optionally sliced to `[start, end)`. No signer needed.
+/// Returns `TokenMetadata` as return data. No signer is needed.
+#[inline(never)]
 fn emit_token_metadata(
     program: CpiHandle<'_>,
     metadata: CpiHandle<'_>,
     start: Option<u64>,
     end: Option<u64>,
 ) -> Result<()> {
-    let data = spl_token_metadata_interface::instruction::Emit { start, end };
-    let ix = solana_instruction::Instruction {
-        program_id: super::ix_addr(&program),
-        accounts: crate::prelude::vec![solana_instruction::AccountMeta::new_readonly(
-            super::ix_addr(&metadata),
-            false
-        )],
-        data: pack_metadata_instruction(&data),
-    };
-    let accounts = [metadata, program];
-    super::invoke_interface_instruction(&ix, &accounts, &[])
+    let (data, len) = token_metadata_emit_data(start, end);
+    send_as(
+        program,
+        [metadata],
+        TOKEN_METADATA_EMIT_ROLES,
+        &data[..len],
+        &[],
+    )
 }
 
 pub trait TokenMetadataCpi: Token2022Program {
@@ -210,13 +181,13 @@ pub trait TokenMetadataCpi: Token2022Program {
         mint_authority: CpiHandle<'_>,
         params: TokenMetadataInitializeParams,
     ) -> Result<()> {
-        initialize_token_metadata(
-            self.token_2022_handle()?,
+        self.initialize_token_metadata_signed(
             metadata,
             update_authority,
             mint,
             mint_authority,
             params,
+            &[],
         )
     }
 
@@ -248,13 +219,7 @@ pub trait TokenMetadataCpi: Token2022Program {
         field: Field,
         value: String,
     ) -> Result<()> {
-        update_token_metadata_field(
-            self.token_2022_handle()?,
-            metadata,
-            update_authority,
-            field,
-            value,
-        )
+        self.update_token_metadata_field_signed(metadata, update_authority, field, value, &[])
     }
 
     fn update_token_metadata_field_signed(
@@ -283,13 +248,7 @@ pub trait TokenMetadataCpi: Token2022Program {
         key: String,
         idempotent: bool,
     ) -> Result<()> {
-        remove_token_metadata_key(
-            self.token_2022_handle()?,
-            metadata,
-            update_authority,
-            key,
-            idempotent,
-        )
+        self.remove_token_metadata_key_signed(metadata, update_authority, key, idempotent, &[])
     }
 
     fn remove_token_metadata_key_signed(
@@ -317,11 +276,11 @@ pub trait TokenMetadataCpi: Token2022Program {
         current_authority: CpiHandle<'_>,
         new_authority: Option<&Address>,
     ) -> Result<()> {
-        update_token_metadata_authority(
-            self.token_2022_handle()?,
+        self.update_token_metadata_authority_signed(
             metadata,
             current_authority,
             new_authority,
+            &[],
         )
     }
 

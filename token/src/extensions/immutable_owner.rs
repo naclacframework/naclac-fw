@@ -1,11 +1,10 @@
 //! `ImmutableOwner` token-account extension and its initialize CPI.
 
-#[cfg(not(feature = "pinocchio"))]
-use crate::prelude::vec;
-#[cfg(not(feature = "pinocchio"))]
-use crate::wrappers::ToAddress;
 use {
-    super::{Extension, Token2022Program},
+    super::{
+        instruction::{send_as, SETUP},
+        Extension, Token2022Program,
+    },
     crate::prelude::{CpiHandle, CpiHandleMut, Pod, Result, Zeroable},
 };
 
@@ -21,31 +20,12 @@ impl Extension for ImmutableOwner {
     const ACCOUNT_TYPE: u8 = 2; // AccountType::Account
 }
 
-/// Discriminant `[22]`.
+/// `InitializeImmutableOwner`, which has no payload.
+pub(crate) const IMMUTABLE_OWNER_DATA: [u8; 1] = [22];
+
 #[inline(never)]
 fn initialize_immutable_owner(program: CpiHandle<'_>, account: CpiHandleMut<'_>) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![solana_instruction::AccountMeta::new(
-                account.info.address(),
-                false,
-            )],
-            data: vec![22u8],
-        };
-        let accounts = [CpiHandle::from(account), program];
-        crate::cpi::invoke_signed(&ix, &accounts, &[])
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let ix = ::pinocchio_token_2022::instructions::InitializeImmutableOwner {
-            account: &account.info.view,
-            token_program: program.info.view.address(),
-        };
-        ix.invoke()
-    }
+    send_as(program, [account.into()], SETUP, &IMMUTABLE_OWNER_DATA, &[])
 }
 
 pub trait ImmutableOwnerCpi: Token2022Program {

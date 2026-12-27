@@ -2,8 +2,7 @@
 
 use {
     super::{
-        account_count_error, default_lookup_slots, lookup_slots_with, max_lookup_slots,
-        MAX_ACCOUNT_ENTRIES,
+        account_count_error, default_lookup_slots, lookup_slots_with, MAX_ACCOUNT_ENTRIES,
     },
     crate::error::NaclacError,
 };
@@ -48,10 +47,4 @@ fn a_remaining_field_after_255_declared_accounts_has_no_room() {
 fn explicit_slots_add_to_the_declared_accounts_without_overflowing() {
     assert!(lookup_slots_with(30, 10) == 40);
     assert!(lookup_slots_with(3, usize::MAX) == usize::MAX);
-}
-
-#[test]
-fn the_program_array_fits_the_largest_instruction() {
-    assert!(max_lookup_slots(&[]) == 0);
-    assert!(max_lookup_slots(&[3, 70, 5]) == 70);
 }

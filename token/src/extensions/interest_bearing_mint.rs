@@ -1,11 +1,10 @@
 //! `InterestBearingConfig` mint extension and its initialize/update-rate CPIs.
 
-#[cfg(not(feature = "pinocchio"))]
-use crate::prelude::vec;
-#[cfg(not(feature = "pinocchio"))]
-use crate::wrappers::ToAddress;
 use {
-    super::{read_optional_address, Extension, Token2022Program},
+    super::{
+        instruction::{optional_address, send_as, AUTHORIZED, SETUP},
+        read_optional_address, Extension, Token2022Program,
+    },
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
@@ -57,6 +56,23 @@ impl InterestBearingConfig {
 }
 
 /// `[33, 0, rate_authority, rate]`.
+pub(crate) fn interest_bearing_setup_data(
+    rate_authority: Option<&Address>,
+    rate: i16,
+) -> Result<[u8; 36]> {
+    let mut data = [0u8; 36];
+    data[0] = 33;
+    data[2..34].copy_from_slice(&optional_address(rate_authority)?);
+    data[34..36].copy_from_slice(&rate.to_le_bytes());
+    Ok(data)
+}
+
+/// `[33, 1, rate]`.
+pub(crate) fn interest_bearing_rate_data(rate: i16) -> [u8; 4] {
+    let rate = rate.to_le_bytes();
+    [33, 1, rate[0], rate[1]]
+}
+
 #[inline(never)]
 fn initialize_interest_bearing_mint(
     program: CpiHandle<'_>,
@@ -64,45 +80,8 @@ fn initialize_interest_bearing_mint(
     rate_authority: Option<&Address>,
     rate: i16,
 ) -> Result<()> {
-    super::reject_zero_address(rate_authority)?;
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = vec![33u8, 0u8];
-        data.extend_from_slice(rate_authority.map(|a| a.as_ref()).unwrap_or(&[0u8; 32]));
-        data.extend_from_slice(&rate.to_le_bytes());
-
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![solana_instruction::AccountMeta::new(
-                mint.info.address(),
-                false,
-            )],
-            data,
-        };
-        let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, &[])
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let ix = ::pinocchio_token_2022::instructions::interest_bearing_mint::Initialize {
-            mint: &mint.info.view,
-            rate_authority: rate_authority.map(|a| a.as_address()),
-            rate,
-            token_program: program.info.view.address(),
-        };
-        ix.invoke()
-    }
-}
-
-/// Updates the interest rate (`[33, 1, rate]`), signed by rate authority.
-fn update_interest_bearing_mint_rate(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    rate_authority: CpiHandle<'_>,
-    rate: i16,
-) -> Result<()> {
-    update_interest_bearing_mint_rate_signed(program, mint, rate_authority, rate, &[])
+    let data = interest_bearing_setup_data(rate_authority, rate)?;
+    send_as(program, [mint.into()], SETUP, &data, &[])
 }
 
 #[inline(never)]
@@ -113,45 +92,14 @@ fn update_interest_bearing_mint_rate_signed(
     rate: i16,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = vec![33u8, 1u8];
-        data.extend_from_slice(&rate.to_le_bytes());
-
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![
-                solana_instruction::AccountMeta::new(mint.info.address(), false),
-                solana_instruction::AccountMeta::new_readonly(rate_authority.info.address(), true),
-            ],
-            data,
-        };
-        let accounts = [CpiHandle::from(mint), rate_authority, program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let mut data = [0u8; 4];
-        data[0] = 33;
-        data[1] = 1;
-        data[2..4].copy_from_slice(&rate.to_le_bytes());
-
-        let mint_handle: CpiHandle<'_> = CpiHandle::from(mint);
-        let ix_accounts = [
-            ::pinocchio::instruction::InstructionAccount::writable(mint_handle.info.view.address()),
-            ::pinocchio::instruction::InstructionAccount::readonly_signer(
-                rate_authority.info.view.address(),
-            ),
-        ];
-        let instruction = ::pinocchio::instruction::InstructionView {
-            program_id: program.info.view.address(),
-            accounts: &ix_accounts,
-            data: &data,
-        };
-        let handles = [mint_handle, rate_authority];
-        crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
-    }
+    let data = interest_bearing_rate_data(rate);
+    send_as(
+        program,
+        [mint.into(), rate_authority],
+        AUTHORIZED,
+        &data,
+        signer_seeds,
+    )
 }
 
 pub trait InterestBearingMintCpi: Token2022Program {
@@ -172,7 +120,7 @@ pub trait InterestBearingMintCpi: Token2022Program {
         rate_authority: CpiHandle<'_>,
         rate: i16,
     ) -> Result<()> {
-        update_interest_bearing_mint_rate(self.token_2022_handle()?, mint, rate_authority, rate)
+        self.update_interest_bearing_mint_rate_signed(mint, rate_authority, rate, &[])
     }
 
     fn update_interest_bearing_mint_rate_signed(

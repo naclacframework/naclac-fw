@@ -1,4 +1,4 @@
-//! Kani proofs for the fee arithmetic of `src/extensions/transfer_fee.rs`.
+//! Kani proofs for the fee arithmetic of `src/extensions/transfer_fee`.
 
 use super::*;
 
@@ -99,4 +99,39 @@ fn prove_calculate_post_fee_amount_matches_calculate_fee() {
             "post-fee amount must equal pre_fee_amount - fee exactly"
         );
     }
+}
+
+/// `ceil_div_u128` never panics, returning `None` on zero divisor or overflow.
+#[kani::proof]
+fn prove_ceil_div_u128_never_panics() {
+    let numerator: u128 = kani::any();
+    let denominator: u128 = kani::any();
+    let _ = ceil_div_u128(numerator, denominator);
+}
+
+/// Fails unless `ceil_div_u128` returns the smallest value that covers `numerator`.
+fn assert_true_ceiling(numerator: u128, denominator: u128) {
+    let Some(result) = ceil_div_u128(numerator, denominator) else {
+        panic!("a small division by a non-zero denominator has a result");
+    };
+    assert!(result * denominator >= numerator);
+    assert!(result == 0 || (result - 1) * denominator < numerator);
+}
+
+/// `ceil_div_u128` is the exact ceiling for the denominator every fee is divided by.
+#[kani::proof]
+fn prove_ceil_div_u128_is_true_ceiling_for_basis_points() {
+    // Widened from a narrow type, not bounded by `assume`: only then are the high bits constant,
+    // without which the solver does not finish.
+    let numerator = u128::from(kani::any::<u32>());
+    assert_true_ceiling(numerator, 10_000);
+}
+
+/// `ceil_div_u128` is the exact ceiling for any small denominator.
+#[kani::proof]
+fn prove_ceil_div_u128_is_true_ceiling() {
+    let numerator = u128::from(kani::any::<u16>());
+    let denominator = u128::from(kani::any::<u8>());
+    kani::assume(denominator > 0);
+    assert_true_ceiling(numerator, denominator);
 }

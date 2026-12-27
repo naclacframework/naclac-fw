@@ -1,11 +1,10 @@
 //! `MintCloseAuthority` mint extension and its initialize CPI.
 
-#[cfg(not(feature = "pinocchio"))]
-use crate::prelude::vec;
-#[cfg(not(feature = "pinocchio"))]
-use crate::wrappers::ToAddress;
 use {
-    super::{Extension, Token2022Program},
+    super::{
+        instruction::{send_as, SETUP},
+        Extension, Token2022Program,
+    },
     crate::prelude::{Address, CpiHandle, CpiHandleMut, Pod, Result, Zeroable},
 };
 
@@ -27,45 +26,26 @@ impl MintCloseAuthority {
     }
 }
 
-/// `[25, 0 | 1 ++ authority?]`.
+/// `[25, 0]`, or `[25, 1, authority]`, with the number of bytes used.
+pub(crate) fn mint_close_authority_data(close_authority: Option<&Address>) -> ([u8; 34], usize) {
+    let mut data = [0u8; 34];
+    data[0] = 25;
+    let Some(authority) = close_authority else {
+        return (data, 2);
+    };
+    data[1] = 1;
+    data[2..34].copy_from_slice(authority.as_ref());
+    (data, 34)
+}
+
 #[inline(never)]
 fn initialize_mint_close_authority(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     close_authority: Option<&Address>,
 ) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = vec![25u8];
-        match close_authority {
-            Some(authority) => {
-                data.push(1);
-                data.extend_from_slice(authority.as_ref());
-            }
-            None => data.push(0),
-        }
-
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![solana_instruction::AccountMeta::new(
-                mint.info.address(),
-                false,
-            )],
-            data,
-        };
-        let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, &[])
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let ix = ::pinocchio_token_2022::instructions::mint_close_authority::InitializeMintCloseAuthority {
-            mint: &mint.info.view,
-            close_authority: close_authority.map(|a| a.as_address()),
-            token_program: program.info.view.address(),
-        };
-        ix.invoke()
-    }
+    let (data, len) = mint_close_authority_data(close_authority);
+    send_as(program, [mint.into()], SETUP, &data[..len], &[])
 }
 
 pub trait MintCloseAuthorityCpi: Token2022Program {

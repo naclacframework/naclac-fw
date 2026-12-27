@@ -1,5 +1,5 @@
-//! Kani proofs for `src/cursor/account_cursor.rs`. Each one runs the cursor over records laid out
-//! as the loader writes them, with every header, marker and mask left open.
+//! Kani proofs for `src/cursor/account_cursor.rs`. Each one runs the cursor over records and a list
+//! laid out as the runtime writes them, with every header, repeat and mask left open.
 
 use {
     super::*,
@@ -73,274 +73,268 @@ fn is_program(account: &RuntimeAccount) -> bool {
     Address::from_address_ref(&account.address).0[0] == 7
 }
 
-/// A cursor that has read `consumed` accounts and stands at a duplicate record.
-struct AtDuplicate {
-    accounts: [RuntimeAccount; 2],
-    record: u64,
-    marker: u8,
-    consumed: u8,
+/// Two accounts without data as the runtime writes them, two repeats after them, and the list.
+#[repr(C)]
+struct Loaded {
+    first: Empty,
+    second: Empty,
+    repeats: [u64; 2],
 }
 
-impl AtDuplicate {
+#[repr(C)]
+struct Empty {
+    account: RuntimeAccount,
+    tail: MaybeUninit<[u8; MAX_PERMITTED_DATA_INCREASE + size_of::<u64>()]>,
+}
+
+impl Empty {
     fn any() -> Self {
-        let marker: u8 = kani::any();
-        kani::assume(marker != NON_DUP_MARKER);
-        let consumed: u8 = kani::any();
-        kani::assume(consumed == 1 || consumed == 2);
         Self {
-            accounts: [any_account(), any_account()],
-            record: marker as u64,
-            marker,
-            consumed,
+            account: any_account(),
+            tail: MaybeUninit::uninit(),
+        }
+    }
+}
+
+/// Which account each repeat names: 0 or 1.
+#[derive(Clone, Copy)]
+struct Repeats([u8; 2]);
+
+impl Repeats {
+    fn any() -> Self {
+        let named: [u8; 2] = kani::any();
+        kani::assume(named[0] < 2 && named[1] < 2);
+        Self(named)
+    }
+}
+
+impl Loaded {
+    fn any(repeats: Repeats) -> Self {
+        Self {
+            first: Empty::any(),
+            second: Empty::any(),
+            repeats: [repeats.0[0] as u64, repeats.0[1] as u64],
         }
     }
 
-    fn lookup(&mut self) -> [AccountView; 3] {
-        let first: *mut RuntimeAccount = self.accounts.as_mut_ptr();
-        // SAFETY: both pointers are to accounts of this struct, which outlives the lookup.
-        unsafe {
-            [
-                AccountView::new_unchecked(first),
-                AccountView::new_unchecked(first.add(1)),
-                AccountView::new_unchecked(first),
-            ]
-        }
-    }
-
-    fn cursor(&mut self, lookup: &mut [AccountView; 3]) -> AccountCursor {
-        AccountCursor {
-            ptr: &mut self.record as *mut u64 as *mut u8,
-            lookup: lookup.as_mut_ptr(),
-            consumed: self.consumed,
-            duplicate: None,
-            program_id: &PROGRAM_ID,
-        }
-    }
-
-    /// The account the marker names, if the marker names one already read.
-    fn original(&self) -> Option<&RuntimeAccount> {
-        if self.marker < self.consumed {
-            self.accounts.get(self.marker as usize)
+    fn account(&self, slot: u8) -> &RuntimeAccount {
+        if slot == 0 {
+            &self.first.account
         } else {
-            None
+            &self.second.account
         }
     }
-}
 
-/// Checks that the cursor moved past the duplicate record exactly when it `accepted` it, and that
-/// the new slot then holds the account the marker names.
-fn check_step(
-    state: &AtDuplicate,
-    cursor: &AccountCursor,
-    lookup: &[AccountView; 3],
-    accepted: bool,
-) {
-    let start = &state.record as *const u64 as *const u8;
-    if accepted {
-        assert!(cursor.consumed == state.consumed + 1);
-        assert!(cursor.ptr as *const u8 == start.wrapping_add(size_of::<u64>()));
-        let taken = lookup[state.consumed as usize].account_ptr();
-        assert!(taken == lookup[state.marker as usize].account_ptr());
-    } else {
-        assert!(cursor.consumed == state.consumed);
-        assert!(cursor.ptr as *const u8 == start);
+    /// The runtime's list: both accounts, then the account each repeat names.
+    fn list(&mut self, repeats: Repeats) -> [AccountView; 4] {
+        let start = self as *mut Loaded as *mut u8;
+        let address = |slot: u8| {
+            // SAFETY: both offsets are inside `self`, which outlives the list.
+            unsafe {
+                let record = start.add(slot as usize * size_of::<Empty>());
+                AccountView::new_unchecked(record as *mut RuntimeAccount)
+            }
+        };
+        [
+            address(0),
+            address(1),
+            address(repeats.0[0]),
+            address(repeats.0[1]),
+        ]
     }
 }
 
-/// Runs `take` at a full record with any flags, address and data length. It must accept the record
-/// exactly when `allowed` says so, then stand at the next aligned record and have kept the
-/// original length for the growth limit.
-fn check_full_record(
+/// A cursor that has read both accounts and stands at the first repeat.
+fn at_repeat(list: &[AccountView; 4]) -> AccountCursor {
+    AccountCursor {
+        accounts: list.as_ptr(),
+        last: list[1].account_ptr() as *mut RuntimeAccount,
+        consumed: 2,
+        program_id: &PROGRAM_ID,
+    }
+}
+
+/// Runs `take` at a first occurrence with any flags, address and data length. It must accept the
+/// record exactly when `allowed` says so, then have kept the original length for the growth limit.
+fn check_first_occurrence(
     allowed: impl Fn(Required, &RuntimeAccount) -> bool,
     take: impl FnOnce(&mut AccountCursor, u32, u32) -> bool,
 ) {
-    let mut record = Record {
-        account: any_account(),
-        tail: MaybeUninit::uninit(),
-    };
+    let mut account = any_account();
     let data_len: u32 = kani::any();
-    kani::assume(data_len as usize <= MAX_DATA);
-    record.account.data_len = data_len as u64;
+    account.data_len = data_len as u64;
     let required = Required::any();
-    let allowed = allowed(required, &record.account);
+    let allowed = allowed(required, &account);
 
-    let mut lookup = [MaybeUninit::<AccountView>::uninit(); 1];
-    let start = &mut record as *mut Record as *mut u8;
-    let mut cursor = AccountCursor {
-        ptr: start,
-        lookup: lookup.as_mut_ptr() as *mut AccountView,
-        consumed: 0,
-        duplicate: None,
-        program_id: &PROGRAM_ID,
-    };
+    let record: *mut RuntimeAccount = &mut account;
+    // SAFETY: `account` outlives the view.
+    let list = [unsafe { AccountView::new_unchecked(record) }];
+    // SAFETY: the list has one entry, and nothing is borrowed.
+    let mut cursor = unsafe { AccountCursor::new(list.as_ptr(), &PROGRAM_ID) };
     let (expected, mask) = required.header_check();
     let accepted = take(&mut cursor, expected, mask);
 
-    kani::cover!(accepted, "a full record can be accepted");
-    kani::cover!(!accepted, "a full record can be refused");
+    kani::cover!(accepted, "a first occurrence can be accepted");
+    kani::cover!(!accepted, "a first occurrence can be refused");
     assert!(accepted == allowed);
     if accepted {
         assert!(cursor.consumed == 1);
-        // SAFETY: the cursor wrote slot 0 when it took the record.
-        let view = unsafe { lookup[0].assume_init() };
-        assert!(view.account_ptr() as *const u8 == start as *const u8);
-        let unpadded = size_of::<u64>() + STATIC_ACCOUNT_DATA + data_len as usize;
-        assert!(cursor.ptr == start.wrapping_add(unpadded.next_multiple_of(BPF_ALIGN_OF_U128)));
-        assert!(record.account.padding == data_len.to_le_bytes());
+        assert!(cursor.last == record);
+        // SAFETY: `record` points at `account`.
+        assert!(unsafe { (*record).padding } == data_len.to_le_bytes());
     } else {
         assert!(cursor.consumed == 0);
-        assert!(cursor.ptr == start);
+        assert!(cursor.last.is_null());
     }
 }
 
-/// The fast path of a plain field takes a full record exactly when it has the required flags.
+/// The fast path of a plain field takes a first occurrence exactly when it has the required flags.
 #[kani::proof]
-fn prove_a_plain_field_takes_a_record_only_with_its_flags() {
-    check_full_record(Required::met_by, |cursor, expected, mask| {
-        // SAFETY: the cursor stands at a complete record, and the lookup has a slot for it.
+fn prove_a_plain_field_takes_a_first_occurrence_only_with_its_flags() {
+    check_first_occurrence(Required::met_by, |cursor, expected, mask| {
+        // SAFETY: the cursor stands at an entry of the list.
         unsafe { cursor.try_declared_fast(expected, mask) }
     });
 }
 
-/// The fast path of a `dup` field takes a full record exactly when it has the required flags.
+/// The fast path of a `dup` field takes a first occurrence exactly when it has the required flags.
 #[kani::proof]
-fn prove_a_dup_field_takes_a_record_only_with_its_flags() {
-    let mut_mask: [u64; 4] = kani::any();
-    check_full_record(Required::met_by, |cursor, expected, mask| {
-        // SAFETY: the cursor stands at a complete record, and the lookup has a slot for it.
-        unsafe { cursor.try_declared_dup_fast(expected, mask, &mut_mask) }
+fn prove_a_dup_field_takes_a_first_occurrence_only_with_its_flags() {
+    check_first_occurrence(Required::met_by, |cursor, expected, mask| {
+        // SAFETY: the cursor stands at an entry of the list.
+        unsafe { cursor.try_declared_dup_fast(expected, mask) }
     });
 }
 
-/// The fast path of an optional field takes a full record exactly when it has the required flags
-/// or is the program id, which marks an absent account.
+/// The fast path of an optional field takes a first occurrence exactly when it has the required
+/// flags or is the program id, which marks an absent account.
 #[kani::proof]
 #[kani::unwind(34)]
-fn prove_an_optional_field_takes_a_record_with_its_flags_or_the_program_id() {
-    check_full_record(
+fn prove_an_optional_field_takes_a_first_occurrence_with_its_flags_or_the_program_id() {
+    check_first_occurrence(
         |required, account| required.met_by(account) || is_program(account),
         |cursor, expected, mask| {
-            // SAFETY: the cursor stands at a complete record, and the lookup has a slot for it.
+            // SAFETY: the cursor stands at an entry of the list.
             unsafe { cursor.try_declared_optional_fast(expected, mask) }
         },
     );
 }
 
-/// The slow path accepts a full record exactly when it has the required flags, or is an absent
-/// optional account, whatever the masks are.
+/// The slow path accepts a first occurrence exactly when it has the required flags, or is an
+/// absent optional account, whatever the masks are.
 #[kani::proof]
 #[kani::unwind(34)]
-fn prove_the_slow_path_takes_a_record_only_with_its_flags() {
-    let mut record = Record {
-        account: any_account(),
-        tail: MaybeUninit::uninit(),
-    };
+fn prove_the_slow_path_takes_a_first_occurrence_only_with_its_flags() {
+    let mut account = any_account();
     let required = Required::any();
     let optional: bool = kani::any();
-    let account = &record.account;
-    let allowed = required.met_by(account) || (optional && is_program(account));
+    let allowed = required.met_by(&account) || (optional && is_program(&account));
 
-    let mut lookup = [MaybeUninit::<AccountView>::uninit(); 1];
-    let cursor = AccountCursor {
-        ptr: &mut record as *mut Record as *mut u8,
-        lookup: lookup.as_mut_ptr() as *mut AccountView,
-        consumed: 0,
-        duplicate: None,
-        program_id: &PROGRAM_ID,
-    };
+    // SAFETY: `account` outlives the view.
+    let list = [unsafe { AccountView::new_unchecked(&mut account) }];
+    // SAFETY: the list has one entry, and nothing is borrowed.
+    let cursor = unsafe { AccountCursor::new(list.as_ptr(), &PROGRAM_ID) };
     let (expected, mask) = required.header_check();
     let checks = [(expected, mask, optional)];
-    // SAFETY: one record is left, and the lookup has a slot for it.
+    // SAFETY: the list has one entry.
     let result = unsafe { cursor.finish_walk_slow(&checks, 1, &kani::any(), &kani::any()) };
     kani::cover!(result.is_ok(), "the slow path can accept a record");
     kani::cover!(result.is_err(), "the slow path can refuse a record");
     assert!(result.is_ok() == allowed);
 }
 
-/// The fast path of a `dup` field accepts a duplicate exactly when it names an account already
-/// read, in a slot that is not mutable, with the required flags.
+/// The fast path of a `dup` field accepts a repeat exactly when the account has the required flags
+/// and is not writable. A mutable slot only ever holds a writable account, so the repeat aliases
+/// none.
 #[kani::proof]
-fn prove_a_duplicate_never_aliases_a_mutable_slot_on_the_fast_path() {
-    let mut state = AtDuplicate::any();
-    let mut lookup = state.lookup();
+fn prove_a_repeat_never_aliases_a_writable_account_on_the_fast_path() {
+    let repeats = Repeats::any();
+    let mut loaded = Loaded::any(repeats);
+    let list = loaded.list(repeats);
     let required = Required::any();
-    let mut_mask: [u64; 4] = kani::any();
-    let original = state.original();
-    let allowed = original.is_some_and(|account| required.met_by(account))
-        && !mask_contains(&mut_mask, state.marker);
-
-    let mut cursor = state.cursor(&mut lookup);
+    let mut cursor = at_repeat(&list);
     let (expected, mask) = required.header_check();
-    // SAFETY: the cursor stands at a duplicate record, and the lookup has a slot for it.
-    let accepted = unsafe { cursor.try_declared_dup_fast(expected, mask, &mut_mask) };
+    // SAFETY: the cursor stands at an entry of the list.
+    let accepted = unsafe { cursor.try_declared_dup_fast(expected, mask) };
 
-    kani::cover!(accepted, "a duplicate can be accepted");
-    kani::cover!(!accepted, "a duplicate can be refused");
-    assert!(accepted == allowed);
-    check_step(&state, &cursor, &lookup, accepted);
+    let account = loaded.account(repeats.0[0]);
+    kani::cover!(accepted, "a repeat can be accepted");
+    kani::cover!(!accepted, "a repeat can be refused");
+    assert!(accepted == (required.met_by(account) && account.is_writable == 0));
+    assert!(cursor.consumed == 2 + accepted as u8);
+    assert!(cursor.last == list[1].account_ptr() as *mut RuntimeAccount);
 }
 
-/// A field that is neither `dup` nor optional never accepts a duplicate on the fast path.
+/// A field that is neither `dup` nor optional never accepts a repeat on the fast path.
 #[kani::proof]
-fn prove_a_plain_field_never_takes_a_duplicate_on_the_fast_path() {
-    let mut state = AtDuplicate::any();
-    let mut lookup = state.lookup();
-    let mut cursor = state.cursor(&mut lookup);
+fn prove_a_plain_field_never_takes_a_repeat_on_the_fast_path() {
+    let repeats = Repeats::any();
+    let mut loaded = Loaded::any(repeats);
+    let list = loaded.list(repeats);
+    let mut cursor = at_repeat(&list);
     let (expected, mask) = Required::any().header_check();
-    // SAFETY: the cursor stands at a duplicate record, and the lookup has a slot for it.
-    let accepted = unsafe { cursor.try_declared_fast(expected, mask) };
-
-    assert!(!accepted);
-    check_step(&state, &cursor, &lookup, false);
+    // SAFETY: the cursor stands at an entry of the list.
+    assert!(!unsafe { cursor.try_declared_fast(expected, mask) });
+    assert!(cursor.consumed == 2);
 }
 
-/// The fast path of an optional field accepts a duplicate only of the program id, which marks an
+/// The fast path of an optional field accepts a repeat only of the program id, which marks an
 /// absent account.
 #[kani::proof]
 #[kani::unwind(34)]
-fn prove_an_optional_field_takes_only_a_duplicate_of_the_program_id() {
-    let mut state = AtDuplicate::any();
-    let mut lookup = state.lookup();
-    let allowed = state.original().is_some_and(is_program);
-
-    let mut cursor = state.cursor(&mut lookup);
+fn prove_an_optional_field_takes_only_a_repeat_of_the_program_id() {
+    let repeats = Repeats::any();
+    let mut loaded = Loaded::any(repeats);
+    let list = loaded.list(repeats);
+    let mut cursor = at_repeat(&list);
     let (expected, mask) = Required::any().header_check();
-    // SAFETY: the cursor stands at a duplicate record, and the lookup has a slot for it.
+    // SAFETY: the cursor stands at an entry of the list.
     let accepted = unsafe { cursor.try_declared_optional_fast(expected, mask) };
-
-    assert!(accepted == allowed);
-    check_step(&state, &cursor, &lookup, accepted);
+    assert!(accepted == is_program(loaded.account(repeats.0[0])));
+    assert!(cursor.consumed == 2 + accepted as u8);
 }
 
-/// The slow path rejects a marker that names no account already read, and a duplicate that touches
-/// a mutable slot or repeats into a unique one. A duplicate of the program id is an absent
+/// The slow path rejects a repeat that touches a mutable slot or repeats into a unique one, for
+/// both repeats, so it reads each repeat's own record. A repeat of the program id is an absent
 /// optional account and always passes.
 #[kani::proof]
 #[kani::unwind(34)]
-fn prove_the_slow_path_rejects_every_forbidden_duplicate() {
-    let mut state = AtDuplicate::any();
-    let mut lookup = state.lookup();
+fn prove_the_slow_path_rejects_every_forbidden_repeat() {
+    let repeats = Repeats::any();
+    let mut loaded = Loaded::any(repeats);
+    let list = loaded.list(repeats);
     let mut_mask: [u64; 4] = kani::any();
     let unique_mask: [u64; 4] = kani::any();
-    let slot = state.consumed;
-    let mutable = mask_contains(&mut_mask, slot) || mask_contains(&mut_mask, state.marker);
-    let (named, absent) = match state.original() {
-        Some(original) => (true, is_program(original)),
-        None => (false, false),
+    let has = |mask: &[u64; 4], slot: u8| (mask[0] >> slot) & 1 == 1;
+    let forbidden = |slot: u8| {
+        let named = repeats.0[slot as usize - 2];
+        !is_program(loaded.account(named))
+            && (has(&mut_mask, slot) || has(&mut_mask, named) || has(&unique_mask, slot))
     };
+    let expected = forbidden(2) || forbidden(3);
 
-    let count = slot as usize + 1;
-    let cursor = state.cursor(&mut lookup);
-    // SAFETY: one record is left, it is a duplicate, and the lookup has a slot for it.
-    let result = unsafe { cursor.finish_walk_slow(&[], count, &mut_mask, &unique_mask) };
+    let cursor = at_repeat(&list);
+    // SAFETY: the list has four entries, laid out behind `loaded`'s records.
+    let result = unsafe { cursor.finish_walk_slow(&[], 4, &mut_mask, &unique_mask) };
+    kani::cover!(result.is_ok(), "repeats can be accepted");
+    kani::cover!(result.is_err(), "repeats can be refused");
+    assert!(result.is_err() == expected);
+}
 
-    if !named {
-        assert!(result == Err(NaclacError::AccountBorrowFailed.err(slot as usize)));
-    } else if absent {
-        assert!(result.is_ok());
-    } else {
-        assert!(result.is_err() == (mutable || mask_contains(&unique_mask, slot)));
-    }
+/// A repeat whose record names no earlier slot is an error at its own slot.
+#[kani::proof]
+#[kani::unwind(34)]
+fn prove_the_slow_path_rejects_a_marker_that_names_no_earlier_slot() {
+    let repeats = Repeats::any();
+    let mut loaded = Loaded::any(repeats);
+    let marker: u8 = kani::any();
+    kani::assume(marker >= 2);
+    loaded.repeats[0] = marker as u64;
+    let list = loaded.list(repeats);
+    let cursor = at_repeat(&list);
+    // SAFETY: the list has at least three entries, laid out behind `loaded`'s records.
+    let result = unsafe { cursor.finish_walk_slow(&[], 3, &kani::any(), &kani::any()) };
+    assert!(result == Err(NaclacError::AccountBorrowFailed.err(2)));
 }
 
 /// The slow path accepts a declared account exactly when it has the required flags, or is an
@@ -348,20 +342,38 @@ fn prove_the_slow_path_rejects_every_forbidden_duplicate() {
 #[kani::proof]
 #[kani::unwind(34)]
 fn prove_the_slow_path_checks_every_required_flag() {
-    let mut state = AtDuplicate::any();
-    let mut lookup = state.lookup();
+    let mut account = any_account();
     let required = Required::any();
     let optional: bool = kani::any();
     let slot: usize = kani::any();
     kani::assume(slot < MAX_ACCOUNT_ENTRIES);
-    let account = &state.accounts[0];
-    let allowed = required.met_by(account) || (optional && is_program(account));
+    let allowed = required.met_by(&account) || (optional && is_program(&account));
 
-    let view = lookup[0];
-    let cursor = state.cursor(&mut lookup);
+    // SAFETY: `account` outlives the view.
+    let list = [unsafe { AccountView::new_unchecked(&mut account) }];
+    // SAFETY: the list has one entry, and nothing is borrowed.
+    let cursor = unsafe { AccountCursor::new(list.as_ptr(), &PROGRAM_ID) };
     let (expected, mask) = required.header_check();
-    let result = cursor.check_declared_flags(&view, slot, expected, mask, optional);
+    let result = cursor.check_declared_flags(&list[0], slot, expected, mask, optional);
     assert!(result.is_ok() == allowed);
+}
+
+/// The record after an account starts at the first aligned address past its data, the room to
+/// grow and the rent epoch.
+#[kani::proof]
+fn prove_the_next_record_is_the_next_aligned_address() {
+    let mut record = Record {
+        account: any_account(),
+        tail: MaybeUninit::uninit(),
+    };
+    let data_len: usize = kani::any();
+    kani::assume(data_len <= MAX_DATA);
+    record.account.data_len = data_len as u64;
+    let start = &mut record as *mut Record as *mut u8;
+    // SAFETY: `record` has room for the data length it states.
+    let next = unsafe { next_record(start as *mut RuntimeAccount) };
+    let unpadded = size_of::<u64>() + STATIC_ACCOUNT_DATA + data_len;
+    assert!(next == start.wrapping_add(unpadded.next_multiple_of(BPF_ALIGN_OF_U128)));
 }
 
 const INPUT_DATA: usize = 5;

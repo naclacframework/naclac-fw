@@ -5,6 +5,8 @@
 mod borrow;
 mod cpi;
 mod cpi_accounts;
+#[cfg(feature = "pinocchio")]
+mod cursor;
 #[cfg(not(feature = "pinocchio"))]
 mod entrypoint;
 mod event;

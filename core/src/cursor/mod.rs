@@ -1,5 +1,5 @@
-//! Serialized account walking (`AccountCursor` for pinocchio), runtime-neutral limits (`slots`),
-//! header checks (`header`), 256-slot masks (`masks`), and repeat checks (`duplicates`).
+//! Reading the serialized accounts (`AccountCursor` for pinocchio), runtime-neutral limits
+//! (`slots`), header checks (`header`), 256-slot masks (`masks`), and repeat checks (`duplicates`).
 //!
 //! Input buffer layout:
 //!
@@ -21,6 +21,8 @@
 //! 8 bytes (u64): instruction data length
 //! instruction data
 //! 32 bytes: program_id
+//! padding to an 8-byte boundary
+//! 8 bytes (u64) per account: address of its record, for a dup that of the earlier account
 //! ```
 
 #[cfg(feature = "pinocchio")]
@@ -31,13 +33,13 @@ mod masks;
 mod slots;
 
 #[cfg(feature = "pinocchio")]
-pub use account_cursor::{parse_ix_context, skip_accounts, AccountCursor};
+pub use account_cursor::{account_list, parse_ix_context, skip_accounts, AccountCursor};
 pub use {
     duplicates::DuplicateSlots,
     header::account_header_check,
     masks::{mask_contains, mut_mask_set_bit, AccountBitvec},
     slots::{
-        account_count_error, default_lookup_slots, lookup_slots_with, max_lookup_slots,
-        MAX_ACCOUNT_ENTRIES, NON_DUP_MARKER,
+        account_count_error, default_lookup_slots, lookup_slots_with, MAX_ACCOUNT_ENTRIES,
+        NON_DUP_MARKER,
     },
 };

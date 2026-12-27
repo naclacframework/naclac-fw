@@ -1,11 +1,10 @@
-//! `AccountCursor`, which walks the loader's serialized account records on demand, and the
-//! helpers that find the instruction data and program id behind them.
+//! `AccountCursor`, which reads the runtime's list of account records, and the helpers that find
+//! that list, the instruction data and the program id.
 
 use {
     super::{
         duplicates::DuplicateSlots,
         header::{HEADER_EXECUTABLE, HEADER_NOT_DUP, HEADER_SIGNER, HEADER_WRITABLE},
-        masks::mask_contains,
         slots::NON_DUP_MARKER,
     },
     core::mem::size_of,
@@ -16,92 +15,112 @@ const STATIC_ACCOUNT_DATA: usize = size_of::<RuntimeAccount>() + MAX_PERMITTED_D
 
 const BPF_ALIGN_OF_U128: usize = 8;
 
-/// Returns the start of the record after the non-duplicate `account` at `ptr`.
+/// Returns the start of the record after the non-duplicate record `account`.
 ///
 /// # Safety
 ///
-/// `ptr` must point at the non-duplicate record `account` in the entrypoint input buffer.
+/// `account` must be a non-duplicate record in the entrypoint input buffer.
 #[inline(always)]
-unsafe fn next_record(ptr: *mut u8, account: *mut RuntimeAccount) -> *mut u8 {
+unsafe fn next_record(account: *mut RuntimeAccount) -> *mut u8 {
     // `data_len` bytes follow the header, so the record size cannot overflow `usize`.
     let data_len = (*account).data_len as usize;
-    let ptr = ptr.add((size_of::<u64>() + STATIC_ACCOUNT_DATA).wrapping_add(data_len));
+    let size = (size_of::<u64>() + STATIC_ACCOUNT_DATA).wrapping_add(data_len);
+    let ptr = (account as *mut u8).add(size);
     ptr.add(ptr.addr().wrapping_neg() & (BPF_ALIGN_OF_U128 - 1))
 }
 
-/// Cursor over the serialized instruction input buffer.
+/// The runtime's list of the instruction's accounts (SIMD-0449): one record address per account,
+/// in order, at the first 8-byte boundary after the program id.
 ///
 /// # Safety
 ///
-/// Must be built from the entrypoint `input` pointer and not outlive the invocation.
-/// `lookup` must point to `[AccountView; N]` with `N >= max(consumed + 1, max_dup_index + 1)`,
-/// and `next()` must be called fewer than `num_accounts` times.
+/// `program_id` must point at the 32-byte program id in the loader's input buffer.
+#[inline(always)]
+pub unsafe fn account_list(program_id: *const u8) -> *const AccountView {
+    let end = program_id.add(size_of::<crate::prelude::Address>());
+    end.add(end.addr().wrapping_neg() & (BPF_ALIGN_OF_U128 - 1)) as *const AccountView
+}
+
+/// Cursor over the runtime's list of accounts.
+///
+/// A repeated account's entry is the address of its first record, whose header does not say that
+/// it is repeated. The runtime writes the records in order, so an entry is a first occurrence
+/// exactly when it is above every earlier one. That comparison is the only thing that finds a
+/// repeat: every path must make it.
+///
+/// # Safety
+///
+/// Must be built from the [`account_list`] of the running instruction, before any account is
+/// borrowed or resized, and not outlive the invocation.
 pub struct AccountCursor {
-    ptr: *mut u8,
-    lookup: *mut AccountView,
+    accounts: *const AccountView,
+    /// The record of the last first occurrence, which is the highest so far. Null before any.
+    last: *mut RuntimeAccount,
     consumed: u8,
-    /// Created on the first non-sentinel repeat.
-    duplicate: Option<DuplicateSlots>,
-    /// Duplicates matching the executing program id are absent-optional sentinels, not recorded.
+    /// A repeat of the executing program id is an absent-optional sentinel, not a duplicate.
     program_id: &'static crate::prelude::Address,
 }
 
 impl AccountCursor {
-    /// Creates a cursor at the accounts region right after the 8-byte `num_accounts` prefix.
-    ///
     /// # Safety
     ///
-    /// See type-level safety notes. `lookup` must hold at least `num_accounts` contiguous slots.
+    /// See type-level safety notes.
     #[inline(always)]
     pub unsafe fn new(
-        input_ptr: *mut u8,
-        lookup: *mut AccountView,
+        accounts: *const AccountView,
         program_id: &'static crate::prelude::Address,
     ) -> Self {
         Self {
-            ptr: input_ptr.add(size_of::<u64>()),
-            lookup,
+            accounts,
+            last: core::ptr::null_mut(),
             consumed: 0,
-            duplicate: None,
             program_id,
         }
     }
 
-    /// Consumes the non-duplicate record at `self.ptr` and writes its view to `lookup[consumed]`.
-    ///
     /// # Safety
     ///
-    /// `self.ptr` must point at a non-duplicate account record.
+    /// `consumed` must be less than the instruction's account count.
     #[inline(always)]
-    unsafe fn take_non_dup(&mut self) -> AccountView {
-        let account: *mut RuntimeAccount = self.ptr as *mut RuntimeAccount;
-        // Save original data_len in padding so `AccountView::resize()` checks the growth limit.
-        (*account).padding = u32::to_le_bytes((*account).data_len as u32);
-        self.ptr = next_record(self.ptr, account);
-        let view = AccountView::new_unchecked(account);
-        *self.lookup.add(self.consumed as usize) = view;
-        self.consumed = self.consumed.wrapping_add(1);
-        view
+    unsafe fn entry(&self) -> *mut RuntimeAccount {
+        let view = *self.accounts.add(self.consumed as usize);
+        view.account_ptr() as *mut RuntimeAccount
     }
 
-    /// Resolves duplicate marker `orig` and records it unless it aliases the program id sentinel.
+    #[inline(always)]
+    fn is_first_occurrence(&self, account: *mut RuntimeAccount) -> bool {
+        account.addr() > self.last.addr()
+    }
+
+    /// # Safety
+    ///
+    /// `account` must be the current entry and a first occurrence.
+    #[inline(always)]
+    unsafe fn take_first(&mut self, account: *mut RuntimeAccount) {
+        // Save original data_len in padding so `AccountView::resize()` checks the growth limit.
+        (*account).padding = u32::to_le_bytes((*account).data_len as u32);
+        self.last = account;
+        self.consumed = self.consumed.wrapping_add(1);
+    }
+
+    /// Whether the record has the flags `(expected, mask)` asks for.
     ///
     /// # Safety
     ///
-    /// `self.ptr` must point at a duplicate record and `orig < consumed`.
-    #[cold]
-    #[inline(never)]
-    unsafe fn take_dup(&mut self, orig: u8) -> AccountView {
-        let view = *self.lookup.add(orig as usize);
-        if crate::prelude::Address::from_address_ref(view.address()) != self.program_id {
-            self.duplicate
-                .get_or_insert_with(DuplicateSlots::default)
-                .record(self.consumed, orig);
-        }
-        self.ptr = self.ptr.add(size_of::<u64>());
-        *self.lookup.add(self.consumed as usize) = view;
-        self.consumed = self.consumed.wrapping_add(1);
-        view
+    /// `account` must be a non-duplicate record.
+    #[inline(always)]
+    unsafe fn has_flags(account: *mut RuntimeAccount, expected: u32, mask: u32) -> bool {
+        // Every record in the list has the non-duplicate marker, so a mask of the marker alone
+        // asks for nothing.
+        mask == HEADER_NOT_DUP || *(account as *const u32) & mask == expected
+    }
+
+    /// # Safety
+    ///
+    /// `account` must be a non-duplicate record.
+    #[inline(always)]
+    unsafe fn is_program(&self, account: *mut RuntimeAccount) -> bool {
+        crate::prelude::Address::from_address_ref(&(*account).address) == self.program_id
     }
 
     /// Fast path for a declared field matching `(expected, mask)`. Returns `false` without
@@ -113,82 +132,75 @@ impl AccountCursor {
     /// `consumed` must be less than the instruction's account count.
     #[inline(always)]
     pub unsafe fn try_declared_fast(&mut self, expected: u32, mask: u32) -> bool {
-        let header = *(self.ptr as *const u32);
-        if header & mask == expected {
-            self.take_non_dup();
-            return true;
+        let account = self.entry();
+        if !self.is_first_occurrence(account) || !Self::has_flags(account, expected, mask) {
+            return false;
         }
-        false
+        self.take_first(account);
+        true
     }
 
     /// Like [`try_declared_fast`](AccountCursor::try_declared_fast), but also accepts an absent
-    /// `Option` slot (address equal to `program_id`, duplicate or not) without flag checks.
+    /// `Option` slot (address equal to `program_id`, repeated or not) without flag checks.
     ///
     /// # Safety
     ///
     /// `consumed` must be less than the instruction's account count.
     #[inline(always)]
     pub unsafe fn try_declared_optional_fast(&mut self, expected: u32, mask: u32) -> bool {
-        let header = *(self.ptr as *const u32);
-        if header & mask == expected {
-            self.take_non_dup();
-            return true;
-        }
-        let marker = header as u8;
-        if marker == NON_DUP_MARKER {
-            let view = AccountView::new_unchecked(self.ptr as *mut RuntimeAccount);
-            if crate::prelude::Address::from_address_ref(view.address()) != self.program_id {
-                return false;
-            }
-            self.take_non_dup();
-            return true;
-        }
-        if marker >= self.consumed {
+        let account = self.entry();
+        let first = self.is_first_occurrence(account);
+        let present = first && Self::has_flags(account, expected, mask);
+        if !present && !self.is_program(account) {
             return false;
         }
-        let view = *self.lookup.add(marker as usize);
-        if crate::prelude::Address::from_address_ref(view.address()) != self.program_id {
+        if first {
+            self.take_first(account);
+        } else {
+            self.consumed = self.consumed.wrapping_add(1);
+        }
+        true
+    }
+
+    /// Like [`try_declared_fast`](AccountCursor::try_declared_fast), but also accepts a repeat of
+    /// a non-writable account with the required flags. A mutable slot holds only a writable
+    /// account, so such a repeat never aliases one. Accepted repeats are not recorded because a
+    /// `dup` field is neither mutable nor unique.
+    ///
+    /// # Safety
+    ///
+    /// `consumed` must be less than the instruction's account count.
+    #[inline(always)]
+    pub unsafe fn try_declared_dup_fast(&mut self, expected: u32, mask: u32) -> bool {
+        let account = self.entry();
+        if !Self::has_flags(account, expected, mask) {
             return false;
         }
-        self.ptr = self.ptr.add(size_of::<u64>());
-        *self.lookup.add(self.consumed as usize) = view;
+        if self.is_first_occurrence(account) {
+            self.take_first(account);
+            return true;
+        }
+        if (*account).is_writable != 0 {
+            return false;
+        }
         self.consumed = self.consumed.wrapping_add(1);
         true
     }
 
-    /// Like [`try_declared_fast`](AccountCursor::try_declared_fast), but also accepts a duplicate
-    /// aliasing a non-`mut_mask` slot with the required flags. Accepted duplicates are not
-    /// recorded because a `dup` field is neither mutable nor unique.
+    /// The slot of the last first occurrence, or 0 when nothing was consumed.
     ///
     /// # Safety
     ///
-    /// `consumed` must be below the instruction's account count (at most `MAX_ACCOUNT_ENTRIES`),
-    /// no account may be borrowed yet, and `mut_mask` must match `finish_walk_slow`.
+    /// See type-level safety notes.
     #[inline(always)]
-    pub unsafe fn try_declared_dup_fast(
-        &mut self,
-        expected: u32,
-        mask: u32,
-        mut_mask: &[u64; 4],
-    ) -> bool {
-        let header = *(self.ptr as *const u32);
-        if header & mask == expected {
-            self.take_non_dup();
-            return true;
+    unsafe fn last_slot(&self) -> usize {
+        let mut slot = 0;
+        while slot < self.consumed as usize
+            && (*self.accounts.add(slot)).account_ptr() as *mut RuntimeAccount != self.last
+        {
+            slot += 1;
         }
-        let marker = header as u8;
-        if marker >= self.consumed {
-            return false;
-        }
-        let view = *self.lookup.add(marker as usize);
-        let aliased_header = *(view.account_ptr() as *const u32);
-        if mask_contains(mut_mask, marker) || aliased_header & mask != expected {
-            return false;
-        }
-        self.ptr = self.ptr.add(size_of::<u64>());
-        *self.lookup.add(self.consumed as usize) = view;
-        self.consumed = self.consumed.wrapping_add(1);
-        true
+        slot
     }
 
     /// Walks `consumed..num_accounts` after the fast chain misses or leaves trailing accounts,
@@ -198,8 +210,8 @@ impl AccountCursor {
     ///
     /// # Safety
     ///
-    /// `num_accounts` must equal the instruction's account count, be at least `checks.len()`, and
-    /// fit in `lookup`. Slots before `consumed` must have passed the fast chain for `checks`.
+    /// `num_accounts` must equal the instruction's account count and be at least `checks.len()`.
+    /// Slots before `consumed` must have passed the fast chain for `checks`.
     #[cold]
     #[inline(never)]
     pub unsafe fn finish_walk_slow(
@@ -209,22 +221,35 @@ impl AccountCursor {
         mut_mask: &[u64; 4],
         unique_mask: &[u64; 4],
     ) -> Result<(), crate::prelude::ProgramError> {
+        let mut duplicates: Option<DuplicateSlots> = None;
+        let mut last_slot = self.last_slot();
         while (self.consumed as usize) < num_accounts {
             let slot = self.consumed as usize;
-            let marker = *self.ptr;
-            let view = if marker == NON_DUP_MARKER {
-                self.take_non_dup()
+            let account = self.entry();
+            if self.is_first_occurrence(account) {
+                self.take_first(account);
+                last_slot = slot;
             } else {
-                if marker >= self.consumed {
+                // The records between the last first occurrence and this one are all repeats,
+                // eight bytes each, and a repeat's record starts with its earlier slot.
+                let repeats_before = slot - last_slot - 1;
+                let marker = *next_record(self.last).add(repeats_before * size_of::<u64>());
+                if marker as usize >= slot {
                     return Err(crate::error::NaclacError::AccountBorrowFailed.err(slot));
                 }
-                self.take_dup(marker)
-            };
+                if !self.is_program(account) {
+                    duplicates
+                        .get_or_insert_with(DuplicateSlots::default)
+                        .record(self.consumed, marker);
+                }
+                self.consumed = self.consumed.wrapping_add(1);
+            }
             if let Some(&(expected, mask, optional)) = checks.get(slot) {
+                let view = AccountView::new_unchecked(account);
                 self.check_declared_flags(&view, slot, expected, mask, optional)?;
             }
         }
-        match &self.duplicate {
+        match &duplicates {
             Some(duplicates) => duplicates.check(mut_mask, unique_mask),
             None => Ok(()),
         }
@@ -265,49 +290,6 @@ impl AccountCursor {
         }
         Ok(())
     }
-
-    #[inline(always)]
-    pub fn consumed(&self) -> u8 {
-        self.consumed
-    }
-
-    #[inline(always)]
-    pub fn duplicates(&self) -> Option<&DuplicateSlots> {
-        self.duplicate.as_ref()
-    }
-
-    /// Walks `n` accounts into `lookup` and returns the slice plus any recorded duplicates.
-    ///
-    /// # Safety
-    ///
-    /// `n` must not exceed the remaining unread accounts.
-    #[inline(always)]
-    pub unsafe fn walk_n(&mut self, n: usize) -> (&[AccountView], Option<&DuplicateSlots>) {
-        let start = self.consumed as usize;
-        for _ in 0..n {
-            self.next();
-        }
-        (
-            core::slice::from_raw_parts(self.lookup.add(start), n),
-            self.duplicate.as_ref(),
-        )
-    }
-
-    /// Consumes the next account record, resolving duplicates via `lookup`, and returns its view.
-    ///
-    /// # Safety
-    ///
-    /// `consumed` must be less than the instruction's total `num_accounts`.
-    #[inline(always)]
-    pub unsafe fn next(&mut self) -> AccountView {
-        // Slot 0 cannot be a duplicate, and runtime dup indices are always `< consumed`.
-        let borrow_state = *self.ptr;
-        if self.consumed == 0 || borrow_state == NON_DUP_MARKER {
-            self.take_non_dup()
-        } else {
-            self.take_dup(borrow_state)
-        }
-    }
 }
 
 // SAFETY: Solana SBF is single-threaded, so the raw pointers never race across threads.
@@ -327,7 +309,7 @@ pub unsafe fn skip_accounts(input: *mut u8, num_accounts: usize) -> *mut u8 {
     for i in 0..num_accounts {
         let account = ptr as *mut RuntimeAccount;
         ptr = if i == 0 || (*account).borrow_state == NON_DUP_MARKER {
-            next_record(ptr, account)
+            next_record(account)
         } else {
             ptr.add(size_of::<u64>())
         };

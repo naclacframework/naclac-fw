@@ -1,12 +1,20 @@
 //! CPI wrappers and `Extension` impls for `spl-token-group-interface` (`TokenGroup`,
-//! `TokenGroupMember`). Instructions are dispatched via `invoke_interface_instruction` on both
-//! runtimes; `InitializeGroup` and `UpdateGroupAuthority` are encoded directly from the interface
-//! structs so the upstream constructors' `Debug`-requiring `.expect(...)` does not pull
-//! `core::fmt` into on-chain binaries.
+//! `TokenGroupMember`). The data is encoded from the interface's discriminators, because its
+//! builders' `Debug`-requiring `.expect(...)` would pull `core::fmt` into on-chain binaries.
 
 use {
-    super::{Extension, Token2022Program},
-    crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Result},
+    super::{
+        instruction::{optional_address, send_as, AUTHORIZED},
+        Extension, Token2022Program,
+    },
+    crate::{
+        prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result},
+        token::invoke::Role,
+    },
+    spl_discriminator::SplDiscriminate,
+    spl_token_group_interface::instruction::{
+        InitializeGroup, InitializeMember, UpdateGroupAuthority, UpdateGroupMaxSize,
+    },
 };
 
 impl Extension for spl_token_group_interface::state::TokenGroup {
@@ -19,25 +27,52 @@ impl Extension for spl_token_group_interface::state::TokenGroupMember {
     const ACCOUNT_TYPE: u8 = 1;
 }
 
-/// Initializes a `TokenGroup` on an allocated, rent-exempt account after
-/// `initialize_mint(_signed)`.
-fn initialize_token_group(
-    program: CpiHandle<'_>,
-    group: CpiHandleMut<'_>,
-    mint: CpiHandle<'_>,
-    mint_authority: CpiHandle<'_>,
+/// The roles of `[group, mint, mint authority]`.
+pub(crate) const TOKEN_GROUP_ROLES: [Role; 3] =
+    [Role::Writable, Role::Readonly, Role::ReadonlySigner];
+
+/// The roles of `[member, member mint, member mint authority, group, group update authority]`.
+pub(crate) const TOKEN_GROUP_MEMBER_ROLES: [Role; 5] = [
+    Role::Writable,
+    Role::Readonly,
+    Role::ReadonlySigner,
+    Role::Writable,
+    Role::ReadonlySigner,
+];
+
+/// `InitializeGroup`: the update authority (all zeros for `None`), then the max size.
+pub(crate) fn token_group_setup_data(
     update_authority: Option<&Address>,
     max_size: u64,
-) -> Result<()> {
-    initialize_token_group_signed(
-        program,
-        group,
-        mint,
-        mint_authority,
-        update_authority,
-        max_size,
-        &[],
-    )
+) -> Result<[u8; 48]> {
+    let mut data = [0u8; 48];
+    data[..8].copy_from_slice(InitializeGroup::SPL_DISCRIMINATOR_SLICE);
+    data[8..40].copy_from_slice(&optional_address(update_authority)?);
+    data[40..48].copy_from_slice(&max_size.to_le_bytes());
+    Ok(data)
+}
+
+/// `UpdateGroupMaxSize`.
+pub(crate) fn token_group_max_size_data(max_size: u64) -> [u8; 16] {
+    let mut data = [0u8; 16];
+    data[..8].copy_from_slice(UpdateGroupMaxSize::SPL_DISCRIMINATOR_SLICE);
+    data[8..16].copy_from_slice(&max_size.to_le_bytes());
+    data
+}
+
+/// `UpdateGroupAuthority`: the new authority, all zeros for `None`.
+pub(crate) fn token_group_authority_data(new_authority: Option<&Address>) -> Result<[u8; 40]> {
+    let mut data = [0u8; 40];
+    data[..8].copy_from_slice(UpdateGroupAuthority::SPL_DISCRIMINATOR_SLICE);
+    data[8..40].copy_from_slice(&optional_address(new_authority)?);
+    Ok(data)
+}
+
+/// `InitializeMember`, which has no payload.
+pub(crate) fn token_group_member_data() -> [u8; 8] {
+    let mut data = [0u8; 8];
+    data.copy_from_slice(InitializeMember::SPL_DISCRIMINATOR_SLICE);
+    data
 }
 
 #[inline(never)]
@@ -50,40 +85,14 @@ fn initialize_token_group_signed(
     max_size: u64,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    // Encoded directly so upstream `initialize_group` does not pull in `core::fmt`.
-    let maybe_update_authority =
-        solana_nullable::MaybeNull::try_from(update_authority.map(super::ix_addr_ref))
-            .map_err(|_| NaclacError::InvalidInstructionData)?;
-    let data = spl_token_group_interface::instruction::InitializeGroup {
-        update_authority: maybe_update_authority,
-        max_size: max_size.into(),
-    };
-    let mut ix_data = crate::prelude::Vec::with_capacity(8 + core::mem::size_of_val(&data));
-    ix_data.extend_from_slice(
-        <spl_token_group_interface::instruction::InitializeGroup as spl_discriminator::SplDiscriminate>::SPL_DISCRIMINATOR_SLICE,
-    );
-    ix_data.extend_from_slice(bytemuck::bytes_of(&data));
-    let ix = solana_instruction::Instruction {
-        program_id: super::ix_addr(&program),
-        accounts: crate::prelude::vec![
-            solana_instruction::AccountMeta::new(super::ix_addr(&group.info), false),
-            solana_instruction::AccountMeta::new_readonly(super::ix_addr(&mint), false),
-            solana_instruction::AccountMeta::new_readonly(super::ix_addr(&mint_authority), true),
-        ],
-        data: ix_data,
-    };
-    let accounts = [CpiHandle::from(group), mint, mint_authority, program];
-    super::invoke_interface_instruction(&ix, &accounts, signer_seeds)
-}
-
-/// Updates a `TokenGroup`'s max member count (fails if below current member count).
-fn update_token_group_max_size(
-    program: CpiHandle<'_>,
-    group: CpiHandleMut<'_>,
-    update_authority: CpiHandle<'_>,
-    max_size: u64,
-) -> Result<()> {
-    update_token_group_max_size_signed(program, group, update_authority, max_size, &[])
+    let data = token_group_setup_data(update_authority, max_size)?;
+    send_as(
+        program,
+        [group.into(), mint, mint_authority],
+        TOKEN_GROUP_ROLES,
+        &data,
+        signer_seeds,
+    )
 }
 
 #[inline(never)]
@@ -94,24 +103,14 @@ fn update_token_group_max_size_signed(
     max_size: u64,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let ix = spl_token_group_interface::instruction::update_group_max_size(
-        &super::ix_addr(&program),
-        &super::ix_addr(&group.info),
-        &super::ix_addr(&update_authority),
-        max_size,
-    );
-    let accounts = [CpiHandle::from(group), update_authority, program];
-    super::invoke_interface_instruction(&ix, &accounts, signer_seeds)
-}
-
-/// Updates a `TokenGroup`'s update authority (`None` removes it permanently).
-fn update_token_group_authority(
-    program: CpiHandle<'_>,
-    group: CpiHandleMut<'_>,
-    current_authority: CpiHandle<'_>,
-    new_authority: Option<&Address>,
-) -> Result<()> {
-    update_token_group_authority_signed(program, group, current_authority, new_authority, &[])
+    let data = token_group_max_size_data(max_size);
+    send_as(
+        program,
+        [group.into(), update_authority],
+        AUTHORIZED,
+        &data,
+        signer_seeds,
+    )
 }
 
 #[inline(never)]
@@ -122,28 +121,14 @@ fn update_token_group_authority_signed(
     new_authority: Option<&Address>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    // Encoded directly so upstream `update_group_authority`'s `.expect(...)` skips `core::fmt`.
-    let maybe_new_authority =
-        solana_nullable::MaybeNull::try_from(new_authority.map(super::ix_addr_ref))
-            .map_err(|_| NaclacError::InvalidInstructionData)?;
-    let data = spl_token_group_interface::instruction::UpdateGroupAuthority {
-        new_authority: maybe_new_authority,
-    };
-    let mut ix_data = crate::prelude::Vec::with_capacity(8 + core::mem::size_of_val(&data));
-    ix_data.extend_from_slice(
-        <spl_token_group_interface::instruction::UpdateGroupAuthority as spl_discriminator::SplDiscriminate>::SPL_DISCRIMINATOR_SLICE,
-    );
-    ix_data.extend_from_slice(bytemuck::bytes_of(&data));
-    let ix = solana_instruction::Instruction {
-        program_id: super::ix_addr(&program),
-        accounts: crate::prelude::vec![
-            solana_instruction::AccountMeta::new(super::ix_addr(&group.info), false),
-            solana_instruction::AccountMeta::new_readonly(super::ix_addr(&current_authority), true),
-        ],
-        data: ix_data,
-    };
-    let accounts = [CpiHandle::from(group), current_authority, program];
-    super::invoke_interface_instruction(&ix, &accounts, signer_seeds)
+    let data = token_group_authority_data(new_authority)?;
+    send_as(
+        program,
+        [group.into(), current_authority],
+        AUTHORIZED,
+        &data,
+        signer_seeds,
+    )
 }
 
 pub struct TokenGroupMemberInitializeAccounts<'a> {
@@ -152,15 +137,6 @@ pub struct TokenGroupMemberInitializeAccounts<'a> {
     pub member_mint_authority: CpiHandle<'a>,
     pub group: CpiHandleMut<'a>,
     pub group_update_authority: CpiHandle<'a>,
-}
-
-/// Initializes a `TokenGroupMember` on an allocated, rent-exempt account after
-/// `initialize_mint(_signed)` and `initialize_token_group`.
-fn initialize_token_group_member(
-    program: CpiHandle<'_>,
-    accounts: TokenGroupMemberInitializeAccounts<'_>,
-) -> Result<()> {
-    initialize_token_group_member_signed(program, accounts, &[])
 }
 
 #[inline(never)]
@@ -176,24 +152,19 @@ fn initialize_token_group_member_signed(
         group,
         group_update_authority,
     } = accounts;
-
-    let ix = spl_token_group_interface::instruction::initialize_member(
-        &super::ix_addr(&program),
-        &super::ix_addr(&member.info),
-        &super::ix_addr(&member_mint),
-        &super::ix_addr(&member_mint_authority),
-        &super::ix_addr(&group.info),
-        &super::ix_addr(&group_update_authority),
-    );
-    let cpi_accounts = [
-        CpiHandle::from(member),
-        member_mint,
-        member_mint_authority,
-        CpiHandle::from(group),
-        group_update_authority,
+    send_as(
         program,
-    ];
-    super::invoke_interface_instruction(&ix, &cpi_accounts, signer_seeds)
+        [
+            member.into(),
+            member_mint,
+            member_mint_authority,
+            group.into(),
+            group_update_authority,
+        ],
+        TOKEN_GROUP_MEMBER_ROLES,
+        &token_group_member_data(),
+        signer_seeds,
+    )
 }
 
 pub trait TokenGroupCpi: Token2022Program {
@@ -206,13 +177,13 @@ pub trait TokenGroupCpi: Token2022Program {
         update_authority: Option<&Address>,
         max_size: u64,
     ) -> Result<()> {
-        initialize_token_group(
-            self.token_2022_handle()?,
+        self.initialize_token_group_signed(
             group,
             mint,
             mint_authority,
             update_authority,
             max_size,
+            &[],
         )
     }
 
@@ -243,7 +214,7 @@ pub trait TokenGroupCpi: Token2022Program {
         update_authority: CpiHandle<'_>,
         max_size: u64,
     ) -> Result<()> {
-        update_token_group_max_size(self.token_2022_handle()?, group, update_authority, max_size)
+        self.update_token_group_max_size_signed(group, update_authority, max_size, &[])
     }
 
     fn update_token_group_max_size_signed(
@@ -269,12 +240,7 @@ pub trait TokenGroupCpi: Token2022Program {
         current_authority: CpiHandle<'_>,
         new_authority: Option<&Address>,
     ) -> Result<()> {
-        update_token_group_authority(
-            self.token_2022_handle()?,
-            group,
-            current_authority,
-            new_authority,
-        )
+        self.update_token_group_authority_signed(group, current_authority, new_authority, &[])
     }
 
     fn update_token_group_authority_signed(
@@ -298,7 +264,7 @@ pub trait TokenGroupCpi: Token2022Program {
         &self,
         accounts: TokenGroupMemberInitializeAccounts<'_>,
     ) -> Result<()> {
-        initialize_token_group_member(self.token_2022_handle()?, accounts)
+        self.initialize_token_group_member_signed(accounts, &[])
     }
 
     fn initialize_token_group_member_signed(

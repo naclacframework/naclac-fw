@@ -1,5 +1,5 @@
-//! The account-count limits of an instruction, the lookup-array capacity an accounts struct
-//! needs, and the error for a count outside its range.
+//! The account-count limits of an instruction, the most entries an accounts struct
+//! accepts, and the error for a count outside its range.
 
 /// Non-duplicate sentinel; values `0..=254` alias an earlier account index.
 pub const NON_DUP_MARKER: u8 = u8::MAX;
@@ -24,22 +24,9 @@ pub const fn default_lookup_slots(declared: usize) -> usize {
     }
 }
 
-/// Lookup capacity for `declared` plus `slots`, saturating so oversized values hit the assertion.
+/// Entry limit for `declared` plus `slots`, saturating so oversized values hit the assertion.
 pub const fn lookup_slots_with(declared: usize, slots: usize) -> usize {
     declared.saturating_add(slots)
-}
-
-/// Largest entry in `slots`, or `0` if empty.
-pub const fn max_lookup_slots(slots: &[usize]) -> usize {
-    let mut max = 0;
-    let mut index = 0;
-    while index < slots.len() {
-        if slots[index] > max {
-            max = slots[index];
-        }
-        index += 1;
-    }
-    max
 }
 
 /// Error for counts outside `declared..=LOOKUP_SLOTS`.

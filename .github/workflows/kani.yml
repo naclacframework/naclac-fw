@@ -71,6 +71,14 @@ jobs:
             harness: "token::"
             crate: token
             options: "--features pinocchio,bytemuck"
+          - file: token_state
+            harness: "state::kani_proofs"
+            crate: token
+            options: "--features solana,bytemuck"
+          - file: token_state (pinocchio)
+            harness: "state::kani_proofs"
+            crate: token
+            options: "--features pinocchio,bytemuck"
           - file: token_extensions
             harness: "extensions::kani_proofs"
             crate: token

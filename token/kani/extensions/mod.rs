@@ -1,6 +1,10 @@
-//! Kani proofs for the TLV parser and byte readers of `src/extensions/mod.rs`.
+//! Kani proofs for the TLV parser and byte readers of `src/extensions`.
 
-use super::*;
+use super::{
+    read::first_extension_outside,
+    tlv::{find_extension_bytes, get_extension, EXTENSION_BASE_OFFSET},
+    *,
+};
 
 /// `read_u64` reads the little-endian value at any offset that fits.
 #[kani::proof]
@@ -21,41 +25,6 @@ fn prove_read_u16_within_contract_never_panics() {
     kani::assume(offset <= bytes.len() - 2);
     let value = read_u16(&bytes, offset);
     assert!(value.to_le_bytes() == bytes[offset..offset + 2]);
-}
-
-/// `ceil_div_u128` never panics, returning `None` on zero divisor or overflow.
-#[kani::proof]
-fn prove_ceil_div_u128_never_panics() {
-    let numerator: u128 = kani::any();
-    let denominator: u128 = kani::any();
-    let _ = ceil_div_u128(numerator, denominator);
-}
-
-/// Fails unless `ceil_div_u128` returns the smallest value that covers `numerator`.
-fn assert_true_ceiling(numerator: u128, denominator: u128) {
-    let Some(result) = ceil_div_u128(numerator, denominator) else {
-        panic!("a small division by a non-zero denominator has a result");
-    };
-    assert!(result * denominator >= numerator);
-    assert!(result == 0 || (result - 1) * denominator < numerator);
-}
-
-/// `ceil_div_u128` is the exact ceiling for the denominator every fee is divided by.
-#[kani::proof]
-fn prove_ceil_div_u128_is_true_ceiling_for_basis_points() {
-    // Widened from a narrow type, not bounded by `assume`: only then are the high bits constant,
-    // without which the solver does not finish.
-    let numerator = u128::from(kani::any::<u32>());
-    assert_true_ceiling(numerator, 10_000);
-}
-
-/// `ceil_div_u128` is the exact ceiling for any small denominator.
-#[kani::proof]
-fn prove_ceil_div_u128_is_true_ceiling() {
-    let numerator = u128::from(kani::any::<u16>());
-    let denominator = u128::from(kani::any::<u8>());
-    kani::assume(denominator > 0);
-    assert_true_ceiling(numerator, denominator);
 }
 
 /// A base length that leaves zero to six padding bytes before the account type byte. The padding

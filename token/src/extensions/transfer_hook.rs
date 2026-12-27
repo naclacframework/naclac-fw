@@ -2,11 +2,19 @@
 //! (`transfer_checked_with_hook` is `solana`-backend only).
 
 #[cfg(not(feature = "pinocchio"))]
-use crate::prelude::{vec, Vec};
-#[cfg(not(feature = "pinocchio"))]
-use crate::wrappers::ToAddress;
 use {
-    super::{read_optional_address, Extension, Token2022Program},
+    super::tlv::get_extension,
+    crate::{
+        prelude::{vec, NaclacError, Vec},
+        token::{transfer_checked_data, CheckedTransferParams, TRANSFER_CHECKED_ROLES},
+        wrappers::ToAddress,
+    },
+};
+use {
+    super::{
+        instruction::{pointer_setup_data, pointer_update_data, send_as, AUTHORIZED, SETUP},
+        read_optional_address, Extension, Token2022Program,
+    },
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
@@ -50,7 +58,8 @@ impl TransferHookAccount {
     }
 }
 
-/// Wire encoding: `[36, 0]`, two 32-byte addresses (all-zero = `None`).
+pub(crate) const TRANSFER_HOOK: u8 = 36;
+
 #[inline(never)]
 fn initialize_transfer_hook(
     program: CpiHandle<'_>,
@@ -58,48 +67,8 @@ fn initialize_transfer_hook(
     authority: Option<&Address>,
     hook_program_id: Option<&Address>,
 ) -> Result<()> {
-    super::reject_zero_address(authority)?;
-    super::reject_zero_address(hook_program_id)?;
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = vec![36u8, 0u8];
-        data.extend_from_slice(authority.map(|a| a.as_ref()).unwrap_or(&[0u8; 32]));
-        data.extend_from_slice(hook_program_id.map(|a| a.as_ref()).unwrap_or(&[0u8; 32]));
-
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![solana_instruction::AccountMeta::new(
-                mint.info.address(),
-                false,
-            )],
-            data,
-        };
-        let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, &[])
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let ix = ::pinocchio_token_2022::instructions::transfer_hook::InitializeTransferHook {
-            mint: &mint.info.view,
-            authority: authority.map(|a| a.as_address()),
-            program_id: hook_program_id.map(|a| a.as_address()),
-            token_program: program.info.view.address(),
-        };
-        ix.invoke()
-    }
-}
-
-/// Updates a mint's hook program (signed by the transfer-hook authority).
-/// Wire encoding: `[36, 1]`, 32-byte `hook_program_id` (all-zero = `None`).
-/// Builds raw `InstructionView` on pinocchio to avoid multisig generics.
-fn transfer_hook_update(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    authority: CpiHandle<'_>,
-    hook_program_id: Option<&Address>,
-) -> Result<()> {
-    transfer_hook_update_signed(program, mint, authority, hook_program_id, &[])
+    let data = pointer_setup_data(TRANSFER_HOOK, authority, hook_program_id)?;
+    send_as(program, [mint.into()], SETUP, &data, &[])
 }
 
 #[inline(never)]
@@ -110,69 +79,39 @@ fn transfer_hook_update_signed(
     hook_program_id: Option<&Address>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::reject_zero_address(hook_program_id)?;
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = vec![36u8, 1u8];
-        data.extend_from_slice(hook_program_id.map(|a| a.as_ref()).unwrap_or(&[0u8; 32]));
-
-        let ix = solana_instruction::Instruction {
-            program_id: program.address(),
-            accounts: vec![
-                solana_instruction::AccountMeta::new(mint.info.address(), false),
-                solana_instruction::AccountMeta::new_readonly(authority.info.address(), true),
-            ],
-            data,
-        };
-        let accounts = [CpiHandle::from(mint), authority, program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let mut data = [0u8; 34];
-        data[0] = 36;
-        data[1] = 1;
-        data[2..34].copy_from_slice(hook_program_id.map(|a| a.as_ref()).unwrap_or(&[0u8; 32]));
-
-        let mint_handle: CpiHandle<'_> = CpiHandle::from(mint);
-        let ix_accounts = [
-            ::pinocchio::instruction::InstructionAccount::writable(mint_handle.info.view.address()),
-            ::pinocchio::instruction::InstructionAccount::readonly_signer(
-                authority.info.view.address(),
-            ),
-        ];
-        let instruction = ::pinocchio::instruction::InstructionView {
-            program_id: program.info.view.address(),
-            accounts: &ix_accounts,
-            data: &data,
-        };
-        let handles = [mint_handle, authority];
-        crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
-    }
+    let data = pointer_update_data(TRANSFER_HOOK, hook_program_id)?;
+    send_as(
+        program,
+        [mint.into(), authority],
+        AUTHORIZED,
+        &data,
+        signer_seeds,
+    )
 }
 
 /// Accounts for `transfer_checked_with_hook(_signed)` (`solana` backend only;
 /// `spl-transfer-hook-interface` requires `solana_account_info::AccountInfo`).
-/// `extra_accounts` must include the hook program, `ExtraAccountMetaList` PDA, and seed accounts.
+/// `extra_accounts` must include the mint's hook program, its `ExtraAccountMetaList` PDA and
+/// the accounts that list names.
 #[cfg(not(feature = "pinocchio"))]
 pub struct TransferCheckedWithHookAccounts<'a, 'b> {
     pub from: CpiHandleMut<'b>,
     pub mint: CpiHandle<'b>,
     pub to: CpiHandleMut<'b>,
     pub authority: CpiHandle<'b>,
-    pub hook_program: CpiHandle<'b>,
     pub extra_accounts: &'a [CpiHandle<'b>],
 }
 
+/// The hook program of the mint whose data is `mint`, `None` if the mint has no hook.
 #[cfg(not(feature = "pinocchio"))]
-fn transfer_checked_with_hook(
-    program: CpiHandle<'_>,
-    accounts: TransferCheckedWithHookAccounts<'_, '_>,
-    amount: u64,
-    decimals: u8,
-) -> Result<()> {
-    transfer_checked_with_hook_signed(program, accounts, amount, decimals, &[])
+pub(crate) fn mint_hook_program(
+    mint: &[u8],
+) -> core::result::Result<Option<Address>, NaclacError> {
+    match get_extension::<TransferHook>(mint, 82) {
+        Ok(hook) => Ok(hook.program_id()),
+        Err(NaclacError::ConstraintAccountIsNone) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(not(feature = "pinocchio"))]
@@ -184,16 +123,8 @@ fn transfer_checked_with_hook_signed(
     decimals: u8,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let mut cpi_instruction = ::spl_token_2022::instruction::transfer_checked(
-        &program.address(),
-        &accounts.from.info.address(),
-        &accounts.mint.info.address(),
-        &accounts.to.info.address(),
-        &accounts.authority.info.address(),
-        &[],
-        amount,
-        decimals,
-    )?;
+    // SAFETY: only the bytes are read, and nothing keeps the slice past this statement.
+    let hook_program = mint_hook_program(unsafe { accounts.mint.info.read_data() }?)?;
 
     let mut handles = vec![
         accounts.from.as_handle(),
@@ -201,28 +132,47 @@ fn transfer_checked_with_hook_signed(
         accounts.to.as_handle(),
         accounts.authority,
     ];
+    let mut instruction = solana_instruction::Instruction {
+        program_id: program.address(),
+        accounts: handles
+            .iter()
+            .zip(TRANSFER_CHECKED_ROLES)
+            .map(|(handle, role)| {
+                let (is_signer, is_writable) = role.flags();
+                solana_instruction::AccountMeta {
+                    pubkey: handle.address(),
+                    is_signer,
+                    is_writable,
+                }
+            })
+            .collect(),
+        data: transfer_checked_data(CheckedTransferParams { amount, decimals }).into(),
+    };
     handles.extend_from_slice(accounts.extra_accounts);
 
-    // SAFETY: the infos live only for this call, while the handles keep the accounts borrowed.
-    let infos: Vec<_> = handles
-        .iter()
-        .map(|handle| unsafe { handle.to_readable_info() })
-        .collect();
-    let (transfer_infos, additional_infos) = infos.split_at(4);
+    if let Some(hook_program) = hook_program {
+        // SAFETY: the infos live only for this call, while the handles keep the accounts
+        // borrowed.
+        let infos: Vec<_> = handles
+            .iter()
+            .map(|handle| unsafe { handle.to_readable_info() })
+            .collect();
+        let (transfer_infos, additional_infos) = infos.split_at(4);
 
-    ::spl_transfer_hook_interface::onchain::add_extra_accounts_for_execute_cpi(
-        &mut cpi_instruction,
-        &mut transfer_infos.to_vec(),
-        &accounts.hook_program.address(),
-        transfer_infos[0].clone(),
-        transfer_infos[1].clone(),
-        transfer_infos[2].clone(),
-        transfer_infos[3].clone(),
-        amount,
-        additional_infos,
-    )?;
+        ::spl_transfer_hook_interface::onchain::add_extra_accounts_for_execute_cpi(
+            &mut instruction,
+            &mut Vec::new(),
+            &hook_program,
+            transfer_infos[0].clone(),
+            transfer_infos[1].clone(),
+            transfer_infos[2].clone(),
+            transfer_infos[3].clone(),
+            amount,
+            additional_infos,
+        )?;
+    }
 
-    crate::cpi::invoke_signed(&cpi_instruction, &handles, signer_seeds)
+    crate::cpi::invoke_signed(&instruction, &handles, signer_seeds)
 }
 
 pub trait TransferHookCpi: Token2022Program {
@@ -243,7 +193,7 @@ pub trait TransferHookCpi: Token2022Program {
         authority: CpiHandle<'_>,
         hook_program_id: Option<&Address>,
     ) -> Result<()> {
-        transfer_hook_update(self.token_2022_handle()?, mint, authority, hook_program_id)
+        self.transfer_hook_update_signed(mint, authority, hook_program_id, &[])
     }
 
     fn transfer_hook_update_signed(
@@ -262,7 +212,8 @@ pub trait TransferHookCpi: Token2022Program {
         )
     }
 
-    /// `transfer_checked` for a mint with a hook, forwarding the accounts the hook needs.
+    /// `transfer_checked` that forwards the accounts the mint's hook needs. The hook program
+    /// is read from the mint; a mint without one gets a plain `transfer_checked`.
     #[cfg(not(feature = "pinocchio"))]
     fn transfer_checked_with_hook(
         &self,
@@ -270,7 +221,7 @@ pub trait TransferHookCpi: Token2022Program {
         amount: u64,
         decimals: u8,
     ) -> Result<()> {
-        transfer_checked_with_hook(self.token_2022_handle()?, accounts, amount, decimals)
+        self.transfer_checked_with_hook_signed(accounts, amount, decimals, &[])
     }
 
     #[cfg(not(feature = "pinocchio"))]

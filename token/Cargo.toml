@@ -9,30 +9,25 @@ description = "Token (SPL / Pinocchio) and Associated Token Account support for 
 [dependencies]
 naclac-core = { workspace = true }
 naclac-idl = { workspace = true, optional = true }
-spl-token ={ workspace = true, features = ["no-entrypoint"], optional = true }
-spl-token-2022 = { workspace = true, features = ["no-entrypoint"], optional = true }
-spl-associated-token-account = { workspace = true, features = ["no-entrypoint"], optional = true }
 spl-transfer-hook-interface = { workspace = true, optional = true }
 spl-token-metadata-interface = { workspace = true, optional = true }
 spl-token-group-interface = { workspace = true, optional = true }
 spl-discriminator = { workspace = true, optional = true }
 bytemuck = { workspace = true, optional = true }
 borsh = { workspace = true, optional = true }
-solana-nullable = { workspace = true, optional = true }
 solana-instruction = { workspace = true, optional = true }
-pinocchio-token = { workspace = true, optional = true }
-pinocchio-token-2022 = { workspace = true, optional = true }
-pinocchio-associated-token-account = { workspace = true, optional = true }
 pinocchio = { workspace = true, optional = true }
 
 [dev-dependencies]
+solana-instruction = { workspace = true }
+spl-associated-token-account = { workspace = true, features = ["no-entrypoint"] }
 spl-token-interface = { workspace = true }
 spl-token-2022-interface = { workspace = true }
 
 [features]
 default = ["solana"]
-solana = ["dep:spl-token", "dep:spl-token-2022", "dep:spl-associated-token-account", "dep:spl-transfer-hook-interface", "dep:spl-token-metadata-interface", "dep:spl-token-group-interface", "dep:spl-discriminator", "dep:bytemuck", "dep:borsh", "dep:solana-nullable", "dep:solana-instruction", "naclac-core/solana"]
-pinocchio = ["dep:pinocchio-token", "dep:pinocchio-token-2022", "dep:pinocchio-associated-token-account", "dep:pinocchio", "dep:spl-token-metadata-interface", "dep:spl-token-group-interface", "dep:spl-discriminator", "dep:bytemuck", "dep:borsh", "dep:solana-nullable", "dep:solana-instruction", "naclac-core/pinocchio"]
+solana = ["dep:spl-transfer-hook-interface", "dep:spl-token-metadata-interface", "dep:spl-token-group-interface", "dep:spl-discriminator", "dep:bytemuck", "dep:borsh", "dep:solana-instruction", "naclac-core/solana"]
+pinocchio = ["dep:pinocchio", "dep:spl-token-metadata-interface", "dep:spl-token-group-interface", "dep:spl-discriminator", "dep:bytemuck", "dep:borsh", "naclac-core/pinocchio"]
 bytemuck = ["naclac-core/bytemuck"]
 borsh = ["naclac-core/borsh"]
 wincode = ["naclac-core/wincode"]

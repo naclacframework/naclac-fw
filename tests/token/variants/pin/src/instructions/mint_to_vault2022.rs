@@ -3,9 +3,7 @@ use crate::state::MintAuthority;
 use crate::constants::SEED_MINT_AUTHORITY;
 
 // Identical to `mint_to_vault.rs` but `token_program` is `Program<Token2022>`
-// — `mint_to_signed` (`token/src/token.rs`) already branches
-// internally on `program.address() == spl_token_2022::ID`, so the CPI itself
-// needed no changes; only the Accounts struct's static field type differs.
+// — only the Accounts struct's static field type differs.
 // `mint`/`vault` use `InterfaceAccount<...>` rather than plain `Mint`/
 // `TokenAccount`, since the latter now require owner == the legacy Token
 // program specifically and would reject these genuinely Token-2022-owned

@@ -1,4 +1,4 @@
-//! Kani proofs for `src/token/layout.rs`.
+//! Kani proofs for `src/state/`.
 
 use super::*;
 

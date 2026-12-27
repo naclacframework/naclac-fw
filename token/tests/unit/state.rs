@@ -1,4 +1,4 @@
-//! Unit tests for `src/token/layout.rs`: the typed readers, the constraint checks, and the layout
+//! Unit tests for `src/state/`: the typed readers, the constraint checks, and the layout
 //! validation against what the official token program accepts.
 
 use alloc::vec;
@@ -6,7 +6,8 @@ use {
     super::*,
     crate::{
         prelude::{
-            InterfaceAccount, ValidateInterfaceLayout, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
+            Discriminator, InterfaceAccount, ValidateInterfaceLayout, TOKEN_2022_PROGRAM_ID,
+            TOKEN_PROGRAM_ID,
         },
         test_support::{account, key, mint_data, token_account_data, with_extensions},
     },
