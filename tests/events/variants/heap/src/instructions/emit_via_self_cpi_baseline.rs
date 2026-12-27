@@ -4,8 +4,7 @@ use naclac_lang::prelude::*;
 pub struct EmitViaSelfCpiBaseline {
     /// The invoking program's own account. A self-CPI's target program_id is
     /// resolved from the current instruction's own account list, not from
-    /// `invoke`'s arguments — so this program must appear here, the same
-    /// reason Anchor's `emit_cpi!` requires a `Program<'info, Self>` account.
+    /// `invoke`'s arguments, so this program must appear here.
     /// SAFETY: only its address is checked; its data is never read.
     #[account(address = crate::ID)]
     pub program: UncheckedAccount,

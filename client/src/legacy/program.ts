@@ -540,7 +540,6 @@ export class LegacyMethodsBuilder {
 
   /**
    * Signs and sends the transaction without waiting for confirmation.
-   * Equivalent to Anchor's .send().
    */
   async send(options: { skipPreflight?: boolean } = {}): Promise<string> {
     const connection = this.provider.connection;

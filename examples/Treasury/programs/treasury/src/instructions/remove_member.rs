@@ -2,20 +2,18 @@
 //! threshold.
 
 use {
-    crate::{errors::TreasuryError, state::Treasury},
+    crate::{errors::TreasuryError, groups::AdminTreasuryAccounts, state::Treasury},
     naclac_lang::prelude::*,
 };
 
 #[derive(Accounts)]
 pub struct RemoveMember {
-    pub admin: Signer,
-
-    #[account(mut, admin = admin)]
-    pub treasury: Account<Treasury>,
+    #[account(group)]
+    pub managed: AdminTreasuryAccounts,
 }
 
 pub fn remove_member(ctx: Context<RemoveMember>, member: Address) -> Result {
-    let treasury = &mut ctx.accounts.treasury;
+    let treasury = &mut ctx.accounts.managed.treasury;
     let Some(index) = treasury
         .members
         .iter()

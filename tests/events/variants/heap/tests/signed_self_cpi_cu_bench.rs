@@ -9,11 +9,9 @@ fn setup() -> NaclacProvider {
     NaclacProvider::new("litesvm", payer).expect("Failed to construct NaclacProvider")
 }
 
-/// Real, measured CU cost of a *security-correct* self-CPI — signs the
-/// `event_authority` PDA via `invoke_signed` (Anchor's `emit_cpi!` pattern),
-/// unlike `emit_via_self_cpi_baseline`'s plain unsigned `invoke`. This is
-/// the number a real `emit_cpi!` feature would actually pay, since the
-/// unsigned version is spoofable (anyone could call `log_event` directly).
+/// CU cost of a security-correct self-CPI, which signs the `event_authority`
+/// PDA via `invoke_signed`. The unsigned `emit_via_self_cpi_baseline` is
+/// spoofable: anyone could call `log_event` directly.
 #[test]
 fn signed_self_cpi_baseline_cu_cost() {
     let provider = setup();

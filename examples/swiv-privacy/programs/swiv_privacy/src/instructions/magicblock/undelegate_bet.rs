@@ -6,6 +6,7 @@ use {
     crate::{
         constants::{MAGIC_CONTEXT_ID, MAGIC_PROGRAM_ID},
         errors::CustomError,
+        groups::MagicContextAccounts,
         state::{Bet, BetStatus, Pool, Protocol},
     },
     ephemeral_rollups_pinocchio::instruction::commit_and_undelegate_accounts,
@@ -37,13 +38,8 @@ pub struct UndelegateBet {
     )]
     pub bet: Account<Bet>,
 
-    /// SAFETY: written by the magic program during the commit.
-    #[account(mut, address = MAGIC_CONTEXT_ID)]
-    pub magic_context: UncheckedAccount,
-
-    /// SAFETY: only invoked, never read.
-    #[account(address = MAGIC_PROGRAM_ID)]
-    pub magic_program: UncheckedAccount,
+    #[account(group)]
+    pub magic: MagicContextAccounts,
 }
 
 /// Schedules the bet's commit and undelegation. Anyone may do so once the bet
@@ -68,8 +64,8 @@ pub fn undelegate_bet(ctx: Context<UndelegateBet>) -> Result {
         commit_and_undelegate_accounts(
             &accounts.payer.to_unchecked_account().view,
             &[bet.view],
-            &accounts.magic_context.view,
-            &accounts.magic_program.view,
+            &accounts.magic.magic_context.view,
+            &accounts.magic.magic_program.view,
             None,
             None,
         )

@@ -5,6 +5,7 @@ use {
     crate::{
         constants::DELEGATION_PROGRAM_ID,
         errors::CustomError,
+        groups::DelegationAccounts,
         state::{Bet, BetStatus, Pool},
         utils::pool::require_open,
     },
@@ -41,28 +42,8 @@ pub struct DelegateBet {
     /// to; it must equal the pool's validator.
     pub validator: UncheckedAccount,
 
-    /// SAFETY: created by the delegation CPI under this program's buffer seeds
-    /// for the bet; the runtime rejects any other address.
-    #[account(mut)]
-    pub buffer: UncheckedAccount,
-
-    /// SAFETY: written and validated by the delegation program.
-    #[account(mut)]
-    pub delegation_record: UncheckedAccount,
-
-    /// SAFETY: written and validated by the delegation program.
-    #[account(mut)]
-    pub delegation_metadata: UncheckedAccount,
-
-    /// SAFETY: only its address is read, as the delegated account's owner.
-    #[account(address = crate::ID)]
-    pub owner_program: UncheckedAccount,
-
-    /// SAFETY: only invoked, never read.
-    #[account(address = DELEGATION_PROGRAM_ID)]
-    pub delegation_program: UncheckedAccount,
-
-    pub system_program: Program<System>,
+    #[account(group)]
+    pub delegation: DelegationAccounts,
 }
 
 /// Delegates the signer's pending bet to the pool's validator while the pool
@@ -87,11 +68,11 @@ pub fn delegate_bet(ctx: Context<DelegateBet>) -> Result {
     let mut views = [
         accounts.payer.to_unchecked_account().view,
         accounts.bet.view,
-        accounts.owner_program.view,
-        accounts.buffer.view,
-        accounts.delegation_record.view,
-        accounts.delegation_metadata.view,
-        accounts.system_program.to_unchecked_account().view,
+        accounts.delegation.owner_program.view,
+        accounts.delegation.buffer.view,
+        accounts.delegation.delegation_record.view,
+        accounts.delegation.delegation_metadata.view,
+        accounts.delegation.system_program.to_unchecked_account().view,
     ];
 
     delegate_account(

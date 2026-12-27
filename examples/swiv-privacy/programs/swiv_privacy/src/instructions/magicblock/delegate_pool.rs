@@ -5,6 +5,7 @@ use {
     crate::{
         constants::DELEGATION_PROGRAM_ID,
         errors::CustomError,
+        groups::DelegationAccounts,
         state::{Pool, Protocol},
     },
     ephemeral_rollups_pinocchio::{instruction::delegate_account, types::DelegateConfig},
@@ -37,28 +38,8 @@ pub struct DelegatePool {
     /// SAFETY: only its address is read, as the validator the delegation binds to.
     pub validator: UncheckedAccount,
 
-    /// SAFETY: created by the delegation CPI under this program's buffer seeds
-    /// for the pool; the runtime rejects any other address.
-    #[account(mut)]
-    pub buffer: UncheckedAccount,
-
-    /// SAFETY: written and validated by the delegation program.
-    #[account(mut)]
-    pub delegation_record: UncheckedAccount,
-
-    /// SAFETY: written and validated by the delegation program.
-    #[account(mut)]
-    pub delegation_metadata: UncheckedAccount,
-
-    /// SAFETY: only its address is read, as the delegated account's owner.
-    #[account(address = crate::ID)]
-    pub owner_program: UncheckedAccount,
-
-    /// SAFETY: only invoked, never read.
-    #[account(address = DELEGATION_PROGRAM_ID)]
-    pub delegation_program: UncheckedAccount,
-
-    pub system_program: Program<System>,
+    #[account(group)]
+    pub delegation: DelegationAccounts,
 }
 
 /// Delegates the pool PDA of `pool_id`, created by the admin, to `validator`,
@@ -80,11 +61,11 @@ pub fn delegate_pool(ctx: Context<DelegatePool>, pool_id: u64) -> Result {
     let mut views = [
         accounts.admin.to_unchecked_account().view,
         accounts.pool.view,
-        accounts.owner_program.view,
-        accounts.buffer.view,
-        accounts.delegation_record.view,
-        accounts.delegation_metadata.view,
-        accounts.system_program.to_unchecked_account().view,
+        accounts.delegation.owner_program.view,
+        accounts.delegation.buffer.view,
+        accounts.delegation.delegation_record.view,
+        accounts.delegation.delegation_metadata.view,
+        accounts.delegation.system_program.to_unchecked_account().view,
     ];
 
     delegate_account(

@@ -122,6 +122,32 @@ fn the_token_account_helpers_are_guarded() {
 }
 
 #[test]
+fn reallocate_is_guarded_and_refuses_more_types_than_exist() {
+    let tokens = info(1);
+    let payer = info(2);
+    let system = info(3);
+    let owner = info(4);
+    let types = [AccountExtensionType::MemoTransfer; 5];
+    guarded(|p| {
+        p.reallocate(
+            writable(tokens),
+            writable(payer),
+            readonly(system),
+            readonly(owner),
+            &types[..4],
+        )
+    });
+    let result = token_2022().reallocate(
+        writable(tokens),
+        writable(payer),
+        readonly(system),
+        readonly(owner),
+        &types,
+    );
+    assert!(result == Err(NaclacError::InvalidInstructionData.into()));
+}
+
+#[test]
 fn the_burn_and_fee_transfers_are_guarded() {
     let source = info(1);
     let mint = info(2);
@@ -386,6 +412,14 @@ fn every_signed_method_runs() {
             readonly(authority),
             ExtensionAuthorityType::Pause,
             None,
+            &[],
+        ),
+        p.reallocate_signed(
+            writable(source),
+            writable(second),
+            readonly(mint),
+            readonly(authority),
+            &[AccountExtensionType::CpiGuard],
             &[],
         ),
         p.enable_required_memo_transfers_signed(writable(source), readonly(authority), &[]),

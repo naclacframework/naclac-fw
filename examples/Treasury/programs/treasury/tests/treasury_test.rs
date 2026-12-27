@@ -3,6 +3,7 @@
 
 use {
     naclac_client::*,
+    std::cell::Cell,
     treasury_client::{
         get_event_authority_pda, get_note_pda, get_proposal_pda, get_treasury_pda, get_vault_pda,
         instructions::{
@@ -69,9 +70,26 @@ fn send(provider: &NaclacProvider, builder: InstructionBuilder<'_>) -> Sent {
 
 const GROUND_PROPOSALS: u64 = 6;
 const GROUND_NOTE_IDS: u64 = 3;
+/// Where a fixture's own keys start, above every index the admin search tries.
+const FIXTURE_KEYS: u64 = 1_000_000;
+
+/// The keypair with the fixed secret numbered `index`, so every run derives the
+/// same addresses and reports the same compute units.
+fn fixed_keypair(index: u64) -> Keypair {
+    let mut secret = [1u8; 32];
+    secret[..8].copy_from_slice(&index.to_le_bytes());
+    Keypair::new_from_array(secret)
+}
+
+/// The first `fixed_keypair` at or after `start` that `accepts` holds for, and
+/// its index.
+fn ground_keypair(start: u64, accepts: impl Fn(&Keypair) -> bool) -> (u64, Keypair) {
+    let index = start + grind_u64(|offset| accepts(&fixed_keypair(start + offset)));
+    (index, fixed_keypair(index))
+}
 
 fn new_provider() -> NaclacProvider {
-    let payer = grind_keypair(|admin| {
+    let (_, payer) = ground_keypair(0, |admin| {
         let (treasury, bump) = get_treasury_pda(&PROGRAM_ID, &admin.address());
         bump == 255
             && get_vault_pda(&PROGRAM_ID, &treasury).1 == 255
@@ -117,6 +135,7 @@ struct Fixture {
     provider: NaclacProvider,
     treasury: Address,
     vault: Address,
+    next_key: Cell<u64>,
 }
 
 fn fixture(threshold: u8) -> Fixture {
@@ -128,6 +147,7 @@ fn fixture(threshold: u8) -> Fixture {
         provider,
         treasury,
         vault,
+        next_key: Cell::new(FIXTURE_KEYS),
     }
 }
 
@@ -136,8 +156,19 @@ impl Fixture {
         self.provider.payer.address()
     }
 
+    /// The fixture's next key that `accepts` holds for. No key is given twice.
+    fn next_keypair(&self, accepts: impl Fn(&Keypair) -> bool) -> Keypair {
+        let (index, keypair) = ground_keypair(self.next_key.get(), accepts);
+        self.next_key.set(index + 1);
+        keypair
+    }
+
+    fn fresh_address(&self) -> Address {
+        self.next_keypair(|_| true).address()
+    }
+
     fn funded_keypair(&self) -> Keypair {
-        let keypair = grind_keypair(|authority| {
+        let keypair = self.next_keypair(|authority| {
             (1..GROUND_NOTE_IDS).all(|id| get_note_pda(&PROGRAM_ID, &authority.address(), id).1 == 255)
         });
         transfer_sol(&self.provider, &keypair.address(), 1_000_000_000)
@@ -385,7 +416,7 @@ fn only_the_admin_adds_members_and_the_list_has_five_slots() {
         fixture.member();
     }
     assert_treasury_error(
-        fixture.add_member(&Keypair::new().address()),
+        fixture.add_member(&fixture.fresh_address()),
         TreasuryError::MembersFull,
     );
 
@@ -394,11 +425,11 @@ fn only_the_admin_adds_members_and_the_list_has_five_slots() {
     assert_eq!(state.members.len(), 5);
     assert!(state.members.contains(&first.address()));
 
-    let stranger = Keypair::new();
+    let stranger = fixture.next_keypair(|_| true);
     let result = build_add_member(
         &fixture.provider,
         PROGRAM_ID,
-        Keypair::new().address(),
+        fixture.fresh_address(),
         AddMemberAccounts {
             admin: stranger.address(),
             treasury: fixture.treasury,
@@ -430,7 +461,7 @@ fn members_can_be_removed_but_never_below_the_threshold() {
         )
     };
 
-    assert_treasury_error(remove(Keypair::new().address()), TreasuryError::NotAMember);
+    assert_treasury_error(remove(fixture.fresh_address()), TreasuryError::NotAMember);
     assert_treasury_error(remove(first.address()), TreasuryError::BelowThreshold);
 
     fixture.member();
@@ -498,7 +529,7 @@ fn deposit_moves_lamports_into_the_vault_and_counts_them() {
         DepositAccounts {
             depositor: fixture.admin(),
             treasury: fixture.treasury,
-            vault: Keypair::new().address(),
+            vault: fixture.fresh_address(),
             system_program: Address::default(),
         },
     )
@@ -510,7 +541,7 @@ fn deposit_moves_lamports_into_the_vault_and_counts_them() {
 fn propose_records_a_proposal_and_advances_the_counter() {
     let fixture = fixture(1);
     let member = fixture.member();
-    let recipient = Keypair::new().address();
+    let recipient = fixture.fresh_address();
 
     fixture
         .propose(&member, 0, recipient, PAYOUT, LATER, None)
@@ -537,7 +568,7 @@ fn propose_rejects_a_wrong_id_a_stranger_a_zero_amount_and_a_past_deadline() {
     let fixture = fixture(1);
     let member = fixture.member();
     let stranger = fixture.funded_keypair();
-    let recipient = Keypair::new().address();
+    let recipient = fixture.fresh_address();
 
     assert_treasury_error(
         fixture.propose(&member, 5, recipient, PAYOUT, LATER, None),
@@ -562,7 +593,7 @@ fn propose_counts_the_proposers_note_and_rejects_someone_elses() {
     let fixture = fixture(1);
     let member = fixture.member();
     let other = fixture.member();
-    let recipient = Keypair::new().address();
+    let recipient = fixture.fresh_address();
     let note = fixture.init_note(&member, 1);
     let others_note = fixture.init_note(&other, 1);
 
@@ -593,7 +624,7 @@ fn approve_records_signing_members_once_each() {
     let second = fixture.member();
     let stranger = fixture.funded_keypair();
     fixture
-        .propose(&first, 0, Keypair::new().address(), PAYOUT, LATER, None)
+        .propose(&first, 0, fixture.fresh_address(), PAYOUT, LATER, None)
         .expect("propose should succeed");
 
     fixture
@@ -636,7 +667,7 @@ fn execute_pays_the_recipient_returns_the_vault_balance_and_emits_the_event() {
     let fixture = fixture(2);
     let first = fixture.member();
     let second = fixture.member();
-    let recipient = Keypair::new().address();
+    let recipient = fixture.fresh_address();
     fixture.funded_proposal(&[&first, &second], 0, recipient);
 
     let meta = fixture
@@ -683,7 +714,7 @@ fn execute_rejects_what_the_proposal_has_not_earned() {
     let fixture = fixture(2);
     let first = fixture.member();
     let second = fixture.member();
-    let recipient = Keypair::new().address();
+    let recipient = fixture.fresh_address();
     fixture.deposit(DEPOSIT).expect("deposit should succeed");
     fixture
         .propose(&first, 0, recipient, PAYOUT, LATER, None)
@@ -701,7 +732,7 @@ fn execute_rejects_what_the_proposal_has_not_earned() {
         .approve(0, &[&second])
         .expect("approve should succeed");
     assert_code(
-        fixture.execute(&first, 0, Keypair::new().address()),
+        fixture.execute(&first, 0, fixture.fresh_address()),
         framework_code(2, UNAUTHORIZED),
     );
 
@@ -720,7 +751,7 @@ fn only_a_member_executes() {
     let fixture = fixture(1);
     let member = fixture.member();
     let stranger = fixture.funded_keypair();
-    let recipient = Keypair::new().address();
+    let recipient = fixture.fresh_address();
     fixture.funded_proposal(&[&member], 0, recipient);
 
     assert_treasury_error(
@@ -738,7 +769,7 @@ fn a_removed_members_approval_does_not_count() {
     let first = fixture.member();
     let second = fixture.member();
     let third = fixture.member();
-    let recipient = Keypair::new().address();
+    let recipient = fixture.fresh_address();
     fixture.deposit(DEPOSIT).expect("deposit should succeed");
     fixture
         .propose(&first, 0, recipient, PAYOUT, LATER, None)
@@ -767,7 +798,7 @@ fn a_removed_members_approval_does_not_count() {
 fn execute_rejects_a_proposal_the_vault_cannot_cover() {
     let fixture = fixture(1);
     let member = fixture.member();
-    let recipient = Keypair::new().address();
+    let recipient = fixture.fresh_address();
     fixture
         .deposit(PAYOUT)
         .expect("deposit should succeed");
@@ -788,7 +819,7 @@ fn execute_rejects_a_proposal_the_vault_cannot_cover() {
 fn a_paused_treasury_does_not_execute() {
     let fixture = fixture(1);
     let member = fixture.member();
-    let recipient = Keypair::new().address();
+    let recipient = fixture.fresh_address();
     fixture.funded_proposal(&[&member], 0, recipient);
 
     build_set_status(
@@ -814,7 +845,7 @@ fn close_proposal_refunds_the_proposer_once_the_proposal_is_executed() {
     let fixture = fixture(1);
     let member = fixture.member();
     let stranger = fixture.funded_keypair();
-    let recipient = Keypair::new().address();
+    let recipient = fixture.fresh_address();
     fixture.funded_proposal(&[&member], 0, recipient);
 
     let close = |proposer: &Keypair| {
@@ -887,7 +918,7 @@ fn a_note_can_grow_but_not_shrink_below_its_own_size() {
 fn merge_notes_moves_a_count_and_rejects_the_same_note_twice() {
     let fixture = fixture(1);
     let member = fixture.member();
-    let recipient = Keypair::new().address();
+    let recipient = fixture.fresh_address();
     let from = fixture.init_note(&member, 1);
     let to = fixture.init_note(&member, 2);
     for id in 0..2 {

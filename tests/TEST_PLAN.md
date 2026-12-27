@@ -1122,9 +1122,7 @@ fitting the `tests/<case>/Cargo.toml` workspace pattern used above — flagging
 that distinction rather than prescribing the wrong shape.
 
 - `naclac init` for each template/mode combination — confirm generated
-  project actually builds (this is exactly what Anchor's `template-tests.yaml`
-  matrix does, and it's the one workflow-file idea from that survey worth
-  eventually adopting once this exists)
+  project actually builds
 - `naclac build` — success path, and the stack-overflow-detection failure
   path from section 7 above
 - `naclac test`, `naclac deploy` (against a local validator), `naclac idl`,
@@ -1235,6 +1233,5 @@ section.
 Once even one case from the priority list exists, add a `test-programs` job
 to `.github/workflows/ci.yml` — matrix over `tests/*`, `cd` in, run the
 mode-appropriate build/test command per sub-crate. Don't wire this in before
-any cases exist; an empty matrix job is noise. See Anchor's
-`reusable-tests.yaml`'s `test-programs` job for the shape to copy (matrix of
-`{cmd, path}`, not one job per case).
+any cases exist; an empty matrix job is noise. Use a
+matrix of `{cmd, path}`, not one job per case.

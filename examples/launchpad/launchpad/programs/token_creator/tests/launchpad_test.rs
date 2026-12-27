@@ -133,6 +133,14 @@ fn derive(payer: &Address, quote_mint: &Address, id: u64) -> Derived {
     }
 }
 
+/// The keypair with the fixed secret numbered `index`, so every run derives the
+/// same addresses and reports the same compute units.
+fn fixed_keypair(index: u64) -> Keypair {
+    let mut secret = [1u8; 32];
+    secret[..8].copy_from_slice(&index.to_le_bytes());
+    Keypair::new_from_array(secret)
+}
+
 struct Scenario {
     provider: NaclacProvider,
     id: u64,
@@ -152,7 +160,7 @@ impl Scenario {
             .expect("Failed to construct NaclacProvider");
         let owner = provider.payer.address();
 
-        let quote_signer = Keypair::new();
+        let quote_signer = fixed_keypair(1);
         let quote_mint = quote_signer.address();
         let (id, derived) = (0u64..)
             .map(|id| (id, derive(&owner, &quote_mint, id)))
@@ -301,7 +309,7 @@ impl Scenario {
 
     /// A new, empty LP token account owned by the payer.
     fn new_lp_account(&self) -> Address {
-        let signer = Keypair::new();
+        let signer = fixed_keypair(2);
         create_token_account(&self.provider, &signer, &self.derived.lp_mint, &self.payer())
             .expect("Failed to create an LP token account");
         signer.address()
@@ -384,7 +392,7 @@ fn another_wallet_can_launch_the_same_id() {
     let scenario = Scenario::new(TOKEN_PROGRAM_ID, true);
     scenario.launch_default();
 
-    let wallet = Keypair::new();
+    let wallet = fixed_keypair(3);
     let wallet_address = wallet.address();
     transfer_sol(&scenario.provider, &wallet_address, 10_000_000_000)
         .expect("Failed to fund the second wallet");
@@ -582,8 +590,8 @@ fn rejects_a_token_program_that_does_not_own_the_quote_mint() {
 #[test]
 fn rejects_a_quote_account_owned_by_someone_else() {
     let scenario = Scenario::new(TOKEN_PROGRAM_ID, true);
-    let stranger = Keypair::new().address();
-    let account_signer = Keypair::new();
+    let stranger = fixed_keypair(4).address();
+    let account_signer = fixed_keypair(5);
     create_token_account(&scenario.provider, &account_signer, &scenario.quote_mint, &stranger)
         .expect("Failed to create the stranger's quote account");
     mint_to_with_program(

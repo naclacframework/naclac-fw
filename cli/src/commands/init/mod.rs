@@ -254,7 +254,7 @@ test-node = "{test_node_script}"
 "#,
     );
 
-    write_file(&root.join(".gitignore"), "target/\nCargo.lock\n**/*.rs.bk\nnode_modules/\ndist/\nyarn.lock\npackage-lock.json\npnpm-lock.yaml\ntest-ledger/\n.anchor/\n*.log\n.env\nartifacts/deploy/\n");
+    write_file(&root.join(".gitignore"), "target/\nCargo.lock\n**/*.rs.bk\nnode_modules/\ndist/\nyarn.lock\npackage-lock.json\npnpm-lock.yaml\ntest-ledger/\n*.log\n.env\nartifacts/deploy/\n");
     write_file(
         &root.join(".prettierignore"),
         "node_modules/\ntarget/\ntest-ledger/\ndist/\n",

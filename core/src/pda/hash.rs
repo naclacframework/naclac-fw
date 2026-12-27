@@ -2,22 +2,6 @@
 
 use {super::MAX_PDA_SEEDS, crate::prelude::Address, core::mem::MaybeUninit};
 
-/// The bytes `0..=255` in order, so the one-byte seed of any bump is a `'static` slice.
-static BUMP_BYTES: [u8; 256] = {
-    let mut table = [0u8; 256];
-    let mut index = 0;
-    while index < 256 {
-        table[index] = index as u8;
-        index += 1;
-    }
-    table
-};
-
-#[inline(always)]
-fn bump_slice(bump: u8) -> &'static [u8] {
-    core::slice::from_ref(&BUMP_BYTES[bump as usize])
-}
-
 #[inline(always)]
 pub(crate) fn empty_slots<'a>() -> [MaybeUninit<&'a [u8]>; MAX_PDA_SEEDS + 3] {
     [MaybeUninit::uninit(); MAX_PDA_SEEDS + 3]
@@ -35,7 +19,7 @@ impl<'a, 's> PdaHashInputs<'a, 's> {
     pub(crate) fn new(
         slots: &'s mut [MaybeUninit<&'a [u8]>; MAX_PDA_SEEDS + 3],
         seeds: &[&'a [u8]],
-        bump: u8,
+        bump: &'a u8,
         program_id: &'a Address,
     ) -> Self {
         assert!(
@@ -47,7 +31,7 @@ impl<'a, 's> PdaHashInputs<'a, 's> {
             slots[n].write(*seed);
             n += 1;
         }
-        slots[n].write(bump_slice(bump));
+        slots[n].write(core::slice::from_ref(bump));
         n += 1;
         slots[n].write(program_id.as_ref());
         n += 1;
@@ -56,11 +40,6 @@ impl<'a, 's> PdaHashInputs<'a, 's> {
             slots,
             seed_count: seeds.len(),
         }
-    }
-
-    #[inline(always)]
-    pub(crate) fn set_bump(&mut self, bump: u8) {
-        self.slots[self.seed_count].write(bump_slice(bump));
     }
 
     #[inline(always)]

@@ -19,7 +19,7 @@ use {
 #[inline(always)]
 pub fn derive_program_address(seeds: &[&[u8]], bump: u8, program_id: &Address) -> Address {
     let mut slots = empty_slots();
-    let inputs = PdaHashInputs::new(&mut slots, seeds, bump, program_id);
+    let inputs = PdaHashInputs::new(&mut slots, seeds, &bump, program_id);
     let mut out = MaybeUninit::uninit();
     Address::new_from_array(word_bytes(*pda_hash(inputs.as_slice(), &mut out)))
 }
@@ -34,7 +34,7 @@ pub fn matches_program_address(
     expected: &Address,
 ) -> bool {
     let mut slots = empty_slots();
-    let inputs = PdaHashInputs::new(&mut slots, seeds, bump, program_id);
+    let inputs = PdaHashInputs::new(&mut slots, seeds, &bump, program_id);
     pda_hash_matches(inputs.as_slice(), &address_words(expected.to_bytes()))
 }
 
@@ -83,16 +83,16 @@ fn search_canonical<'o>(
     program_id: &Address,
     out: &'o mut MaybeUninit<[u64; 4]>,
 ) -> Option<(&'o [u64; 4], u8)> {
-    let mut slots = empty_slots();
-    let mut inputs = PdaHashInputs::new(&mut slots, seeds, u8::MAX, program_id);
-    let mut bump: i16 = 255;
-    while bump >= 0 {
-        inputs.set_bump(bump as u8);
+    let mut next: i16 = 255;
+    while next >= 0 {
+        let bump = next as u8;
+        let mut slots = empty_slots();
+        let inputs = PdaHashInputs::new(&mut slots, seeds, &bump, program_id);
         if is_off_curve(pda_hash(inputs.as_slice(), out)) {
             // SAFETY: `pda_hash` just wrote `out`.
-            return Some((unsafe { out.assume_init_ref() }, bump as u8));
+            return Some((unsafe { out.assume_init_ref() }, bump));
         }
-        bump -= 1;
+        next -= 1;
     }
     None
 }
@@ -107,15 +107,15 @@ pub fn find_bump_for_address(
     expected: &Address,
 ) -> Option<u8> {
     let expected_words: [u64; 4] = address_words(expected.to_bytes());
-    let mut slots = empty_slots();
-    let mut inputs = PdaHashInputs::new(&mut slots, seeds, u8::MAX, program_id);
-    let mut bump: i16 = 255;
-    while bump >= 0 {
-        inputs.set_bump(bump as u8);
+    let mut next: i16 = 255;
+    while next >= 0 {
+        let bump = next as u8;
+        let mut slots = empty_slots();
+        let inputs = PdaHashInputs::new(&mut slots, seeds, &bump, program_id);
         if pda_hash_matches(inputs.as_slice(), &expected_words) {
-            return Some(bump as u8);
+            return Some(bump);
         }
-        bump -= 1;
+        next -= 1;
     }
     None
 }

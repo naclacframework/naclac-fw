@@ -74,7 +74,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         key: "naclac-pinocchio-bytemuck",
         framework: "naclac",
         runtime: "pinocchio",
-        layout: "bytemuck",
+        layout: "bytemuck (zero-copy)",
         so: "naclac/target/deploy/types_lab.so",
         program_id: "Ha1teBtSdkXgwNu7rkjjDFjG4nFwScPBzfVn3JceQzbo",
         support: NACLAC_SUPPORT,
@@ -92,7 +92,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         key: "naclac-solana-bytemuck",
         framework: "naclac",
         runtime: "solana",
-        layout: "bytemuck",
+        layout: "bytemuck (zero-copy)",
         so: "naclac/target/deploy/types_lab_zc.so",
         program_id: "4kVYTssh2kz26ZqjUuyGKkRGwWbUPkHXu2Gcvgo1quGz",
         support: NACLAC_SUPPORT,
@@ -116,7 +116,7 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         support: NACLAC_SUPPORT,
     },
     Implementation {
-        key: "anchor-v1-solana-borsh",
+        key: "anchor-v1",
         framework: "anchor-v1",
         runtime: "solana",
         layout: "borsh",
@@ -125,10 +125,10 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         support: NACLAC_SUPPORT,
     },
     Implementation {
-        key: "anchor-v2-pinocchio-bytemuck",
+        key: "anchor-v2",
         framework: "anchor-v2",
         runtime: "pinocchio",
-        layout: "bytemuck",
+        layout: "bytemuck (zero-copy)",
         so: "anchor-v2/target/deploy/types_lab.so",
         program_id: "88888888888888888888888888888888888888888888",
         support: Support {
@@ -139,10 +139,10 @@ const IMPLEMENTATIONS: [Implementation; 8] = [
         },
     },
     Implementation {
-        key: "quasar-pinocchio-bytemuck",
+        key: "quasar",
         framework: "quasar",
-        runtime: "pinocchio",
-        layout: "bytemuck",
+        runtime: "own",
+        layout: "zeropod (zero-copy)",
         so: "quasar/target/deploy/types_lab.so",
         program_id: "7KQWb3hj7kg4PvBZSovvMuTPfimcquFoMxNSrTMXezgh",
         support: Support {

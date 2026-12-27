@@ -1,5 +1,5 @@
 //! The on-chain form of a naclac IDL, and its inverse. Solana Explorer
-//! parses an IDL without `metadata.spec` as a legacy Anchor IDL, and finds an
+//! parses an IDL without `metadata.spec` in its legacy format, and finds an
 //! account's or event's fields in `types` by name. So the on-chain form is
 //! the local IDL with `metadata.spec` added, every account's and event's
 //! fields moved out of `accounts`/`events` into `types` beside the defined
@@ -12,8 +12,7 @@ use {
     std::collections::BTreeSet,
 };
 
-/// The `metadata.spec` Explorer routes to its display path for an Anchor
-/// 0.30+ IDL.
+/// The `metadata.spec` that makes Explorer read an IDL in its current format.
 const ONCHAIN_SPEC: &str = "0.1.0";
 
 fn serialize(value: &impl serde::Serialize) -> Result<Value, String> {
@@ -322,11 +321,11 @@ mod tests {
 
     #[test]
     fn an_idl_without_metadata_serialization_is_not_a_naclac_idl() {
-        let anchor: Value = serde_json::from_str(
+        let foreign: Value = serde_json::from_str(
             r#"{"address": "A", "metadata": {"name": "n", "version": "0.1.0", "spec": "0.1.0"}}"#,
         )
         .unwrap();
-        assert!(!is_naclac_idl(&anchor));
+        assert!(!is_naclac_idl(&foreign));
     }
 
     #[test]

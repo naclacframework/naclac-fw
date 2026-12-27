@@ -36,6 +36,19 @@ fn find_bump_for_address_returns_the_canonical_bump_of_a_pda() {
 }
 
 #[test]
+fn find_bump_for_address_finds_bumps_below_the_first_attempt() {
+    let mut lowest = u8::MAX;
+    for id in 0..64u8 {
+        let id = [id];
+        let seeds: [&[u8]; 2] = [b"vault", &id];
+        let (expected, bump) = Address::find_program_address(&seeds, &PROGRAM);
+        assert!(find_bump_for_address(&seeds, &PROGRAM, &expected) == Some(bump));
+        lowest = lowest.min(bump);
+    }
+    assert!(lowest < u8::MAX - 1);
+}
+
+#[test]
 fn find_bump_for_address_returns_none_for_an_address_the_seeds_do_not_derive() {
     let seeds: [&[u8]; 1] = [b"vault"];
     let other = Address::new_from_array([9u8; 32]);

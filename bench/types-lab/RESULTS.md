@@ -68,7 +68,7 @@ writable account is serialized again when the instruction exits.
   Anchor v2's `#[pod_wrapper]` supports.
 - Anchor uses its default features plus `no-log-ix-name`.
 
-## Solana runtime
+## Naclac on Solana and Anchor v1
 
 ### Raw compute units
 
@@ -155,7 +155,7 @@ writable account is serialized again when the instruction exits.
 | `check_label` | +43 | +150 | +253 | +216 |
 | `bump_slot_present` | +246 | +290 | +385 | +2,296 |
 
-## Pinocchio runtime
+## Naclac on Pinocchio, Anchor v2 and Quasar
 
 ### Raw compute units
 
@@ -243,16 +243,19 @@ writable account is serialized again when the instruction exits.
 | `bump_slot_present` | +200 | +280 | +413 | +208 |
 ## What each column is
 
-| Column                      | Directory                                       | Program                                                    |
-| :-------------------------- | :---------------------------------------------- | :--------------------------------------------------------- |
-| Naclac bytemuck (Solana)    | `naclac/programs/types_lab_zc`                  | solana runtime, bytemuck                                   |
-| Naclac wincode (Solana)     | `naclac/programs/types_lab_wincode`             | solana runtime, wincode                                    |
-| Naclac borsh (Solana)       | `naclac/programs/types_lab_borsh`               | solana runtime, borsh                                      |
-| Anchor v1                   | `anchor-v1`                                     | borsh accounts and events                                  |
-| Naclac bytemuck (Pinocchio) | `naclac/programs/types_lab`                     | pinocchio runtime, bytemuck                                |
-| Naclac wincode (Pinocchio)  | `naclac/programs/types_lab_wincode_pinocchio`   | pinocchio runtime, wincode                                 |
-| Anchor v2                   | `anchor-v2`                                     | zero-copy accounts, `#[event(bytemuck)]`, default features |
-| Quasar                      | `quasar`                                        | zero-copy accounts and events                              |
+| Column                      | Directory                                     | Runtime   | Layout               |
+| :-------------------------- | :-------------------------------------------- | :-------- | :------------------- |
+| Naclac bytemuck (Solana)    | `naclac/programs/types_lab_zc`                | solana    | bytemuck (zero-copy) |
+| Naclac wincode (Solana)     | `naclac/programs/types_lab_wincode`           | solana    | wincode              |
+| Naclac borsh (Solana)       | `naclac/programs/types_lab_borsh`             | solana    | borsh                |
+| Anchor v1                   | `anchor-v1`                                   | solana    | borsh                |
+| Naclac bytemuck (Pinocchio) | `naclac/programs/types_lab`                   | pinocchio | bytemuck (zero-copy) |
+| Naclac wincode (Pinocchio)  | `naclac/programs/types_lab_wincode_pinocchio` | pinocchio | wincode              |
+| Anchor v2                   | `anchor-v2`                                   | pinocchio | bytemuck (zero-copy) |
+| Quasar                      | `quasar`                                      | own       | zeropod (zero-copy)  |
+
+Quasar has its own runtime layer and does not depend on `pinocchio`. Anchor v2 uses
+`#[event(bytemuck)]` and its default features.
 
 ## Reproduce
 

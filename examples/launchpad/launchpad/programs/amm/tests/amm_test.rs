@@ -126,8 +126,16 @@ fn provider() -> NaclacProvider {
     NaclacProvider::new("litesvm", payer).expect("Failed to construct NaclacProvider")
 }
 
+/// The keypair with the fixed secret numbered `index`, so every run derives the
+/// same addresses and reports the same compute units.
+fn fixed_keypair(index: u64) -> Keypair {
+    let mut secret = [1u8; 32];
+    secret[..8].copy_from_slice(&index.to_le_bytes());
+    Keypair::new_from_array(secret)
+}
+
 fn sorted_signers() -> (Keypair, Keypair) {
-    let (x, y) = (Keypair::new(), Keypair::new());
+    let (x, y) = (fixed_keypair(1), fixed_keypair(2));
     if x.address().to_bytes() < y.address().to_bytes() {
         (x, y)
     } else {

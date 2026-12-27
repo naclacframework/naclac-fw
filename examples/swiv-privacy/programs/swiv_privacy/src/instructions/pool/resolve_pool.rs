@@ -3,6 +3,7 @@
 use {
     crate::{
         errors::CustomError,
+        groups::AdminPoolAccounts,
         state::{Pool, PoolStatus, Protocol},
     },
     naclac_lang::prelude::*,
@@ -10,27 +11,14 @@ use {
 
 #[derive(Accounts)]
 pub struct ResolvePool {
-    pub admin: Signer,
-
-    #[account(
-        seeds = Protocol::seeds(),
-        bump,
-        admin = admin @ CustomError::Unauthorized,
-    )]
-    pub protocol: Account<Protocol>,
-
-    #[account(
-        mut,
-        seeds = Pool::seeds(pool.created_by, pool.pool_id),
-        bump = pool.bump,
-    )]
-    pub pool: Account<Pool>,
+    #[account(group)]
+    pub managed: AdminPoolAccounts,
 }
 
 /// Begins a single resolution after the pool's end time. An outcome of zero
 /// scores every bet zero, so each participant is refunded their stake.
 pub fn resolve_pool(ctx: Context<ResolvePool>, final_outcome: u64) -> Result {
-    let pool = &mut ctx.accounts.pool;
+    let pool = &mut ctx.accounts.managed.pool;
 
     let status = pool
         .status

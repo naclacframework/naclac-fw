@@ -10,9 +10,7 @@ use crate::constants::SEED_MINT_AUTHORITY;
 /// CPI (`token/src/token.rs`) with the mint's permanent-delegate
 /// authority as the signer — `PermanentDelegate` is a mint-level
 /// authorization rule Token-2022 itself enforces on the standard
-/// `Burn`/`Transfer` instructions, not a separate CPI naclac needs to
-/// special-case (confirmed: `permanent_delegate.rs` has no action CPI of
-/// its own, matching anchor-spl-v2's own module).
+/// `Burn`/`Transfer` instructions, not a separate CPI.
 #[derive(Accounts)]
 pub struct ExercisePermanentDelegateBurn {
     #[account(seeds = [SEED_MINT_AUTHORITY], bump)]

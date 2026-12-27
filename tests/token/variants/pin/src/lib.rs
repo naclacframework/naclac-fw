@@ -96,6 +96,13 @@ pub mod token {
         set_mint_close_authority::set_mint_close_authority(ctx, new_authority)
     }
 
+    pub fn require_memo_transfers(
+        ctx: Context<RequireMemoTransfers>,
+        reallocate_first: u8,
+    ) -> Result {
+        require_memo_transfers::require_memo_transfers(ctx, reallocate_first)
+    }
+
     pub fn freeze_vault_account(ctx: Context<FreezeVaultAccount>) -> Result {
         freeze_vault_account::freeze_vault_account(ctx)
     }

@@ -7,7 +7,6 @@ yarn.lock
 package-lock.json
 pnpm-lock.yaml
 test-ledger/
-.anchor/
 *.log
 .env
 artifacts/deploy/

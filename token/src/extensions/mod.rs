@@ -34,6 +34,7 @@ pub mod non_transferable;
 pub mod pausable;
 pub mod permanent_delegate;
 pub mod permissioned_burn;
+pub mod reallocate;
 pub mod scaled_ui_amount;
 pub mod token_2022_program;
 pub mod token_group;
@@ -45,8 +46,8 @@ pub use {
     cpi_guard::*, default_account_state::*, extension_authority::*, group_member_pointer::*,
     group_pointer::*, immutable_owner::*, interest_bearing_mint::*, memo_transfer::*,
     metadata_pointer::*, mint_close_authority::*, non_transferable::*, pausable::*,
-    permanent_delegate::*, permissioned_burn::*, scaled_ui_amount::*, token_2022_program::*,
-    token_group::*, token_metadata::*, transfer_fee::*, transfer_hook::*,
+    permanent_delegate::*, permissioned_burn::*, reallocate::*, scaled_ui_amount::*,
+    token_2022_program::*, token_group::*, token_metadata::*, transfer_fee::*, transfer_hook::*,
 };
 
 /// Invokes an SPL interface `Instruction` via the active runtime's CPI helper.

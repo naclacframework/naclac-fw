@@ -83,6 +83,10 @@ jobs:
             harness: "extensions::transfer_fee::"
             crate: token
             options: "--features solana,bytemuck"
+          - file: token_reallocate
+            harness: "extensions::reallocate::"
+            crate: token
+            options: "--features solana,bytemuck"
     steps:
       - uses: actions/checkout@v7
       - uses: model-checking/kani-github-action@v1

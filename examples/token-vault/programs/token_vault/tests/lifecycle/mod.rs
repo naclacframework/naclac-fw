@@ -1,18 +1,22 @@
-use token_vault_client::{
-    instructions::{
-        build_initialize, build_deposit, build_withdraw,
-        InitializeAccounts, DepositAccounts, WithdrawAccounts,
+//! The vault's full lifecycle test, shared by the Token and Token-2022 suites.
+
+use {
+    crate::fixed_keys::ground_keypair,
+    naclac_client::{
+        utils::{create_ata_with_program, create_mint_with_program, mint_to_with_program},
+        *,
     },
-    state::{Vault, UserAccount, fetch_vault, fetch_user_account},
-    types::{PROGRAM_ID, TokenDeposited, TokenWithdrawn},
-    get_vault_account_pda, get_user_account_pda,
-};
-use naclac_client::*;
-use naclac_client::utils::{
-    create_mint_with_program, create_ata_with_program, mint_to_with_program,
+    token_vault_client::{
+        get_user_account_pda, get_vault_account_pda,
+        instructions::{
+            build_deposit, build_initialize, build_withdraw, DepositAccounts, InitializeAccounts,
+            WithdrawAccounts,
+        },
+        state::{fetch_user_account, fetch_vault, UserAccount, Vault},
+        types::{TokenDeposited, TokenWithdrawn, PROGRAM_ID},
+    },
 };
 
-#[allow(dead_code)]
 pub fn run_lifecycle_test(token_program_id: Address) {
     // Determine a friendly name for logs
     let name = if token_program_id == naclac_client::utils::TOKEN_PROGRAM_ID {
@@ -31,7 +35,7 @@ pub fn run_lifecycle_test(token_program_id: Address) {
     // 2. Setup Mint
     let program_id = PROGRAM_ID;
     let vault_id = grind_u64(|id| get_vault_account_pda(&program_id, id).1 == 255);
-    let mint_signer = grind_keypair(|mint| {
+    let mint_signer = ground_keypair(|mint| {
         get_user_account_pda(&program_id, vault_id, &provider.payer.address(), &mint.address()).1
             == 255
     });

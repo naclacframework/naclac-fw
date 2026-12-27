@@ -3,6 +3,7 @@
 use {
     crate::{
         errors::CustomError,
+        groups::BettorAccounts,
         state::{Bet, BetStatus, Pool, Protocol},
         utils::pool::require_open,
     },
@@ -11,32 +12,14 @@ use {
 
 #[derive(Accounts)]
 pub struct PlaceBet {
-    pub user: Signer,
-
-    #[account(
-        seeds = Protocol::seeds(),
-        bump,
-    )]
-    pub protocol: Account<Protocol>,
-
-    #[account(
-        seeds = Pool::seeds(pool.created_by, pool.pool_id),
-        bump = pool.bump,
-    )]
-    pub pool: Account<Pool>,
-
-    #[account(
-        mut,
-        seeds = Bet::seeds(pool.address(), user.address()),
-        bump = bet.bump,
-    )]
-    pub bet: Account<Bet>,
+    #[account(group)]
+    pub betting: BettorAccounts,
 }
 
 /// Records the first prediction of a delegated bet. It is not a prediction
 /// update and does not count toward the conviction bonus.
 pub fn place_bet(ctx: Context<PlaceBet>, prediction: u64) -> Result {
-    let accounts = &mut *ctx.accounts;
+    let accounts = &mut ctx.accounts.betting;
 
     require!(!accounts.protocol.paused.get(), CustomError::Paused);
     require_open(&accounts.pool, Clock::get()?.unix_timestamp)?;

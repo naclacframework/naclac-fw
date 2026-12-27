@@ -42,7 +42,7 @@ The raw numbers, as machine-readable JSON, are in [results.json](results.json).
 | Anchor v2 | `otter-sec/anchor`, branch `release-bump/2.0.0-rc.4` | `abde9c2e06048594c9d88bc6a28a8f23fa283967` |
 | Quasar    | `blueshift-gg/quasar`, branch `master`               | `b0de7db4cd271654a2dcf78807dd865e98e0b339` |
 
-## Solana runtime: Naclac against Anchor v1
+## Naclac on Solana, against Anchor v1
 
 Anchor v1 uses borsh only.
 
@@ -63,7 +63,7 @@ Anchor v1 uses borsh only.
 | `migrate_note`         |           2,093 |          2,144 |        2,389 |             4,013 |
 | **`.so` size (bytes)** |          41,712 |         56,360 |       89,648 |           277,232 |
 
-## Pinocchio runtime: Naclac against Anchor v2 and Quasar
+## Naclac on Pinocchio, against Anchor v2 and Quasar
 
 | Instruction            | Naclac bytemuck | Naclac wincode | Anchor v2 | Quasar |
 | :--------------------- | --------------: | -------------: | --------: | -----: |
@@ -84,16 +84,19 @@ Anchor v1 uses borsh only.
 
 ## What each column is
 
-| Column                      | Directory                                     | Program                                                    |
-| :-------------------------- | :-------------------------------------------- | :--------------------------------------------------------- |
-| Naclac bytemuck (Solana)    | `naclac/programs/treasury_zc`                 | solana runtime, bytemuck                                   |
-| Naclac wincode (Solana)     | `naclac/programs/treasury_wincode`            | solana runtime, wincode                                    |
-| Naclac borsh (Solana)       | `naclac/programs/treasury_borsh`              | solana runtime, borsh                                      |
-| Anchor v1                   | `anchor-v1`                                   | borsh accounts and events                                  |
-| Naclac bytemuck (Pinocchio) | `naclac/programs/treasury`                    | pinocchio runtime, bytemuck                                |
-| Naclac wincode (Pinocchio)  | `naclac/programs/treasury_wincode_pinocchio`  | pinocchio runtime, wincode                                 |
-| Anchor v2                   | `anchor-v2`                                   | zero-copy accounts, `#[event(bytemuck)]`, default features |
-| Quasar                      | `quasar`                                      | zero-copy accounts and events                              |
+| Column                      | Directory                                    | Runtime   | Layout               |
+| :-------------------------- | :------------------------------------------- | :-------- | :------------------- |
+| Naclac bytemuck (Solana)    | `naclac/programs/treasury_zc`                | solana    | bytemuck (zero-copy) |
+| Naclac wincode (Solana)     | `naclac/programs/treasury_wincode`           | solana    | wincode              |
+| Naclac borsh (Solana)       | `naclac/programs/treasury_borsh`             | solana    | borsh                |
+| Anchor v1                   | `anchor-v1`                                  | solana    | borsh                |
+| Naclac bytemuck (Pinocchio) | `naclac/programs/treasury`                   | pinocchio | bytemuck (zero-copy) |
+| Naclac wincode (Pinocchio)  | `naclac/programs/treasury_wincode_pinocchio` | pinocchio | wincode              |
+| Anchor v2                   | `anchor-v2`                                  | pinocchio | bytemuck (zero-copy) |
+| Quasar                      | `quasar`                                     | own       | zeropod (zero-copy)  |
+
+Quasar has its own runtime layer and does not depend on `pinocchio`. Anchor v2 uses
+`#[event(bytemuck)]` and its default features.
 
 ## Known differences between the frameworks
 

@@ -15,6 +15,7 @@ declare_id!("3BpKpLxLuskuhh1xjK51dmTPpu5CmhekKTNg3RWBx3qo");
 pub mod constants;
 pub mod errors;
 pub mod events;
+pub mod groups;
 pub mod instructions;
 pub mod math;
 pub mod state;

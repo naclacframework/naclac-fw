@@ -5,6 +5,7 @@ use {
     crate::{
         constants::{MAGIC_CONTEXT_ID, MAGIC_PROGRAM_ID},
         errors::CustomError,
+        groups::MagicContextAccounts,
         state::Protocol,
     },
     ephemeral_rollups_pinocchio::instruction::commit_and_undelegate_accounts,
@@ -28,13 +29,8 @@ pub struct UndelegatePool {
     #[account(mut)]
     pub pool: UncheckedAccount,
 
-    /// SAFETY: written by the magic program during the commit.
-    #[account(mut, address = MAGIC_CONTEXT_ID)]
-    pub magic_context: UncheckedAccount,
-
-    /// SAFETY: only invoked, never read.
-    #[account(address = MAGIC_PROGRAM_ID)]
-    pub magic_program: UncheckedAccount,
+    #[account(group)]
+    pub magic: MagicContextAccounts,
 }
 
 /// Schedules the pool's commit and undelegation with the magic program.
@@ -44,8 +40,8 @@ pub fn undelegate_pool(ctx: Context<UndelegatePool>) -> Result {
     commit_and_undelegate_accounts(
         &accounts.admin.to_unchecked_account().view,
         &[accounts.pool.view],
-        &accounts.magic_context.view,
-        &accounts.magic_program.view,
+        &accounts.magic.magic_context.view,
+        &accounts.magic.magic_program.view,
         None,
         None,
     )

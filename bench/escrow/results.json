@@ -4,7 +4,7 @@
       "key": "naclac-pinocchio-bytemuck",
       "framework": "naclac",
       "runtime": "pinocchio",
-      "layout": "bytemuck",
+      "layout": "bytemuck (zero-copy)",
       "program_id": "BUnzdon444sj9eHgaCNgnNk3ckdKc5xSgyax946Uuvau",
       "so_size_bytes": 26672,
       "compute_units": {
@@ -30,7 +30,7 @@
       "key": "naclac-solana-bytemuck",
       "framework": "naclac",
       "runtime": "solana",
-      "layout": "bytemuck",
+      "layout": "bytemuck (zero-copy)",
       "program_id": "GmrTtURcvgzVZuw9ZD5vJV5taTvMwtCptzx9SbM9yVgv",
       "so_size_bytes": 30416,
       "compute_units": {
@@ -66,7 +66,7 @@
       }
     },
     {
-      "key": "anchor-v1-solana-borsh",
+      "key": "anchor-v1",
       "framework": "anchor-v1",
       "runtime": "solana",
       "layout": "borsh",
@@ -79,10 +79,10 @@
       }
     },
     {
-      "key": "anchor-v2-pinocchio-bytemuck",
+      "key": "anchor-v2",
       "framework": "anchor-v2",
       "runtime": "pinocchio",
-      "layout": "bytemuck",
+      "layout": "bytemuck (zero-copy)",
       "program_id": "33333333333333333333333333333333333333333333",
       "so_size_bytes": 66888,
       "compute_units": {
@@ -92,10 +92,10 @@
       }
     },
     {
-      "key": "quasar-pinocchio-bytemuck",
+      "key": "quasar",
       "framework": "quasar",
-      "runtime": "pinocchio",
-      "layout": "bytemuck",
+      "runtime": "own",
+      "layout": "zeropod (zero-copy)",
       "program_id": "44444444444444444444444444444444444444444444",
       "so_size_bytes": 30392,
       "compute_units": {

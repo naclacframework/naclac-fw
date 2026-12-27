@@ -16,6 +16,14 @@ use {
     },
 };
 
+/// The keypair with the fixed secret numbered `index`, so every run derives the
+/// same addresses and reports the same compute units.
+fn fixed_keypair(index: u64) -> Keypair {
+    let mut secret = [1u8; 32];
+    secret[..8].copy_from_slice(&index.to_le_bytes());
+    Keypair::new_from_array(secret)
+}
+
 #[test]
 fn test_escrow_lifecycle() {
     let name = "SPL Token";
@@ -28,12 +36,12 @@ fn test_escrow_lifecycle() {
     let token_program_id = TOKEN_PROGRAM_ID;
 
     let maker_address = provider.payer.address();
-    let taker = Keypair::new();
+    let taker = fixed_keypair(1);
     let taker_address = taker.address();
     transfer_sol(&provider, &taker_address, 1_000_000_000).expect("Failed to fund taker");
 
     // 2. Setup Mint A and Mint B
-    let mint_a_signer = Keypair::new();
+    let mint_a_signer = fixed_keypair(2);
     let mint_a = mint_a_signer.address();
     create_mint_with_program(
         &provider,
@@ -44,7 +52,7 @@ fn test_escrow_lifecycle() {
     )
     .expect("Failed to create mint A");
 
-    let mint_b_signer = Keypair::new();
+    let mint_b_signer = fixed_keypair(3);
     let mint_b = mint_b_signer.address();
     create_mint_with_program(
         &provider,
@@ -189,7 +197,7 @@ fn test_escrow_lifecycle() {
         .expect("Failed to fetch vault token account");
     assert_eq!(vault_balance.amount(), amount_a_cancel);
 
-    let invalid_mint_signer = Keypair::new();
+    let invalid_mint_signer = fixed_keypair(4);
     let invalid_mint = invalid_mint_signer.address();
     create_mint_with_program(
         &provider,

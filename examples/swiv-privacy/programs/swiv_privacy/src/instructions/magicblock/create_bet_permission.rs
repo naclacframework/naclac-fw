@@ -5,6 +5,7 @@ use {
     crate::{
         constants::{MAGIC_ACCOUNT_VAULT_ID, PERMISSION_PROGRAM_ID, SEED_BET},
         errors::CustomError,
+        groups::PermissionAccounts,
         state::Bet,
     },
     ephemeral_rollups_pinocchio::acl::{
@@ -34,20 +35,8 @@ pub struct CreateBetPermission {
     )]
     pub bet: UncheckedAccount,
 
-    /// SAFETY: only forwarded to the permission program; never read here.
-    #[account(mut)]
-    pub permission: UncheckedAccount,
-
-    /// SAFETY: only invoked, never read.
-    #[account(address = PERMISSION_PROGRAM_ID)]
-    pub permission_program: UncheckedAccount,
-
-    /// SAFETY: only forwarded to the permission program; never read here.
-    #[account(mut, address = MAGIC_ACCOUNT_VAULT_ID)]
-    pub vault: UncheckedAccount,
-
-    /// SAFETY: only forwarded to the permission program; never read here.
-    pub magic_program: UncheckedAccount,
+    #[account(group)]
+    pub acl: PermissionAccounts,
 }
 
 /// Creates a private permission for the bet, paid for and signed by the bet PDA.
@@ -67,11 +56,11 @@ pub fn create_bet_permission(ctx: Context<CreateBetPermission>) -> Result {
 
     CreateEphemeralPermission {
         permissioned_account: &accounts.bet.view,
-        permission: &accounts.permission.view,
+        permission: &accounts.acl.permission.view,
         payer: &accounts.bet.view,
-        vault: &accounts.vault.view,
-        magic_program: &accounts.magic_program.view,
-        permission_program: &accounts.permission_program.view,
+        vault: &accounts.acl.vault.view,
+        magic_program: &accounts.acl.magic_program.view,
+        permission_program: &accounts.acl.permission_program.view,
         args: EphemeralMembersArgs {
             is_private: true,
             members: core::slice::from_ref(&member),

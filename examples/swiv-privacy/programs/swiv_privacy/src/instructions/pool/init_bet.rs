@@ -6,6 +6,7 @@ use {
     crate::{
         constants::{PERMISSION_RENT_DATA_LEN, SEED_POOL_VAULT},
         errors::CustomError,
+        groups::PoolVaultAccounts,
         state::{Bet, BetStatus, Pool, Protocol, Stake},
         utils::{pool::require_open, vault::deposit},
     },
@@ -27,28 +28,12 @@ pub struct InitBet {
     )]
     pub protocol: Account<Protocol>,
 
-    #[account(
-        mut,
-        seeds = Pool::seeds(pool.created_by, pool.pool_id),
-        bump = pool.bump,
-        stake_token_mint = token_mint @ CustomError::InvalidMint,
-    )]
-    pub pool: Account<Pool>,
-
-    pub token_mint: Account<Mint>,
+    #[account(group)]
+    pub staked: PoolVaultAccounts,
 
     #[account(
         mut,
-        seeds = [SEED_POOL_VAULT, pool.address().as_ref()],
-        bump,
-        token::mint = token_mint,
-        token::authority = pool,
-    )]
-    pub pool_vault: Account<TokenAccount>,
-
-    #[account(
-        mut,
-        token::mint = token_mint,
+        token::mint = staked.token_mint,
         token::authority = user,
     )]
     pub user_token_account: Account<TokenAccount>,
@@ -56,7 +41,7 @@ pub struct InitBet {
     #[account(
         init,
         payer = sponsor,
-        seeds = Bet::seeds(pool.address(), user.address()),
+        seeds = Bet::seeds(staked.pool.address(), user.address()),
         bump,
     )]
     pub bet: Account<Bet>,
@@ -64,7 +49,7 @@ pub struct InitBet {
     #[account(
         init,
         payer = sponsor,
-        seeds = Stake::seeds(pool.address(), user.address()),
+        seeds = Stake::seeds(staked.pool.address(), user.address()),
         bump,
     )]
     pub stake: Account<Stake>,
@@ -80,7 +65,7 @@ pub fn init_bet(ctx: Context<InitBet>, amount: u64) -> Result {
     let now = Clock::get()?.unix_timestamp;
 
     require!(!accounts.protocol.paused.get(), CustomError::Paused);
-    require_open(&accounts.pool, now)?;
+    require_open(&accounts.staked.pool, now)?;
     require!(amount > 0, CustomError::InvalidAmount);
 
     accounts.system_program.transfer(
@@ -94,13 +79,13 @@ pub fn init_bet(ctx: Context<InitBet>, amount: u64) -> Result {
     deposit(
         &accounts.token_program,
         &mut accounts.user_token_account,
-        &accounts.token_mint,
-        &mut accounts.pool_vault,
+        &accounts.staked.token_mint,
+        &mut accounts.staked.pool_vault,
         &accounts.user,
         amount,
     )?;
 
-    let pool = &mut accounts.pool;
+    let pool = &mut accounts.staked.pool;
     pool.total_staked = pool
         .total_staked
         .checked_add(amount)
@@ -127,7 +112,7 @@ pub fn init_bet(ctx: Context<InitBet>, amount: u64) -> Result {
 
     let stake = &mut accounts.stake;
     stake.user_pubkey = accounts.user.address();
-    stake.pool_pubkey = accounts.pool.address();
+    stake.pool_pubkey = accounts.staked.pool.address();
     stake.amount = amount;
 
     Ok(())

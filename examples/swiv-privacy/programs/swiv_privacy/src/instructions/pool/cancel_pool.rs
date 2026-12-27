@@ -3,6 +3,7 @@
 use {
     crate::{
         errors::CustomError,
+        groups::AdminPoolAccounts,
         state::{Pool, PoolStatus, Protocol},
     },
     naclac_lang::prelude::*,
@@ -10,26 +11,13 @@ use {
 
 #[derive(Accounts)]
 pub struct CancelPool {
-    pub admin: Signer,
-
-    #[account(
-        seeds = Protocol::seeds(),
-        bump,
-        admin = admin @ CustomError::Unauthorized,
-    )]
-    pub protocol: Account<Protocol>,
-
-    #[account(
-        mut,
-        seeds = Pool::seeds(pool.created_by, pool.pool_id),
-        bump = pool.bump,
-    )]
-    pub pool: Account<Pool>,
+    #[account(group)]
+    pub managed: AdminPoolAccounts,
 }
 
 /// Cancels a pool before resolution so participants can reclaim their stakes.
 pub fn cancel_pool(ctx: Context<CancelPool>) -> Result {
-    let pool = &mut ctx.accounts.pool;
+    let pool = &mut ctx.accounts.managed.pool;
 
     let status = pool
         .status

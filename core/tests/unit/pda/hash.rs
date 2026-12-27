@@ -11,7 +11,7 @@ fn the_inputs_are_the_seeds_the_bump_the_program_id_and_the_domain_tag_in_order(
     let program_id = Address::new_from_array([3u8; 32]);
     let seeds: [&[u8]; 2] = [b"a", b"bc"];
     let mut slots = empty_slots();
-    let inputs = PdaHashInputs::new(&mut slots, &seeds, 7, &program_id);
+    let inputs = PdaHashInputs::new(&mut slots, &seeds, &7, &program_id);
     let inputs = inputs.as_slice();
     assert!(inputs.len() == 5);
     assert!(inputs[0] == b"a" && inputs[1] == b"bc");
@@ -21,25 +21,11 @@ fn the_inputs_are_the_seeds_the_bump_the_program_id_and_the_domain_tag_in_order(
 }
 
 #[test]
-fn set_bump_replaces_only_the_bump_slot() {
-    let program_id = Address::new_from_array([3u8; 32]);
-    let seeds: [&[u8]; 1] = [b"seed"];
-    let mut slots = empty_slots();
-    let mut inputs = PdaHashInputs::new(&mut slots, &seeds, 255, &program_id);
-    inputs.set_bump(4);
-    let inputs = inputs.as_slice();
-    assert!(inputs.len() == 4);
-    assert!(inputs[0] == b"seed" && inputs[1] == [4]);
-    assert!(inputs[2] == [3u8; 32] && inputs[3] == b"ProgramDerivedAddress");
-}
-
-#[test]
 fn every_bump_is_a_one_byte_slice_of_itself() {
     let program_id = Address::default();
-    let mut slots = empty_slots();
-    let mut inputs = PdaHashInputs::new(&mut slots, &[], 0, &program_id);
     for bump in 0..=u8::MAX {
-        inputs.set_bump(bump);
+        let mut slots = empty_slots();
+        let inputs = PdaHashInputs::new(&mut slots, &[], &bump, &program_id);
         assert!(inputs.as_slice()[0] == [bump]);
     }
 }
@@ -49,7 +35,7 @@ fn fifteen_seeds_fit() {
     let program_id = Address::default();
     let seeds: [&[u8]; 15] = [b"s"; 15];
     let mut slots = empty_slots();
-    let inputs = PdaHashInputs::new(&mut slots, &seeds, 1, &program_id);
+    let inputs = PdaHashInputs::new(&mut slots, &seeds, &1, &program_id);
     assert!(inputs.as_slice().len() == 18);
 }
 
@@ -59,7 +45,7 @@ fn sixteen_seeds_are_rejected() {
     let program_id = Address::default();
     let seeds: [&[u8]; 16] = [b"s"; 16];
     let mut slots = empty_slots();
-    PdaHashInputs::new(&mut slots, &seeds, 1, &program_id);
+    PdaHashInputs::new(&mut slots, &seeds, &1, &program_id);
 }
 
 fn hash(inputs: &[&[u8]]) -> [u8; 32] {

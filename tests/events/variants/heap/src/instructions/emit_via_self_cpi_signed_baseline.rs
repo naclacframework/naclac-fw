@@ -18,10 +18,9 @@ pub struct EmitViaSelfCpiSignedBaseline {
 const LOG_EVENT_SIGNED_DISCRIMINATOR: [u8; 8] =
     [0xfb, 0xe0, 0x78, 0xcf, 0x4b, 0x40, 0xff, 0xc2];
 
-/// Real, security-correct self-CPI baseline: signs the `event_authority` PDA
-/// via `invoke_signed` (matching Anchor's `emit_cpi!`), unlike
-/// `emit_via_self_cpi_baseline`'s plain unsigned `invoke`. Measures the true
-/// CU cost a spoof-resistant `emit_cpi!` feature would actually pay.
+/// Security-correct self-CPI baseline: signs the `event_authority` PDA via
+/// `invoke_signed`, unlike `emit_via_self_cpi_baseline`'s plain unsigned
+/// `invoke`, so another program cannot spoof the event.
 pub fn emit_via_self_cpi_signed_baseline(ctx: Context<EmitViaSelfCpiSignedBaseline>) -> Result {
     let mut data = [0u8; 8 + 8];
     data[..8].copy_from_slice(&LOG_EVENT_SIGNED_DISCRIMINATOR);

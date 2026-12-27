@@ -1,19 +1,20 @@
-mod helper;
+mod fixed_keys;
 
-use token_vault_client::{
-    instructions::{
-        build_initialize, build_deposit,
-        InitializeAccounts, DepositAccounts,
+use {
+    fixed_keys::ground_keypair,
+    naclac_client::{
+        utils::{create_ata_with_program, create_mint_with_program, mint_to_with_program, transfer_sol},
+        *,
     },
-    state::{
-        Vault, UserAccount, fetch_vault, fetch_user_account, fetch_all_vault, fetch_all_user_account,
+    token_vault_client::{
+        get_user_account_pda, get_vault_account_pda,
+        instructions::{build_deposit, build_initialize, DepositAccounts, InitializeAccounts},
+        state::{
+            fetch_all_user_account, fetch_all_vault, fetch_user_account, fetch_vault, UserAccount,
+            Vault,
+        },
+        types::PROGRAM_ID,
     },
-    types::PROGRAM_ID,
-    get_vault_account_pda, get_user_account_pda,
-};
-use naclac_client::*;
-use naclac_client::utils::{
-    create_mint_with_program, create_ata_with_program, mint_to_with_program, transfer_sol,
 };
 
 #[test]
@@ -35,14 +36,14 @@ fn test_fetcher_demo() {
 
     // 3. Setup Mint and Token Accounts
     let token_program_id = naclac_client::utils::TOKEN_PROGRAM_ID;
-    let mint_signer = grind_keypair(|mint| {
+    let mint_signer = ground_keypair(|mint| {
         let mint = mint.address();
         let payer = provider.payer.address();
         get_user_account_pda(&program_id, vault_id1, &payer, &mint).1 == 255
             && get_user_account_pda(&program_id, vault_id2, &payer, &mint).1 == 255
     });
     let mint = mint_signer.address();
-    let user2_signer = grind_keypair(|user2| {
+    let user2_signer = ground_keypair(|user2| {
         get_user_account_pda(&program_id, vault_id1, &user2.address(), &mint).1 == 255
     });
     let user2 = user2_signer.address();

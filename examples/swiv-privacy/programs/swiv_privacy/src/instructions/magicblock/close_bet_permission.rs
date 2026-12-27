@@ -5,6 +5,7 @@ use {
     crate::{
         constants::{MAGIC_ACCOUNT_VAULT_ID, PERMISSION_PROGRAM_ID},
         errors::CustomError,
+        groups::PermissionAccounts,
         state::{Bet, Pool},
     },
     ephemeral_rollups_pinocchio::acl::CloseEphemeralPermission,
@@ -27,20 +28,8 @@ pub struct CloseBetPermission {
     )]
     pub bet: Account<Bet>,
 
-    /// SAFETY: only forwarded to the permission program; never read here.
-    #[account(mut)]
-    pub permission: UncheckedAccount,
-
-    /// SAFETY: only invoked, never read.
-    #[account(address = PERMISSION_PROGRAM_ID)]
-    pub permission_program: UncheckedAccount,
-
-    /// SAFETY: only forwarded to the permission program; never read here.
-    #[account(mut, address = MAGIC_ACCOUNT_VAULT_ID)]
-    pub vault: UncheckedAccount,
-
-    /// SAFETY: only forwarded to the permission program; never read here.
-    pub magic_program: UncheckedAccount,
+    #[account(group)]
+    pub acl: PermissionAccounts,
 }
 
 /// Closes the bet's permission, signed by the bet PDA, once the pool's end time
@@ -62,12 +51,12 @@ pub fn close_bet_permission(ctx: Context<CloseBetPermission>) -> Result {
     accounts.bet.with_borrow_released(|bet| {
         CloseEphemeralPermission {
             permissioned_account: &bet.view,
-            permission: &accounts.permission.view,
+            permission: &accounts.acl.permission.view,
             payer: &bet.view,
             authority: &bet.view,
-            vault: &accounts.vault.view,
-            magic_program: &accounts.magic_program.view,
-            permission_program: &accounts.permission_program.view,
+            vault: &accounts.acl.vault.view,
+            magic_program: &accounts.acl.magic_program.view,
+            permission_program: &accounts.acl.permission_program.view,
             authority_is_signer: false,
         }
         .invoke_signed(CpiSigner::as_pinocchio(&signers))

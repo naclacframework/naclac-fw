@@ -1,13 +1,16 @@
 # Builds every implementation of each benchmark program under bench/ for SBF,
 # runs that program's harness over the built programs, and uploads results.json
 # with the git revisions each framework resolved to. Runs on pushes to pending
-# that touch a bench program or the core, derive, lang or token crates, or by hand.
+# that touch a bench program or a framework crate the programs are built from, or
+# by hand. The naclac programs are always built from the commit under test.
+#
+# On a push, the `compare` job also runs the harness over the naclac programs of
+# the previous push and fails when any size or compute-unit number differs.
 #
 # `[bench: escrow]` or `[bench: escrow, counter]` in the commit message runs
 # only those programs. `[trace]` also records LiteSVM's register trace of every
 # program invocation the harness makes and uploads it as `<program>-trace`.
-# `[baseline: 63dfe843]` also builds the naclac programs of that commit, runs them
-# through the same harness, and writes a size and compute-unit comparison.
+# `[baseline: 63dfe843]` compares with that commit in place of the previous push.
 # `[symbols]` also uploads each naclac program with its debug information, as
 # `<program>-naclac[-baseline]-symbols`, so every instruction can be traced to its
 # source line. It fails if their instructions differ from those of the measured
@@ -46,11 +49,12 @@ on:
       - derive/**
       - lang/**
       - token/**
+      - pod/**
+      - syn/**
+      - metadata/**
+      - Cargo.toml
+      - .github/scripts/compare_programs.py
       - .github/workflows/bench.yml
-
-concurrency:
-  group: bench-${{ github.ref }}
-  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -74,6 +78,8 @@ jobs:
           TRACE: ${{ inputs.trace }}
           SYMBOLS: ${{ inputs.symbols }}
           BASELINE: ${{ inputs.baseline }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
           TOKEN: ${{ github.token }}
         run: |
           import json
@@ -103,6 +109,10 @@ jobs:
               if not tag:
                   sys.exit("The baseline tag is malformed: write [baseline: 63dfe843].")
               baseline = tag.group(1)
+          if not baseline and os.environ["EVENT"] == "push":
+              baseline = os.environ["BEFORE"]
+              if not baseline.strip("0"):
+                  sys.exit("This push has no previous commit to compare with: add [baseline: <sha>] to its message.")
           if baseline:
               url = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}/commits/{baseline}"
               request = urllib.request.Request(url, headers={"Authorization": f"Bearer {os.environ['TOKEN']}"})
@@ -136,6 +146,8 @@ jobs:
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # A previous commit that no longer builds fails `compare`, not the run's own builds.
+    continue-on-error: ${{ !!matrix.ref }}
     strategy:
       fail-fast: false
       matrix:
@@ -153,11 +165,11 @@ jobs:
           components: clippy
 
       # The bench programs take the framework from GitHub's `pending`, not from this checkout.
-      - name: Pin the framework to the baseline commit
-        if: ${{ matrix.ref }}
+      - name: Pin the framework to the commit being built
+        if: ${{ matrix.framework == 'naclac' }}
         env:
           DIR: bench/${{ matrix.program }}/${{ matrix.framework }}
-          REF: ${{ matrix.ref }}
+          REF: ${{ matrix.ref || github.sha }}
         run: |
           grep -rlE 'naclac-fw", branch = "pending"' --include=Cargo.toml "$DIR" \
             | xargs sed -i "s|naclac-fw\", branch = \"pending\"|naclac-fw\", rev = \"$REF\"|"
@@ -329,56 +341,6 @@ jobs:
           cargo run --release --manifest-path bench/${{ matrix.program }}/harness/Cargo.toml -- \
             bench/${{ matrix.program }} bench-results/${{ matrix.program }}.json
 
-      - uses: actions/download-artifact@v8
-        if: needs.plan.outputs.baseline != ''
-        with:
-          name: ${{ matrix.program }}-naclac-baseline
-          path: baseline-naclac
-
-      - name: Compare with the baseline
-        if: needs.plan.outputs.baseline != ''
-        env:
-          TRACE: ${{ needs.plan.outputs.trace }}
-          BASELINE: ${{ needs.plan.outputs.baseline }}
-          PROGRAM: ${{ matrix.program }}
-        run: |
-          if ! grep -q "naclac-fw?rev=$BASELINE" baseline-naclac/Cargo.lock; then
-            echo "::error::The baseline programs were not built with the framework of $BASELINE."
-            exit 1
-          fi
-          cp -r "bench/$PROGRAM" baseline
-          rm -rf baseline/naclac/target/deploy
-          cp -r baseline-naclac/target/deploy baseline/naclac/target/deploy
-          if [ "$TRACE" = true ]; then
-            export SBF_TRACE_DIR="$PWD/bench-traces/baseline" SBF_TRACE_DISASSEMBLE=1
-          fi
-          cargo run --release --manifest-path "bench/$PROGRAM/harness/Cargo.toml" -- \
-            baseline "bench-results/$PROGRAM-baseline.json"
-          python3 - <<'SCRIPT' | tee "bench-results/$PROGRAM-comparison.md" >> "$GITHUB_STEP_SUMMARY"
-          import json
-          import os
-
-          program = os.environ["PROGRAM"]
-
-
-          def load(name):
-              with open(f"bench-results/{name}.json") as report:
-                  return {entry["key"]: entry for entry in json.load(report)["implementations"]}
-
-
-          before, after = load(f"{program}-baseline"), load(program)
-          print(f"### {program}: now against {os.environ['BASELINE'][:8]}\n")
-          print("| Program | Measure | Before | Now | Change |\n|---|---|---|---|---|")
-          for key, new in after.items():
-              if new["framework"] != "naclac":
-                  continue
-              old = before[key]
-              rows = [("size in bytes", old["so_size_bytes"], new["so_size_bytes"])]
-              rows += [(f"{name} CU", old["compute_units"][name], units) for name, units in new["compute_units"].items()]
-              for measure, was, now in rows:
-                  print(f"| {key} | {measure} | {was} | {now} | {now - was:+} |")
-          SCRIPT
-
       - name: Record the resolved sources
         run: |
           {
@@ -414,6 +376,96 @@ jobs:
         if: needs.plan.outputs.trace == 'true'
         with:
           name: ${{ matrix.program }}-trace
+          path: bench-traces/
+          retention-days: 7
+          if-no-files-found: error
+
+  compare:
+    name: compare (${{ matrix.program }})
+    needs: [plan, harness]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.baseline != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.programs) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bench/${{ matrix.program }}/harness
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.program }}-results
+          path: current
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.program }}-naclac-baseline
+          path: bench/${{ matrix.program }}/naclac
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.program }}-anchor-v1
+          path: bench/${{ matrix.program }}/anchor-v1
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.program }}-anchor-v2
+          path: bench/${{ matrix.program }}/anchor-v2
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.program }}-quasar
+          path: bench/${{ matrix.program }}/quasar
+
+      - name: Run the harness over the previous programs
+        env:
+          TRACE: ${{ needs.plan.outputs.trace }}
+          BASELINE: ${{ needs.plan.outputs.baseline }}
+          PROGRAM: ${{ matrix.program }}
+        run: |
+          if ! grep -q "naclac-fw?rev=$BASELINE" "bench/$PROGRAM/naclac/Cargo.lock"; then
+            echo "::error::The previous programs were not built with the framework of $BASELINE."
+            exit 1
+          fi
+          mkdir -p comparison
+          if [ "$TRACE" = true ]; then
+            export SBF_TRACE_DIR="$PWD/bench-traces/baseline" SBF_TRACE_DISASSEMBLE=1
+          fi
+          cargo run --release --manifest-path "bench/$PROGRAM/harness/Cargo.toml" -- \
+            "bench/$PROGRAM" "comparison/$PROGRAM-baseline.json"
+
+      - name: Compare with the previous programs
+        env:
+          BASELINE: ${{ needs.plan.outputs.baseline }}
+          PROGRAM: ${{ matrix.program }}
+        run: |
+          echo "### $PROGRAM: ${GITHUB_SHA::8} against ${BASELINE::8}" >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/compare_programs.py bench \
+            "comparison/$PROGRAM-baseline.json" "current/$PROGRAM.json" \
+            | tee "comparison/$PROGRAM-comparison.md"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: ${{ matrix.program }}-comparison
+          path: comparison/
+          retention-days: 30
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && needs.plan.outputs.trace == 'true' }}
+        with:
+          name: ${{ matrix.program }}-trace-baseline
           path: bench-traces/
           retention-days: 7
           if-no-files-found: error

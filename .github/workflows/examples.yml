@@ -1,14 +1,23 @@
 # Runs every example under examples/ the way the test suites run: naclac check,
 # naclac build, naclac check --test, then the Rust tests and the TypeScript
 # tests, all on litesvm, then profiles each example's compute units into a
-# cu.md artifact, and runs the litesvm-node binding's own tests. Runs only when
-# something under examples/, client/, client-rs/ or litesvm-node/, the root
-# Cargo.toml, or this file, changes on `pending`, or by hand.
+# cu.md artifact, and runs the litesvm-node binding's own tests. Runs when an
+# example, a client, a framework crate, the CLI, the root Cargo.toml or this
+# workflow changes on `pending`, or by hand.
+#
+# On a push, the `compare` jobs also build each example at the previous push and
+# run the new Rust tests over both sets of programs. They fail when any program
+# size or compute-unit number differs.
 
 name: Examples
 
 on:
   workflow_dispatch:
+    inputs:
+      baseline:
+        description: Compare the programs with those of this commit (empty compares nothing)
+        required: false
+        default: ""
   push:
     branches:
       - pending
@@ -17,12 +26,19 @@ on:
       - client/**
       - client-rs/**
       - litesvm-node/**
+      - core/**
+      - derive/**
+      - lang/**
+      - token/**
+      - metadata/**
+      - pod/**
+      - syn/**
+      - idl/**
+      - cli/**
+      - client-gen/**
       - Cargo.toml
+      - .github/scripts/compare_programs.py
       - .github/workflows/examples.yml
-
-concurrency:
-  group: examples-${{ github.ref }}
-  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -102,7 +118,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix:
+      matrix: &examples
         include:
           - example: counter
             artifact: counter
@@ -212,5 +228,112 @@ jobs:
         with:
           name: cu-${{ matrix.artifact }}
           path: examples/${{ matrix.example }}/cu.md
+          retention-days: 14
+          if-no-files-found: error
+
+  compare:
+    name: compare (${{ matrix.example }})
+    needs: [cli]
+    if: ${{ github.event_name == 'push' || inputs.baseline != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: *examples
+    defaults:
+      run:
+        shell: bash
+    env:
+      EXAMPLE: examples/${{ matrix.example }}
+      BASELINE: ${{ inputs.baseline || github.event.before }}
+    steps:
+      - name: Free runner disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: examples/${{ matrix.example }}
+          shared-key: compare-${{ matrix.example }}
+          save-if: ${{ github.ref_name == 'pending' }}
+
+      - name: Cache Solana toolchain
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: solana-${{ runner.os }}-platform-tools-v1.58
+
+      - name: Install Solana CLI
+        run: |
+          if [ ! -x "$HOME/.local/share/solana/install/active_release/bin/cargo-build-sbf" ]; then
+            sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
+          fi
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+
+      - name: Create throwaway wallet
+        run: |
+          mkdir -p "$HOME/.config/solana"
+          "$HOME/.local/share/solana/install/active_release/bin/solana-keygen" new \
+            --no-bip39-passphrase --silent --force -o "$HOME/.config/solana/id.json"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: naclac-bin
+          path: ${{ runner.temp }}/bin
+
+      - name: Put naclac on PATH
+        run: |
+          chmod +x "${{ runner.temp }}/bin/naclac"
+          echo "${{ runner.temp }}/bin" >> "$GITHUB_PATH"
+
+      # Both builds run in this directory and keep the program keypairs the
+      # first one generates, so the two differ only in what the commits differ in.
+      - name: Build the previous programs
+        run: |
+          if [ -z "${BASELINE//0/}" ]; then
+            echo "::error::This push has no previous commit to compare with."
+            exit 1
+          fi
+          git checkout --force "$BASELINE"
+          (cd "$EXAMPLE" && naclac build)
+          mkdir -p "$RUNNER_TEMP/previous"
+          cp "$EXAMPLE"/artifacts/deploy/*.so "$RUNNER_TEMP/previous/"
+
+      - name: Build the new programs
+        run: |
+          git checkout --force "$GITHUB_SHA"
+          (cd "$EXAMPLE" && naclac build)
+          mkdir -p "$RUNNER_TEMP/current"
+          cp "$EXAMPLE"/artifacts/deploy/*.so "$RUNNER_TEMP/current/"
+
+      - name: Profile the new programs
+        run: cd "$EXAMPLE" && naclac profile --output "$RUNNER_TEMP/current/cu.md"
+
+      - name: Profile the previous programs with the same tests
+        run: |
+          cp "$RUNNER_TEMP"/previous/*.so "$EXAMPLE/artifacts/deploy/"
+          cd "$EXAMPLE" && naclac profile --output "$RUNNER_TEMP/previous/cu.md"
+
+      - name: Compare with the previous programs
+        run: |
+          echo "### ${{ matrix.example }}: ${GITHUB_SHA::8} against ${BASELINE::8}" >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/compare_programs.py examples "$RUNNER_TEMP/previous" "$RUNNER_TEMP/current"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: compare-${{ matrix.artifact }}
+          path: |
+            ${{ runner.temp }}/previous
+            ${{ runner.temp }}/current
           retention-days: 14
           if-no-files-found: error

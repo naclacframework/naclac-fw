@@ -6,6 +6,7 @@ declare_id!("2bfcZfVHyYj2ifpRj3UXtutcV15FXYrgZUaY7x52pDwv");
 pub mod constants;
 pub mod errors;
 pub mod events;
+pub mod groups;
 pub mod instructions;
 pub mod state;
 pub mod types;

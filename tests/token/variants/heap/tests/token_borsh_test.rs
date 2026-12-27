@@ -25,6 +25,7 @@ use token_borsh_client::{
         build_create_mint2022_init_if_needed,
         build_close_mint2022,
         build_set_mint_close_authority, SetMintCloseAuthorityAccounts,
+        build_require_memo_transfers, RequireMemoTransfersAccounts,
         build_create_mint2022_with_mint_close_authority,
         build_create_mint2022_with_pausable,
         build_create_mint2022_with_permissioned_burn,
@@ -3103,4 +3104,90 @@ fn mint_close_authority_can_be_revoked_and_handed_over() {
         set_close_authority(handed_over, None).is_err(),
         "the old authority must not change the close authority any more"
     );
+}
+
+/// `reallocate_signed` against real Token-2022: an associated token account has no room for
+/// required memos until it is grown.
+#[test]
+fn reallocate_makes_room_for_required_memos() {
+    let provider = setup();
+    let (mint_authority_pda, _bump) = get_mint_authority_pda(&PROGRAM_ID);
+    build_init_mint_authority(
+        &provider,
+        PROGRAM_ID,
+        InitMintAuthorityAccounts {
+            payer: provider.payer.address(),
+            mint_authority: mint_authority_pda,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("init_mint_authority should succeed");
+
+    let id: u64 = 513;
+    let (mint, _) = Address::find_program_address(&[b"mint", &id.to_le_bytes()], &PROGRAM_ID);
+    build_create_mint2022(
+        &provider,
+        PROGRAM_ID,
+        id,
+        6,
+        CreateMint2022Accounts {
+            payer: provider.payer.address(),
+            mint,
+            mint_authority: mint_authority_pda,
+            token_program: TOKEN_2022_PROGRAM_ID,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("create_mint2022 should succeed");
+
+    let token_account = naclac_client::create_ata_with_program(
+        &provider,
+        &mint,
+        &mint_authority_pda,
+        &TOKEN_2022_PROGRAM_ID,
+    )
+    .expect("the associated token account should be created");
+    let length = || {
+        provider
+            .get_account(&token_account)
+            .expect("the token account exists")
+            .data
+            .len()
+    };
+    let length_before = length();
+
+    let require_memos = |reallocate_first: u8| {
+        build_require_memo_transfers(
+            &provider,
+            PROGRAM_ID,
+            reallocate_first,
+            RequireMemoTransfersAccounts {
+                payer: provider.payer.address(),
+                token_account,
+                mint_authority: mint_authority_pda,
+                system_program: Address::default(),
+                token_program: TOKEN_2022_PROGRAM_ID,
+            },
+        )
+        .send_and_confirm()
+    };
+
+    assert!(
+        require_memos(0).is_err(),
+        "memos must not be enabled on an account without room for them"
+    );
+    require_memos(1).expect("growing the account and then requiring memos should succeed");
+    assert!(length() > length_before, "the account must have grown");
+
+    build_check_memo_transfer(
+        &provider,
+        PROGRAM_ID,
+        1,
+        1,
+        CheckMemoTransferAccounts { vault: token_account },
+    )
+    .send_and_confirm()
+    .expect("the account must require memos");
 }

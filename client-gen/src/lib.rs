@@ -1,8 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-/// For `#[serde(skip_serializing_if = "is_false")]` on a plain `bool` field —
-/// matches the real Anchor/Codama IDL convention of omitting `writable`/
-/// `signer` entirely when `false`, rather than writing it out.
+/// For `#[serde(skip_serializing_if = "is_false")]` on a plain `bool` field:
+/// an IDL omits `writable` and `signer` when they are `false`.
 fn is_false(b: &bool) -> bool {
     !b
 }
@@ -227,9 +226,8 @@ pub struct IdlEnumVariant {
     pub discriminant: String,
 }
 
-/// Matches the real Anchor IDL spec's `IdlDefinedFields` shape (untagged:
-/// named fields as `[{name, type}, ...]`, tuple fields as a bare
-/// `[type, ...]` array, absent entirely for a unit variant).
+/// Written untagged: named fields as `[{name, type}, ...]`, tuple fields as a
+/// bare `[type, ...]` array, absent entirely for a unit variant.
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum IdlEnumFields {

@@ -18,8 +18,7 @@ pub mod registry;
 
 /// Re-exports used only by `naclac-derive`' generated `idl-build` code, so a
 /// program crate doesn't need `serde_json`/`std::collections` as its own
-/// direct dependencies just to compile the generated `NaclacIdlBuild` impls
-/// — mirrors Anchor's own `anchor_lang::__private` re-export shim.
+/// direct dependencies just to compile the generated `NaclacIdlBuild` impls.
 pub mod __private {
     #[cfg(feature = "idl-build")]
     pub use inventory;
@@ -30,9 +29,8 @@ pub mod __private {
 }
 pub use serde_json;
 
-/// For `#[serde(skip_serializing_if = "is_false")]` on a plain `bool` field —
-/// matches the real Anchor/Codama IDL convention of omitting `writable`/
-/// `signer`/`optional` entirely when `false`, rather than writing it out.
+/// For `#[serde(skip_serializing_if = "is_false")]` on a plain `bool` field:
+/// an IDL omits `writable`, `signer` and `optional` when they are `false`.
 fn is_false(b: &bool) -> bool {
     !b
 }
@@ -219,9 +217,8 @@ pub struct IdlEnumVariant {
     pub discriminant: String,
 }
 
-/// Matches the real Anchor IDL spec's `IdlDefinedFields` shape exactly
-/// (untagged: named fields serialize as `[{name, type}, ...]`, tuple fields
-/// as a bare `[type, ...]` array).
+/// Written untagged: named fields as `[{name, type}, ...]`, tuple fields as a
+/// bare `[type, ...]` array.
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(untagged)]
 pub enum IdlEnumFields {
@@ -647,8 +644,8 @@ fn write_compact_pretty(v: &Value, indent: usize, force_multiline: bool, out: &m
 
 /// Writes the root `Idl` object: every field on its own line, with
 /// `"metadata"` and the top-level definition lists (`instructions`,
-/// `accounts`, `events`, `errors`, `constants`, `definedTypes`, and an Anchor
-/// IDL's `types`) rendered via
+/// `accounts`, `events`, `errors`, `constants`, `definedTypes`, and the
+/// on-chain form's `types`) rendered via
 /// [`write_flat_multiline_object`] — this is the one place that decides
 /// which objects count as "top-level definitions" for that treatment, so the
 /// same key name nested elsewhere (e.g. an instruction's own `accounts`
@@ -701,7 +698,7 @@ mod compact_pretty_tests {
     use super::*;
 
     #[test]
-    fn an_anchor_types_list_is_written_as_top_level_definitions() {
+    fn a_types_list_is_written_as_top_level_definitions() {
         let idl: Value = serde_json::from_str(
             r#"{"address":"A","types":[{"name":"S","type":{"kind":"struct","fields":[{"name":"x","type":"u64"}]}}]}"#,
         )

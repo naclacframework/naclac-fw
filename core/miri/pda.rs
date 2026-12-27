@@ -1,5 +1,5 @@
-//! Miri tests for `src/pda/hash.rs`: the view over the initialized hash-input slots, and the
-//! bump slot repointed between reads. The hashes themselves are not run here.
+//! Miri tests for `src/pda/hash.rs`: the view over the initialized hash-input slots, for
+//! every bump a search tries. The hashes themselves are not run here.
 
 use crate::{
     addr::Address,
@@ -11,7 +11,7 @@ fn the_view_reads_every_slot_after_the_inputs_are_built() {
     let program_id = Address::new_from_array([4u8; 32]);
     let seeds: [&[u8]; 3] = [b"one", b"", b"three"];
     let mut slots = empty_slots();
-    let inputs = PdaHashInputs::new(&mut slots, &seeds, 200, &program_id);
+    let inputs = PdaHashInputs::new(&mut slots, &seeds, &200, &program_id);
     let view = inputs.as_slice();
     assert!(view.len() == 6);
     assert!(view[0] == b"one" && view[1].is_empty() && view[2] == b"three");
@@ -20,12 +20,11 @@ fn the_view_reads_every_slot_after_the_inputs_are_built() {
 }
 
 #[test]
-fn a_repointed_bump_slot_reads_back_each_new_bump() {
+fn each_attempt_reads_back_its_own_bump() {
     let program_id = Address::new_from_array([4u8; 32]);
-    let mut slots = empty_slots();
-    let mut inputs = PdaHashInputs::new(&mut slots, &[b"seed"], 255, &program_id);
     for bump in (0..=u8::MAX).rev() {
-        inputs.set_bump(bump);
+        let mut slots = empty_slots();
+        let inputs = PdaHashInputs::new(&mut slots, &[b"seed"], &bump, &program_id);
         let view = inputs.as_slice();
         assert!(view[0] == b"seed" && view[1] == [bump]);
         assert!(view[2] == [4u8; 32]);
@@ -37,7 +36,7 @@ fn the_most_seeds_leave_the_last_slot_in_bounds() {
     let program_id = Address::new_from_array([4u8; 32]);
     let seeds: [&[u8]; 15] = [b"s"; 15];
     let mut slots = empty_slots();
-    let inputs = PdaHashInputs::new(&mut slots, &seeds, 9, &program_id);
+    let inputs = PdaHashInputs::new(&mut slots, &seeds, &9, &program_id);
     let view = inputs.as_slice();
     assert!(view.len() == 18 && view[15] == [9] && view[17] == b"ProgramDerivedAddress");
 }
