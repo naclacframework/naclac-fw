@@ -1,9 +1,7 @@
 //! Unit tests for `src/cursor/slots.rs`.
 
 use {
-    super::{
-        account_count_error, default_lookup_slots, lookup_slots_with, MAX_ACCOUNT_ENTRIES,
-    },
+    super::{account_count_error, default_lookup_slots, lookup_slots_with, MAX_ACCOUNT_ENTRIES},
     crate::error::NaclacError,
 };
 

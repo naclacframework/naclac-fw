@@ -24,9 +24,8 @@ fn both_paths_read_a_repeat_behind_the_accounts() {
     records[RECORD_WORDS] = NON_DUP_MARKER as u64;
     let start = records.as_mut_ptr();
     // SAFETY: both offsets are inside `records`.
-    let list = [0, RECORD_WORDS, 0].map(|word| unsafe {
-        AccountView::new_unchecked(start.add(word) as *mut RuntimeAccount)
-    });
+    let list = [0, RECORD_WORDS, 0]
+        .map(|word| unsafe { AccountView::new_unchecked(start.add(word) as *mut RuntimeAccount) });
     let (expected, mask) = account_header_check(false, false, false);
     // SAFETY: the list has three entries over records laid out as the runtime writes them.
     unsafe {

@@ -37,8 +37,10 @@ unsafe fn next_record(account: *mut RuntimeAccount) -> *mut u8 {
 /// `program_id` must point at the 32-byte program id in the loader's input buffer.
 #[inline(always)]
 pub unsafe fn account_list(program_id: *const u8) -> *const AccountView {
-    let end = program_id.add(size_of::<crate::prelude::Address>());
-    end.add(end.addr().wrapping_neg() & (BPF_ALIGN_OF_U128 - 1)) as *const AccountView
+    const PAST_ID: usize = size_of::<crate::prelude::Address>() + BPF_ALIGN_OF_U128 - 1;
+    // Rounding the address itself costs fewer compute units than offsetting the pointer.
+    let address = program_id.expose_provenance().wrapping_add(PAST_ID) & !(BPF_ALIGN_OF_U128 - 1);
+    core::ptr::with_exposed_provenance(address)
 }
 
 /// Cursor over the runtime's list of accounts.
@@ -89,7 +91,8 @@ impl AccountCursor {
 
     #[inline(always)]
     fn is_first_occurrence(&self, account: *mut RuntimeAccount) -> bool {
-        account.addr() > self.last.addr()
+        // The entry of slot 0 has nothing before it to repeat.
+        self.consumed == 0 || account.addr() > self.last.addr()
     }
 
     /// # Safety
@@ -97,10 +100,20 @@ impl AccountCursor {
     /// `account` must be the current entry and a first occurrence.
     #[inline(always)]
     unsafe fn take_first(&mut self, account: *mut RuntimeAccount) {
-        // Save original data_len in padding so `AccountView::resize()` checks the growth limit.
-        (*account).padding = u32::to_le_bytes((*account).data_len as u32);
+        Self::save_original_len(account);
         self.last = account;
         self.consumed = self.consumed.wrapping_add(1);
+    }
+
+    /// Keeps the account's length in its padding, where `AccountView::resize()` reads it to check
+    /// the growth limit.
+    ///
+    /// # Safety
+    ///
+    /// `account` must be a non-duplicate record that was not resized yet.
+    #[inline(always)]
+    unsafe fn save_original_len(account: *mut RuntimeAccount) {
+        (*account).padding = u32::to_le_bytes((*account).data_len as u32);
     }
 
     /// Whether the record has the flags `(expected, mask)` asks for.
@@ -187,20 +200,16 @@ impl AccountCursor {
         true
     }
 
-    /// The slot of the last first occurrence, or 0 when nothing was consumed.
+    /// The earlier slot a repeat's own record names. The records between the last first occurrence
+    /// and the repeat are all repeats, eight bytes each, and each starts with its earlier slot.
     ///
     /// # Safety
     ///
-    /// See type-level safety notes.
+    /// `last` must be the record first listed in `last_slot`, and every entry after `last_slot`
+    /// up to and including `slot` must be a repeat.
     #[inline(always)]
-    unsafe fn last_slot(&self) -> usize {
-        let mut slot = 0;
-        while slot < self.consumed as usize
-            && (*self.accounts.add(slot)).account_ptr() as *mut RuntimeAccount != self.last
-        {
-            slot += 1;
-        }
-        slot
+    unsafe fn repeat_marker(last: *mut RuntimeAccount, last_slot: usize, slot: usize) -> u8 {
+        *next_record(last).add((slot - last_slot - 1) * size_of::<u64>())
     }
 
     /// Walks `consumed..num_accounts` after the fast chain misses or leaves trailing accounts,
@@ -215,39 +224,50 @@ impl AccountCursor {
     #[cold]
     #[inline(never)]
     pub unsafe fn finish_walk_slow(
-        mut self,
+        self,
         checks: &[(u32, u32, bool)],
         num_accounts: usize,
         mut_mask: &[u64; 4],
         unique_mask: &[u64; 4],
     ) -> Result<(), crate::prelude::ProgramError> {
         let mut duplicates: Option<DuplicateSlots> = None;
-        let mut last_slot = self.last_slot();
-        while (self.consumed as usize) < num_accounts {
-            let slot = self.consumed as usize;
-            let account = self.entry();
-            if self.is_first_occurrence(account) {
-                self.take_first(account);
-                last_slot = slot;
+        let mut last = self.last;
+        // Searched for only when the first repeat comes before any new account.
+        let mut last_slot: Option<usize> = None;
+        let mut slot = self.consumed as usize;
+        while slot < num_accounts {
+            let account = (*self.accounts.add(slot)).account_ptr() as *mut RuntimeAccount;
+            if account.addr() > last.addr() {
+                Self::save_original_len(account);
+                last = account;
+                last_slot = Some(slot);
             } else {
-                // The records between the last first occurrence and this one are all repeats,
-                // eight bytes each, and a repeat's record starts with its earlier slot.
-                let repeats_before = slot - last_slot - 1;
-                let marker = *next_record(self.last).add(repeats_before * size_of::<u64>());
+                let first_slot = match last_slot {
+                    Some(first_slot) => first_slot,
+                    None => {
+                        let mut first_slot = 0;
+                        while (*self.accounts.add(first_slot)).account_ptr() != last.cast_const() {
+                            first_slot += 1;
+                        }
+                        last_slot = Some(first_slot);
+                        first_slot
+                    }
+                };
+                let marker = Self::repeat_marker(last, first_slot, slot);
                 if marker as usize >= slot {
                     return Err(crate::error::NaclacError::AccountBorrowFailed.err(slot));
                 }
                 if !self.is_program(account) {
                     duplicates
                         .get_or_insert_with(DuplicateSlots::default)
-                        .record(self.consumed, marker);
+                        .record(slot as u8, marker);
                 }
-                self.consumed = self.consumed.wrapping_add(1);
             }
             if let Some(&(expected, mask, optional)) = checks.get(slot) {
                 let view = AccountView::new_unchecked(account);
                 self.check_declared_flags(&view, slot, expected, mask, optional)?;
             }
+            slot += 1;
         }
         match &duplicates {
             Some(duplicates) => duplicates.check(mut_mask, unique_mask),

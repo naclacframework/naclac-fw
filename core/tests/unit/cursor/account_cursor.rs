@@ -208,6 +208,43 @@ fn the_slow_path_names_both_slots_of_every_repeat() {
     }
 }
 
+/// Every pair of repeats of two accounts, with either, both or neither being the program id, under
+/// every mask of the four slots: a repeat is refused exactly when it is not of the program id and
+/// touches a mutable slot or repeats into a unique one.
+#[test]
+fn the_slow_path_refuses_exactly_the_forbidden_repeats() {
+    let program_id: &'static Address = Box::leak(Box::new(Address::new_from_array([7; 32])));
+    let (expected, mask) = NO_FLAGS;
+    for case in 0..16u8 {
+        let named = [case & 1, case >> 1 & 1];
+        let is_program = [case >> 2 & 1 == 1, case >> 3 & 1 == 1];
+        let input = input(&[ReadOnly, ReadOnly, Repeat(named[0]), Repeat(named[1])]);
+        for (view, program) in input.list.iter().zip(is_program) {
+            let address = if program { [7; 32] } else { [9; 32] };
+            let record = view.account_ptr() as *mut RuntimeAccount;
+            unsafe { (*record).address = pinocchio::Address::new_from_array(address) };
+        }
+        for masks in 0..=u8::MAX {
+            let (mutable, unique) = (masks & 0xF, masks >> 4);
+            let forbidden = (0..2).any(|repeat| {
+                let earlier = named[repeat];
+                let slot = repeat as u8 + 2;
+                let touches_mutable = (mutable >> slot | mutable >> earlier) & 1 == 1;
+                !is_program[earlier as usize] && (touches_mutable || unique >> slot & 1 == 1)
+            });
+            for taken in 0..=2 {
+                let mut cursor = unsafe { AccountCursor::new(input.list.as_ptr(), program_id) };
+                for _ in 0..taken {
+                    assert!(unsafe { cursor.try_declared_fast(expected, mask) });
+                }
+                let (mutable, unique) = ([mutable as u64, 0, 0, 0], [unique as u64, 0, 0, 0]);
+                let result = unsafe { cursor.finish_walk_slow(&[], 4, &mutable, &unique) };
+                assert!(result.is_err() == forbidden);
+            }
+        }
+    }
+}
+
 #[test]
 fn the_slow_path_continues_from_any_slot_the_fast_path_stopped_at() {
     let input = input(&MIXED);

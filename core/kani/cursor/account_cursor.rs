@@ -294,31 +294,51 @@ fn prove_an_optional_field_takes_only_a_repeat_of_the_program_id() {
     assert!(cursor.consumed == 2 + accepted as u8);
 }
 
-/// The slow path rejects a repeat that touches a mutable slot or repeats into a unique one, for
-/// both repeats, so it reads each repeat's own record. A repeat of the program id is an absent
-/// optional account and always passes.
-#[kani::proof]
-#[kani::unwind(34)]
-fn prove_the_slow_path_rejects_every_forbidden_repeat() {
+/// Walks one repeat, the first or the second behind the accounts, and checks that the slow path
+/// refuses it exactly when it touches a mutable slot or repeats into a unique one. A repeat of the
+/// program id is an absent optional account and always passes.
+fn check_forbidden_repeat(repeat: usize) {
     let repeats = Repeats::any();
     let mut loaded = Loaded::any(repeats);
+    loaded.repeats = [repeats.0[0] as u64, repeats.0[1] as u64];
     let list = loaded.list(repeats);
     let mut_mask: [u64; 4] = kani::any();
     let unique_mask: [u64; 4] = kani::any();
-    let has = |mask: &[u64; 4], slot: u8| (mask[0] >> slot) & 1 == 1;
-    let forbidden = |slot: u8| {
-        let named = repeats.0[slot as usize - 2];
-        !is_program(loaded.account(named))
-            && (has(&mut_mask, slot) || has(&mut_mask, named) || has(&unique_mask, slot))
-    };
-    let expected = forbidden(2) || forbidden(3);
+    let named = repeats.0[repeat];
+    let slot = repeat + 2;
+    let is_program = is_program(loaded.account(named));
 
-    let cursor = at_repeat(&list);
+    let mut cursor = at_repeat(&list);
+    cursor.consumed = slot as u8;
     // SAFETY: the list has four entries, laid out behind `loaded`'s records.
-    let result = unsafe { cursor.finish_walk_slow(&[], 4, &mut_mask, &unique_mask) };
-    kani::cover!(result.is_ok(), "repeats can be accepted");
-    kani::cover!(result.is_err(), "repeats can be refused");
-    assert!(result.is_err() == expected);
+    let result = unsafe { cursor.finish_walk_slow(&[], slot + 1, &mut_mask, &unique_mask) };
+    kani::cover!(result.is_ok(), "a repeat can be accepted");
+    kani::cover!(result.is_err(), "a repeat can be refused");
+    let mutable = (mut_mask[0] >> slot | mut_mask[0] >> named) & 1 == 1;
+    let unique = unique_mask[0] >> slot & 1 == 1;
+    if is_program {
+        assert!(result.is_ok(), "a repeat of the program id must pass");
+    } else if mutable {
+        assert!(result.is_err(), "a repeat of a mutable slot must fail");
+    } else if unique {
+        assert!(result.is_err(), "a repeat into a unique slot must fail");
+    } else {
+        assert!(result.is_ok(), "any other repeat must pass");
+    }
+}
+
+/// See [`check_forbidden_repeat`], for the repeat right behind a full record.
+#[kani::proof]
+#[kani::unwind(34)]
+fn prove_the_slow_path_rejects_a_forbidden_first_repeat() {
+    check_forbidden_repeat(0);
+}
+
+/// See [`check_forbidden_repeat`], for a repeat behind another repeat.
+#[kani::proof]
+#[kani::unwind(34)]
+fn prove_the_slow_path_rejects_a_forbidden_second_repeat() {
+    check_forbidden_repeat(1);
 }
 
 /// A repeat whose record names no earlier slot is an error at its own slot.
