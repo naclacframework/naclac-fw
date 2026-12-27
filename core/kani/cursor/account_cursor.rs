@@ -16,7 +16,7 @@ static PROGRAM_ID: Address = Address::new_from_array([7; 32]);
 const MAX_DATA: usize = 16;
 
 /// The bytes after an account's header: its data, the room to grow, and the rent epoch.
-const RECORD_TAIL: usize = MAX_PERMITTED_DATA_INCREASE + MAX_DATA + size_of::<u64>();
+const RECORD_TAIL: usize = ROOM_TO_GROW + MAX_DATA + size_of::<u64>();
 
 #[repr(C)]
 struct Record {
@@ -84,7 +84,7 @@ struct Loaded {
 #[repr(C)]
 struct Empty {
     account: RuntimeAccount,
-    tail: MaybeUninit<[u8; MAX_PERMITTED_DATA_INCREASE + size_of::<u64>()]>,
+    tail: MaybeUninit<[u8; ROOM_TO_GROW + size_of::<u64>()]>,
 }
 
 impl Empty {
@@ -341,6 +341,33 @@ fn prove_the_slow_path_rejects_a_forbidden_second_repeat() {
     check_forbidden_repeat(1);
 }
 
+/// The slow path refuses two repeats in one walk exactly when one of them is forbidden.
+#[kani::proof]
+#[kani::unwind(34)]
+fn prove_the_slow_path_checks_both_repeats_of_one_walk() {
+    let repeats = Repeats::any();
+    let mut loaded = Loaded::any(repeats);
+    let list = loaded.list(repeats);
+    let mut_mask: [u64; 4] = kani::any();
+    let unique_mask: [u64; 4] = kani::any();
+    let forbidden = |repeat: usize| {
+        let named = repeats.0[repeat];
+        let slot = repeat + 2;
+        let mutable = (mut_mask[0] >> slot | mut_mask[0] >> named) & 1 == 1;
+        let unique = unique_mask[0] >> slot & 1 == 1;
+        !is_program(loaded.account(named)) && (mutable || unique)
+    };
+    let expected = forbidden(0) || forbidden(1);
+
+    // SAFETY: the list has four entries, laid out behind `loaded`'s records.
+    let result = unsafe { at_repeat(&list).finish_walk_slow(&[], 4, &mut_mask, &unique_mask) };
+    if expected {
+        assert!(result.is_err(), "a forbidden repeat must fail");
+    } else {
+        assert!(result.is_ok(), "two allowed repeats must pass");
+    }
+}
+
 /// A repeat whose record names no earlier slot is an error at its own slot.
 #[kani::proof]
 #[kani::unwind(34)]
@@ -397,7 +424,7 @@ fn prove_the_next_record_is_the_next_aligned_address() {
 }
 
 const INPUT_DATA: usize = 5;
-const INPUT_UNPADDED: usize = MAX_PERMITTED_DATA_INCREASE + INPUT_DATA + size_of::<u64>();
+const INPUT_UNPADDED: usize = ROOM_TO_GROW + INPUT_DATA + size_of::<u64>();
 const INPUT_TAIL: usize = INPUT_UNPADDED.next_multiple_of(BPF_ALIGN_OF_U128);
 
 /// One full record of `INPUT_DATA` bytes of data, a duplicate of it, and the instruction after them.

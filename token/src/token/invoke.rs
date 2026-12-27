@@ -164,7 +164,7 @@ pub(crate) fn send_as<const N: usize>(
     data: &[u8],
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let accounts = core::array::from_fn(|i| (handles[i], roles[i]));
+    let accounts: [(CpiHandle<'_>, Role); N] = core::array::from_fn(|i| (handles[i], roles[i]));
     send(program, accounts, data, signer_seeds)
 }
 

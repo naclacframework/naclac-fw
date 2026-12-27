@@ -69,13 +69,7 @@ where
         #[cfg(not(feature = "pinocchio"))]
         let actual: &Address = &actual_owned;
         if let Some(bump) = args.bump {
-            return check_associated_token_address(
-                actual,
-                &authority,
-                &token_program,
-                &mint,
-                bump,
-            );
+            return check_associated_token_address(actual, &authority, &token_program, &mint, bump);
         }
         if find_associated_token_bump(actual, &authority, &token_program, &mint).is_none() {
             return Err(NaclacError::ConstraintSeeds);

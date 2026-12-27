@@ -153,7 +153,8 @@ pub(super) fn harvest_withheld_tokens_to_mint(
     if sources.len() > MAX_TRANSFER_FEE_SOURCE_ACCOUNTS {
         return Err(NaclacError::TooManyExtraAccounts.into());
     }
-    let mut accounts = [(CpiHandle::from(mint), Role::Writable); MAX_TRANSFER_FEE_SOURCE_ACCOUNTS + 1];
+    let mut accounts =
+        [(CpiHandle::from(mint), Role::Writable); MAX_TRANSFER_FEE_SOURCE_ACCOUNTS + 1];
     for (slot, source) in accounts[1..].iter_mut().zip(sources) {
         *slot = (*source, Role::Writable);
     }
@@ -197,11 +198,5 @@ pub(super) fn withdraw_withheld_tokens_from_accounts_signed(
         *slot = (*source, Role::Writable);
     }
     let data = withdraw_from_accounts_data(sources.len() as u8);
-    send_counted(
-        program,
-        &accounts,
-        sources.len() + 3,
-        &data,
-        signer_seeds,
-    )
+    send_counted(program, &accounts, sources.len() + 3, &data, signer_seeds)
 }

@@ -1,8 +1,8 @@
 //! `TransferFeeCpi`: the transfer fee instructions as methods on the token program.
 
 use {
-    super::instructions::*,
     super::super::Token2022Program,
+    super::instructions::*,
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result},
 };
 
@@ -34,13 +34,7 @@ pub trait TransferFeeCpi: Token2022Program {
         transfer_fee_basis_points: u16,
         maximum_fee: u64,
     ) -> Result<()> {
-        self.set_transfer_fee_signed(
-            mint,
-            authority,
-            transfer_fee_basis_points,
-            maximum_fee,
-            &[],
-        )
+        self.set_transfer_fee_signed(mint, authority, transfer_fee_basis_points, maximum_fee, &[])
     }
 
     fn set_transfer_fee_signed(

@@ -11,7 +11,15 @@ use {
     pinocchio::account::{AccountView, RuntimeAccount, MAX_PERMITTED_DATA_INCREASE},
 };
 
-const STATIC_ACCOUNT_DATA: usize = size_of::<RuntimeAccount>() + MAX_PERMITTED_DATA_INCREASE;
+/// The room the runtime leaves behind each account's data. The proofs lay out records with less of
+/// it, because the solver's work grows with every byte; the unit tests use the real amount.
+const ROOM_TO_GROW: usize = if cfg!(kani) {
+    size_of::<u64>()
+} else {
+    MAX_PERMITTED_DATA_INCREASE
+};
+
+const STATIC_ACCOUNT_DATA: usize = size_of::<RuntimeAccount>() + ROOM_TO_GROW;
 
 const BPF_ALIGN_OF_U128: usize = 8;
 

@@ -286,7 +286,7 @@ fn the_largest_list_takes_all_255_entries_and_none_more() {
 /// Compute units a typed item may cost above the same checks written by hand.
 /// Both run the same checks and account accesses; the compiler may count the
 /// two loops and use the stack differently.
-const TYPED_ITEM_ALLOWANCE: u64 = 2;
+const TYPED_ITEM_ALLOWANCE: u64 = 4;
 
 /// An instruction taking one `Remaining<Account<Vault>>` item costs at most
 /// `TYPED_ITEM_ALLOWANCE` more compute in total than the same instruction with

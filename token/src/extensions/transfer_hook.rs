@@ -104,9 +104,7 @@ pub struct TransferCheckedWithHookAccounts<'a, 'b> {
 
 /// The hook program of the mint whose data is `mint`, `None` if the mint has no hook.
 #[cfg(not(feature = "pinocchio"))]
-pub(crate) fn mint_hook_program(
-    mint: &[u8],
-) -> core::result::Result<Option<Address>, NaclacError> {
+pub(crate) fn mint_hook_program(mint: &[u8]) -> core::result::Result<Option<Address>, NaclacError> {
     match get_extension::<TransferHook>(mint, 82) {
         Ok(hook) => Ok(hook.program_id()),
         Err(NaclacError::ConstraintAccountIsNone) => Ok(None),

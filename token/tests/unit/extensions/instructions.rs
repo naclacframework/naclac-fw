@@ -217,12 +217,7 @@ fn the_state_rate_and_multiplier_instructions_match() {
         panic!("no zero address");
     };
     assert_built(
-        scaled_ui_amount::instruction::initialize(
-            &TOKEN_2022_ID,
-            &mint,
-            Some([2; 32].into()),
-            1.5,
-        ),
+        scaled_ui_amount::instruction::initialize(&TOKEN_2022_ID, &mint, Some([2; 32].into()), 1.5),
         &ours,
         &SETUP,
     );
@@ -512,7 +507,12 @@ fn the_metadata_instructions_match() {
         &ours,
         &AUTHORIZED,
     );
-    for (start, end) in [(None, None), (Some(1), None), (None, Some(2)), (Some(1), Some(2))] {
+    for (start, end) in [
+        (None, None),
+        (Some(1), None),
+        (None, Some(2)),
+        (Some(1), Some(2)),
+    ] {
         let (ours, len) = token_metadata_emit_data(start, end);
         assert_matches(
             metadata::emit(&program, &account, start, end),

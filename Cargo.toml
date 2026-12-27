@@ -121,14 +121,10 @@ spl-transfer-hook-interface = { version = "2.1.0" }
 spl-token-metadata-interface = { version = "1.0.1" }
 spl-token-group-interface = { version = "0.7.2" }
 spl-discriminator = { version = "0.5.2" }
-solana-nullable = { version = "1.3.0" }
 solana-define-syscall = "^5"
 
 #pinocchio
 pinocchio = { version = "^0.11", features = [ "cpi", "alloc", "copy", "account-resize" ] }
 pinocchio-system = { version = "^0.6" }
-pinocchio-token = { version = "^0.6" }
-pinocchio-token-2022 = { version = "^0.3" }
 pinocchio-log = { version = "^0.5" }
 pinocchio-log-macro = { version = "^0.5" }
-pinocchio-associated-token-account = { version = "^0.4" }

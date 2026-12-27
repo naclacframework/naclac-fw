@@ -4,9 +4,7 @@
 
 use {
     super::{
-        cpi::{
-            create_idempotent_signed, create_signed, CREATE, CREATE_IDEMPOTENT, CREATE_ROLES,
-        },
+        cpi::{create_idempotent_signed, create_signed, CREATE, CREATE_IDEMPOTENT, CREATE_ROLES},
         *,
     },
     crate::{

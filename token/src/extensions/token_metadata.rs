@@ -44,9 +44,7 @@ where
 }
 
 /// `UpdateAuthority`: the new authority, all zeros for `None`.
-pub(crate) fn token_metadata_authority_data(
-    new_authority: Option<&Address>,
-) -> Result<[u8; 40]> {
+pub(crate) fn token_metadata_authority_data(new_authority: Option<&Address>) -> Result<[u8; 40]> {
     let mut data = [0u8; 40];
     data[..8].copy_from_slice(UpdateAuthority::SPL_DISCRIMINATOR_SLICE);
     data[8..40].copy_from_slice(&optional_address(new_authority)?);
@@ -276,12 +274,7 @@ pub trait TokenMetadataCpi: Token2022Program {
         current_authority: CpiHandle<'_>,
         new_authority: Option<&Address>,
     ) -> Result<()> {
-        self.update_token_metadata_authority_signed(
-            metadata,
-            current_authority,
-            new_authority,
-            &[],
-        )
+        self.update_token_metadata_authority_signed(metadata, current_authority, new_authority, &[])
     }
 
     fn update_token_metadata_authority_signed(
