@@ -32,16 +32,9 @@ fn the_data_is_what_token_2022_builds() {
     for count in 0..=TYPES.len() {
         let ours: Vec<AccountExtensionType> = TYPES[..count].iter().map(|pair| pair.0).collect();
         let theirs: Vec<ExtensionType> = TYPES[..count].iter().map(|pair| pair.1).collect();
-        let official = official_reallocate(
-            &TOKEN_2022_ID,
-            &key(1),
-            &key(2),
-            &key(3),
-            &[],
-            &theirs,
-        )
-        .unwrap()
-        .data;
+        let official = official_reallocate(&TOKEN_2022_ID, &key(1), &key(2), &key(3), &[], &theirs)
+            .unwrap()
+            .data;
         let Ok((data, len)) = instruction_data(&ours) else {
             panic!("up to four types fit");
         };

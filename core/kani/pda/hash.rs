@@ -9,10 +9,11 @@ fn prove_inputs_hold_every_part_in_order() {
     let s1: [u8; 4] = kani::any();
     let seeds: [&[u8]; 2] = [&s0, &s1];
     let bump: u8 = kani::any();
+    let mut bump_byte = bump;
     let program_id = Address::new_from_array(kani::any());
 
     let mut slots = empty_slots();
-    let inputs = PdaHashInputs::new(&mut slots, &seeds, &bump, &program_id);
+    let inputs = PdaHashInputs::new(&mut slots, &seeds, &mut bump_byte, &program_id);
     let inputs = inputs.as_slice();
 
     assert!(inputs.len() == seeds.len() + 3);
@@ -40,6 +41,32 @@ fn prove_inputs_never_overflow_the_slots_at_the_seed_limit() {
 
     let program_id = Address::new_from_array([0u8; 32]);
     let mut slots = empty_slots();
-    let inputs = PdaHashInputs::new(&mut slots, seeds, &0, &program_id);
+    let mut bump = 0;
+    let inputs = PdaHashInputs::new(&mut slots, seeds, &mut bump, &program_id);
     assert!(inputs.as_slice().len() == seed_count + 3);
+}
+
+/// `set_bump` changes the bump entry to the new bump and leaves every other entry as it was.
+#[kani::proof]
+fn prove_set_bump_changes_only_the_bump_entry() {
+    let s0: [u8; 4] = kani::any();
+    let seeds: [&[u8]; 1] = [&s0];
+    let mut first: u8 = kani::any();
+    let second: u8 = kani::any();
+    let program_id = Address::new_from_array(kani::any());
+
+    let mut slots = empty_slots();
+    let mut inputs = PdaHashInputs::new(&mut slots, &seeds, &mut first, &program_id);
+    inputs.set_bump(second);
+    assert!(inputs.bump() == second);
+    let inputs = inputs.as_slice();
+
+    assert!(inputs.len() == 4);
+    assert!(core::ptr::eq(inputs[0].as_ptr(), s0.as_ptr()));
+    assert!(inputs[1].len() == 1 && inputs[1][0] == second);
+    assert!(core::ptr::eq(
+        inputs[2].as_ptr(),
+        program_id.as_ref().as_ptr()
+    ));
+    assert!(inputs[3].len() == b"ProgramDerivedAddress".len());
 }

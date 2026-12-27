@@ -17,9 +17,9 @@ use {
 /// Single-hash PDA derivation without curve check; caller must already know `bump`.
 /// Panics if `seeds.len() >= MAX_PDA_SEEDS`.
 #[inline(always)]
-pub fn derive_program_address(seeds: &[&[u8]], bump: u8, program_id: &Address) -> Address {
+pub fn derive_program_address(seeds: &[&[u8]], mut bump: u8, program_id: &Address) -> Address {
     let mut slots = empty_slots();
-    let inputs = PdaHashInputs::new(&mut slots, seeds, &bump, program_id);
+    let inputs = PdaHashInputs::new(&mut slots, seeds, &mut bump, program_id);
     let mut out = MaybeUninit::uninit();
     Address::new_from_array(word_bytes(*pda_hash(inputs.as_slice(), &mut out)))
 }
@@ -29,12 +29,12 @@ pub fn derive_program_address(seeds: &[&[u8]], bump: u8, program_id: &Address) -
 #[inline(never)]
 pub fn matches_program_address(
     seeds: &[&[u8]],
-    bump: u8,
+    mut bump: u8,
     program_id: &Address,
     expected: &Address,
 ) -> bool {
     let mut slots = empty_slots();
-    let inputs = PdaHashInputs::new(&mut slots, seeds, &bump, program_id);
+    let inputs = PdaHashInputs::new(&mut slots, seeds, &mut bump, program_id);
     pda_hash_matches(inputs.as_slice(), &address_words(expected.to_bytes()))
 }
 
@@ -83,18 +83,15 @@ fn search_canonical<'o>(
     program_id: &Address,
     out: &'o mut MaybeUninit<[u64; 4]>,
 ) -> Option<(&'o [u64; 4], u8)> {
-    let mut next: i16 = 255;
-    while next >= 0 {
-        let bump = next as u8;
-        let mut slots = empty_slots();
-        let inputs = PdaHashInputs::new(&mut slots, seeds, &bump, program_id);
-        if is_off_curve(pda_hash(inputs.as_slice(), out)) {
-            // SAFETY: `pda_hash` just wrote `out`.
-            return Some((unsafe { out.assume_init_ref() }, bump));
-        }
-        next -= 1;
+    let mut first = u8::MAX;
+    let mut slots = empty_slots();
+    let mut inputs = PdaHashInputs::new(&mut slots, seeds, &mut first, program_id);
+    while !is_off_curve(pda_hash(inputs.as_slice(), out)) {
+        let next = inputs.bump().checked_sub(1)?;
+        inputs.set_bump(next);
     }
-    None
+    // SAFETY: `pda_hash` wrote `out` before the loop ended.
+    Some((unsafe { out.assume_init_ref() }, inputs.bump()))
 }
 
 /// Returns the first bump (255..=0) deriving `expected` without a curve check.
@@ -107,15 +104,12 @@ pub fn find_bump_for_address(
     expected: &Address,
 ) -> Option<u8> {
     let expected_words: [u64; 4] = address_words(expected.to_bytes());
-    let mut next: i16 = 255;
-    while next >= 0 {
-        let bump = next as u8;
-        let mut slots = empty_slots();
-        let inputs = PdaHashInputs::new(&mut slots, seeds, &bump, program_id);
-        if pda_hash_matches(inputs.as_slice(), &expected_words) {
-            return Some(bump);
-        }
-        next -= 1;
+    let mut first = u8::MAX;
+    let mut slots = empty_slots();
+    let mut inputs = PdaHashInputs::new(&mut slots, seeds, &mut first, program_id);
+    while !pda_hash_matches(inputs.as_slice(), &expected_words) {
+        let next = inputs.bump().checked_sub(1)?;
+        inputs.set_bump(next);
     }
-    None
+    Some(inputs.bump())
 }

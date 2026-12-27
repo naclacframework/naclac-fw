@@ -1,16 +1,33 @@
 //! The hash input of one PDA derivation and the hashes taken over it.
 
-use {super::MAX_PDA_SEEDS, crate::prelude::Address, core::mem::MaybeUninit};
+use {
+    super::MAX_PDA_SEEDS,
+    crate::prelude::Address,
+    core::{cell::Cell, mem::MaybeUninit},
+};
 
 #[inline(always)]
 pub(crate) fn empty_slots<'a>() -> [MaybeUninit<&'a [u8]>; MAX_PDA_SEEDS + 3] {
     [MaybeUninit::uninit(); MAX_PDA_SEEDS + 3]
 }
 
-/// Invariant: `slots[..seed_count + 3]` are initialized and `seed_count < MAX_PDA_SEEDS`.
+/// The bump as a one-byte seed.
+///
+/// # Safety
+///
+/// The slice must not be read after the next write to `bump`.
+#[inline(always)]
+unsafe fn bump_slice(bump: &Cell<u8>) -> &[u8] {
+    // SAFETY: `bump` is one initialized byte, and the caller stops reading it before a write.
+    unsafe { core::slice::from_raw_parts(bump.as_ptr(), 1) }
+}
+
+/// Invariant: `slots[..seed_count + 3]` are initialized, `seed_count < MAX_PDA_SEEDS`, and
+/// `slots[seed_count]` was made from `bump` after its last write.
 pub(crate) struct PdaHashInputs<'a, 's> {
     slots: &'s mut [MaybeUninit<&'a [u8]>; MAX_PDA_SEEDS + 3],
     seed_count: usize,
+    bump: &'a Cell<u8>,
 }
 
 impl<'a, 's> PdaHashInputs<'a, 's> {
@@ -19,19 +36,21 @@ impl<'a, 's> PdaHashInputs<'a, 's> {
     pub(crate) fn new(
         slots: &'s mut [MaybeUninit<&'a [u8]>; MAX_PDA_SEEDS + 3],
         seeds: &[&'a [u8]],
-        bump: &'a u8,
+        bump: &'a mut u8,
         program_id: &'a Address,
     ) -> Self {
         assert!(
             seeds.len() < MAX_PDA_SEEDS,
             "a PDA takes at most 15 seeds besides the bump"
         );
+        let bump = Cell::from_mut(bump);
         let mut n = 0;
         for seed in seeds {
             slots[n].write(*seed);
             n += 1;
         }
-        slots[n].write(core::slice::from_ref(bump));
+        // SAFETY: only `set_bump` writes the byte, and it replaces this slice.
+        slots[n].write(unsafe { bump_slice(bump) });
         n += 1;
         slots[n].write(program_id.as_ref());
         n += 1;
@@ -39,15 +58,30 @@ impl<'a, 's> PdaHashInputs<'a, 's> {
         Self {
             slots,
             seed_count: seeds.len(),
+            bump,
         }
     }
 
     #[inline(always)]
-    pub(crate) fn as_slice(&self) -> &[&'a [u8]] {
+    pub(crate) fn bump(&self) -> u8 {
+        self.bump.get()
+    }
+
+    #[inline(always)]
+    pub(crate) fn set_bump(&mut self, bump: u8) {
+        self.bump.set(bump);
+        // SAFETY: this replaces the slice made before the write above, and `as_slice` lends no
+        // entry past the `&mut self` of this call.
+        self.slots[self.seed_count].write(unsafe { bump_slice(self.bump) });
+    }
+
+    /// Both lifetimes are the borrow of `self`, so no entry can be held across `set_bump`.
+    #[inline(always)]
+    pub(crate) fn as_slice(&self) -> &[&[u8]] {
         // SAFETY: by the type invariant the first `seed_count + 3` slots are initialized, and
         // `MaybeUninit<T>` has the layout of `T`.
         unsafe {
-            core::slice::from_raw_parts(self.slots.as_ptr() as *const &'a [u8], self.seed_count + 3)
+            core::slice::from_raw_parts(self.slots.as_ptr() as *const &[u8], self.seed_count + 3)
         }
     }
 }
