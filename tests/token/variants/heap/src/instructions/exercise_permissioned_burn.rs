@@ -35,8 +35,7 @@ pub fn exercise_permissioned_burn(ctx: Context<ExercisePermissionedBurn>, amount
     let signer_seeds = naclac_lang::prelude::SignerSeeds::new([SEED_MINT_AUTHORITY, &bump_seed]);
     let signer = &[signer_seeds.signer()];
 
-    permissioned_burn_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
+    ctx.accounts.token_program.permissioned_burn_signed(
         ctx.accounts.vault.to_cpi_handle_mut(),
         ctx.accounts.mint.to_cpi_handle_mut(),
         ctx.accounts.mint_authority.to_cpi_handle(),

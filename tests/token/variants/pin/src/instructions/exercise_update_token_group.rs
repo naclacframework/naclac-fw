@@ -34,21 +34,23 @@ pub fn exercise_update_token_group(
     let signer_seeds = naclac_lang::prelude::SignerSeeds::new([SEED_MINT_AUTHORITY, &bump_seed]);
     let signer = &[signer_seeds.signer()];
 
-    naclac_lang::prelude::update_token_group_max_size_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        new_max_size,
-        signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .update_token_group_max_size_signed(
+            ctx.accounts.mint.to_cpi_handle_mut(),
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            new_max_size,
+            signer,
+        )?;
 
-    naclac_lang::prelude::update_token_group_authority_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        Some(&new_authority),
-        signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .update_token_group_authority_signed(
+            ctx.accounts.mint.to_cpi_handle_mut(),
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            Some(&new_authority),
+            signer,
+        )?;
 
     let group: spl_token_group_interface::state::TokenGroup = ctx.accounts.mint.get_extension()?;
     if u64::from(group.max_size) != new_max_size {

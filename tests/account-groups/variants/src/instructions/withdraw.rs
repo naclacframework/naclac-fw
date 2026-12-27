@@ -1,4 +1,7 @@
-use {crate::groups::VaultAccess, naclac_lang::prelude::*};
+use {
+    crate::{groups::VaultAccess, state::Vault},
+    naclac_lang::prelude::*,
+};
 
 /// Names its group by path and has no account of its own.
 #[derive(Accounts)]

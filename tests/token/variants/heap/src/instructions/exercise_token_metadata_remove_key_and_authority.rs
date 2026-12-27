@@ -36,29 +36,28 @@ pub fn exercise_token_metadata_remove_key_and_authority(
     let signer_seeds = naclac_lang::prelude::SignerSeeds::new([SEED_MINT_AUTHORITY, &bump_seed]);
     let signer = &[signer_seeds.signer()];
 
-    naclac_lang::prelude::remove_token_metadata_key_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        key_to_remove,
-        false,
-        signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .remove_token_metadata_key_signed(
+            ctx.accounts.mint.to_cpi_handle_mut(),
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            key_to_remove,
+            false,
+            signer,
+        )?;
 
-    naclac_lang::prelude::update_token_metadata_authority_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        Some(&new_authority),
-        signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .update_token_metadata_authority_signed(
+            ctx.accounts.mint.to_cpi_handle_mut(),
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            Some(&new_authority),
+            signer,
+        )?;
 
-    naclac_lang::prelude::emit_token_metadata(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle(),
-        None,
-        None,
-    )?;
+    ctx.accounts
+        .token_program
+        .emit_token_metadata(ctx.accounts.mint.to_cpi_handle(), None, None)?;
 
     Ok(())
 }

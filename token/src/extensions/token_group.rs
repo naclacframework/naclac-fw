@@ -5,7 +5,7 @@
 //! `core::fmt` into on-chain binaries.
 
 use {
-    super::Extension,
+    super::{Extension, Token2022Program},
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Result},
 };
 
@@ -21,7 +21,7 @@ impl Extension for spl_token_group_interface::state::TokenGroupMember {
 
 /// Initializes a `TokenGroup` on an allocated, rent-exempt account after
 /// `initialize_mint(_signed)`.
-pub fn initialize_token_group(
+fninitialize_token_group(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
     mint: CpiHandle<'_>,
@@ -41,7 +41,7 @@ pub fn initialize_token_group(
 }
 
 #[inline(never)]
-pub fn initialize_token_group_signed(
+fninitialize_token_group_signed(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
     mint: CpiHandle<'_>,
@@ -50,7 +50,6 @@ pub fn initialize_token_group_signed(
     max_size: u64,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     // Encoded directly so upstream `initialize_group` does not pull in `core::fmt`.
     let maybe_update_authority =
         solana_nullable::MaybeNull::try_from(update_authority.map(super::ix_addr_ref))
@@ -78,7 +77,7 @@ pub fn initialize_token_group_signed(
 }
 
 /// Updates a `TokenGroup`'s max member count (fails if below current member count).
-pub fn update_token_group_max_size(
+fnupdate_token_group_max_size(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -88,14 +87,13 @@ pub fn update_token_group_max_size(
 }
 
 #[inline(never)]
-pub fn update_token_group_max_size_signed(
+fnupdate_token_group_max_size_signed(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
     max_size: u64,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     let ix = spl_token_group_interface::instruction::update_group_max_size(
         &super::ix_addr(&program),
         &super::ix_addr(&group.info),
@@ -107,7 +105,7 @@ pub fn update_token_group_max_size_signed(
 }
 
 /// Updates a `TokenGroup`'s update authority (`None` removes it permanently).
-pub fn update_token_group_authority(
+fnupdate_token_group_authority(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
     current_authority: CpiHandle<'_>,
@@ -117,14 +115,13 @@ pub fn update_token_group_authority(
 }
 
 #[inline(never)]
-pub fn update_token_group_authority_signed(
+fnupdate_token_group_authority_signed(
     program: CpiHandle<'_>,
     group: CpiHandleMut<'_>,
     current_authority: CpiHandle<'_>,
     new_authority: Option<&Address>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     // Encoded directly so upstream `update_group_authority`'s `.expect(...)` skips `core::fmt`.
     let maybe_new_authority =
         solana_nullable::MaybeNull::try_from(new_authority.map(super::ix_addr_ref))
@@ -159,7 +156,7 @@ pub struct TokenGroupMemberInitializeAccounts<'a> {
 
 /// Initializes a `TokenGroupMember` on an allocated, rent-exempt account after
 /// `initialize_mint(_signed)` and `initialize_token_group`.
-pub fn initialize_token_group_member(
+fninitialize_token_group_member(
     program: CpiHandle<'_>,
     accounts: TokenGroupMemberInitializeAccounts<'_>,
 ) -> Result<()> {
@@ -167,12 +164,11 @@ pub fn initialize_token_group_member(
 }
 
 #[inline(never)]
-pub fn initialize_token_group_member_signed(
+fninitialize_token_group_member_signed(
     program: CpiHandle<'_>,
     accounts: TokenGroupMemberInitializeAccounts<'_>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     let TokenGroupMemberInitializeAccounts {
         member,
         member_mint,
@@ -199,3 +195,119 @@ pub fn initialize_token_group_member_signed(
     ];
     super::invoke_interface_instruction(&ix, &cpi_accounts, signer_seeds)
 }
+
+pub trait TokenGroupCpi: Token2022Program {
+    /// Initializes a `TokenGroup` on a rent-exempt account, after `initialize_mint`.
+    fn initialize_token_group(
+        &self,
+        group: CpiHandleMut<'_>,
+        mint: CpiHandle<'_>,
+        mint_authority: CpiHandle<'_>,
+        update_authority: Option<&Address>,
+        max_size: u64,
+    ) -> Result<()> {
+        initialize_token_group(
+            self.token_2022_handle()?,
+            group,
+            mint,
+            mint_authority,
+            update_authority,
+            max_size,
+        )
+    }
+
+    fn initialize_token_group_signed(
+        &self,
+        group: CpiHandleMut<'_>,
+        mint: CpiHandle<'_>,
+        mint_authority: CpiHandle<'_>,
+        update_authority: Option<&Address>,
+        max_size: u64,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        initialize_token_group_signed(
+            self.token_2022_handle()?,
+            group,
+            mint,
+            mint_authority,
+            update_authority,
+            max_size,
+            signer_seeds,
+        )
+    }
+
+    /// Changes the group's max member count; it cannot go below the current count.
+    fn update_token_group_max_size(
+        &self,
+        group: CpiHandleMut<'_>,
+        update_authority: CpiHandle<'_>,
+        max_size: u64,
+    ) -> Result<()> {
+        update_token_group_max_size(self.token_2022_handle()?, group, update_authority, max_size)
+    }
+
+    fn update_token_group_max_size_signed(
+        &self,
+        group: CpiHandleMut<'_>,
+        update_authority: CpiHandle<'_>,
+        max_size: u64,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        update_token_group_max_size_signed(
+            self.token_2022_handle()?,
+            group,
+            update_authority,
+            max_size,
+            signer_seeds,
+        )
+    }
+
+    /// Changes the group's update authority; `None` removes it permanently.
+    fn update_token_group_authority(
+        &self,
+        group: CpiHandleMut<'_>,
+        current_authority: CpiHandle<'_>,
+        new_authority: Option<&Address>,
+    ) -> Result<()> {
+        update_token_group_authority(
+            self.token_2022_handle()?,
+            group,
+            current_authority,
+            new_authority,
+        )
+    }
+
+    fn update_token_group_authority_signed(
+        &self,
+        group: CpiHandleMut<'_>,
+        current_authority: CpiHandle<'_>,
+        new_authority: Option<&Address>,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        update_token_group_authority_signed(
+            self.token_2022_handle()?,
+            group,
+            current_authority,
+            new_authority,
+            signer_seeds,
+        )
+    }
+
+    /// Initializes a `TokenGroupMember`, after the member mint and the group exist.
+    fn initialize_token_group_member(
+        &self,
+        accounts: TokenGroupMemberInitializeAccounts<'_>,
+    ) -> Result<()> {
+        initialize_token_group_member(self.token_2022_handle()?, accounts)
+    }
+
+    fn initialize_token_group_member_signed(
+        &self,
+        accounts: TokenGroupMemberInitializeAccounts<'_>,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        initialize_token_group_member_signed(self.token_2022_handle()?, accounts, signer_seeds)
+    }
+}
+
+impl<P: Token2022Program> TokenGroupCpi for P {}

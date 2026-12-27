@@ -12,12 +12,12 @@ use {
 
 /// Amount and decimals for `transfer_checked_signed`.
 #[derive(Copy, Clone, Debug)]
-pub struct CheckedTransferParams {
+pub(crate) struct CheckedTransferParams {
     pub amount: u64,
     pub decimals: u8,
 }
 
-pub fn transfer_checked(
+pub(crate) fntransfer_checked(
     program: CpiHandle<'_>,
     from: CpiHandleMut<'_>,
     mint: CpiHandle<'_>,
@@ -38,7 +38,7 @@ pub fn transfer_checked(
 }
 
 #[inline(never)]
-pub fn transfer_checked_signed(
+pub(crate) fntransfer_checked_signed(
     program: CpiHandle<'_>,
     from: CpiHandleMut<'_>,
     mint: CpiHandle<'_>,

@@ -6,7 +6,7 @@ use crate::prelude::{vec, Vec};
 #[cfg(not(feature = "pinocchio"))]
 use crate::wrappers::ToAddress;
 use {
-    super::{read_optional_address, Extension},
+    super::{read_optional_address, Extension, Token2022Program},
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
@@ -50,26 +50,16 @@ impl TransferHookAccount {
     }
 }
 
-/// Initializes `TransferHook` on a mint. Must be called before `initialize_mint(_signed)`.
 /// Wire encoding: `[36, 0]`, two 32-byte addresses (all-zero = `None`).
-pub fn initialize_transfer_hook(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    authority: Option<&Address>,
-    hook_program_id: Option<&Address>,
-) -> Result<()> {
-    initialize_transfer_hook_signed(program, mint, authority, hook_program_id, &[])
-}
-
 #[inline(never)]
-pub fn initialize_transfer_hook_signed(
+fn initialize_transfer_hook(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: Option<&Address>,
     hook_program_id: Option<&Address>,
-    signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
+    super::reject_zero_address(authority)?;
+    super::reject_zero_address(hook_program_id)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![36u8, 0u8];
@@ -85,12 +75,11 @@ pub fn initialize_transfer_hook_signed(
             data,
         };
         let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
+        crate::cpi::invoke_signed(&ix, &accounts, &[])
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let _ = signer_seeds;
         let ix = ::pinocchio_token_2022::instructions::transfer_hook::InitializeTransferHook {
             mint: &mint.info.view,
             authority: authority.map(|a| a.as_address()),
@@ -104,7 +93,7 @@ pub fn initialize_transfer_hook_signed(
 /// Updates a mint's hook program (signed by the transfer-hook authority).
 /// Wire encoding: `[36, 1]`, 32-byte `hook_program_id` (all-zero = `None`).
 /// Builds raw `InstructionView` on pinocchio to avoid multisig generics.
-pub fn transfer_hook_update(
+fn transfer_hook_update(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
@@ -114,14 +103,14 @@ pub fn transfer_hook_update(
 }
 
 #[inline(never)]
-pub fn transfer_hook_update_signed(
+fn transfer_hook_update_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
     hook_program_id: Option<&Address>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
+    super::reject_zero_address(hook_program_id)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![36u8, 1u8];
@@ -168,7 +157,6 @@ pub fn transfer_hook_update_signed(
 /// `extra_accounts` must include the hook program, `ExtraAccountMetaList` PDA, and seed accounts.
 #[cfg(not(feature = "pinocchio"))]
 pub struct TransferCheckedWithHookAccounts<'a, 'b> {
-    pub program: CpiHandle<'b>,
     pub from: CpiHandleMut<'b>,
     pub mint: CpiHandle<'b>,
     pub to: CpiHandleMut<'b>,
@@ -178,25 +166,26 @@ pub struct TransferCheckedWithHookAccounts<'a, 'b> {
 }
 
 #[cfg(not(feature = "pinocchio"))]
-pub fn transfer_checked_with_hook(
+fn transfer_checked_with_hook(
+    program: CpiHandle<'_>,
     accounts: TransferCheckedWithHookAccounts<'_, '_>,
     amount: u64,
     decimals: u8,
 ) -> Result<()> {
-    transfer_checked_with_hook_signed(accounts, amount, decimals, &[])
+    transfer_checked_with_hook_signed(program, accounts, amount, decimals, &[])
 }
 
 #[cfg(not(feature = "pinocchio"))]
 #[inline(never)]
-pub fn transfer_checked_with_hook_signed(
+fn transfer_checked_with_hook_signed(
+    program: CpiHandle<'_>,
     accounts: TransferCheckedWithHookAccounts<'_, '_>,
     amount: u64,
     decimals: u8,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&accounts.program)?;
     let mut cpi_instruction = ::spl_token_2022::instruction::transfer_checked(
-        &accounts.program.address(),
+        &program.address(),
         &accounts.from.info.address(),
         &accounts.mint.info.address(),
         &accounts.to.info.address(),
@@ -235,3 +224,71 @@ pub fn transfer_checked_with_hook_signed(
 
     crate::cpi::invoke_signed(&cpi_instruction, &handles, signer_seeds)
 }
+
+pub trait TransferHookCpi: Token2022Program {
+    /// Initializes `TransferHook` on a mint; call before `initialize_mint`.
+    fn initialize_transfer_hook(
+        &self,
+        mint: CpiHandleMut<'_>,
+        authority: Option<&Address>,
+        hook_program_id: Option<&Address>,
+    ) -> Result<()> {
+        initialize_transfer_hook(self.token_2022_handle()?, mint, authority, hook_program_id)
+    }
+
+    /// Changes the mint's hook program, signed by the transfer-hook authority.
+    fn transfer_hook_update(
+        &self,
+        mint: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+        hook_program_id: Option<&Address>,
+    ) -> Result<()> {
+        transfer_hook_update(self.token_2022_handle()?, mint, authority, hook_program_id)
+    }
+
+    fn transfer_hook_update_signed(
+        &self,
+        mint: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+        hook_program_id: Option<&Address>,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        transfer_hook_update_signed(
+            self.token_2022_handle()?,
+            mint,
+            authority,
+            hook_program_id,
+            signer_seeds,
+        )
+    }
+
+    /// `transfer_checked` for a mint with a hook, forwarding the accounts the hook needs.
+    #[cfg(not(feature = "pinocchio"))]
+    fn transfer_checked_with_hook(
+        &self,
+        accounts: TransferCheckedWithHookAccounts<'_, '_>,
+        amount: u64,
+        decimals: u8,
+    ) -> Result<()> {
+        transfer_checked_with_hook(self.token_2022_handle()?, accounts, amount, decimals)
+    }
+
+    #[cfg(not(feature = "pinocchio"))]
+    fn transfer_checked_with_hook_signed(
+        &self,
+        accounts: TransferCheckedWithHookAccounts<'_, '_>,
+        amount: u64,
+        decimals: u8,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        transfer_checked_with_hook_signed(
+            self.token_2022_handle()?,
+            accounts,
+            amount,
+            decimals,
+            signer_seeds,
+        )
+    }
+}
+
+impl<P: Token2022Program> TransferHookCpi for P {}

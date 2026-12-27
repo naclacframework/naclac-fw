@@ -60,6 +60,12 @@ pub struct InitializeAccountAccounts<'a, A, B, C> {
 }
 
 #[derive(Debug)]
+pub struct InitializeAccountWithOwnerAccounts<'a, A, B> {
+    pub account: &'a mut A,
+    pub mint: &'a B,
+}
+
+#[derive(Debug)]
 pub struct FreezeAccountAccounts<'a, A, B, C> {
     pub account: &'a mut A,
     pub mint: &'a B,

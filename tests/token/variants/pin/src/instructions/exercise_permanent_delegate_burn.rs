@@ -36,11 +36,12 @@ pub fn exercise_permanent_delegate_burn(
     let signer_seeds = naclac_lang::prelude::SignerSeeds::new([SEED_MINT_AUTHORITY, &bump_seed]);
     let signer = &[signer_seeds.signer()];
 
-    naclac_lang::prelude::burn_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
-        ctx.accounts.vault.to_cpi_handle_mut(),
-        ctx.accounts.mint_authority.to_cpi_handle(),
+    ctx.accounts.token_program.burn_signed(
+        BurnAccounts {
+            mint: &mut ctx.accounts.mint,
+            from: &mut ctx.accounts.vault,
+            authority: &ctx.accounts.mint_authority,
+        },
         amount,
         signer,
     )?;

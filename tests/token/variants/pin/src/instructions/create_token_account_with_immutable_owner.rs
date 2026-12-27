@@ -50,17 +50,17 @@ pub fn create_token_account_with_immutable_owner(
         &ctx.accounts.token_program.address(),
     )?;
 
-    naclac_lang::prelude::initialize_immutable_owner(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.token_account.to_cpi_handle_mut(),
-    )?;
+    ctx.accounts
+        .token_program
+        .initialize_immutable_owner(ctx.accounts.token_account.to_cpi_handle_mut())?;
 
-    naclac_lang::prelude::initialize_account(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.token_account.to_cpi_handle_mut(),
-        ctx.accounts.mint.to_cpi_handle(),
-        ctx.accounts.owner.to_cpi_handle(),
-    )?;
+    ctx.accounts
+        .token_program
+        .initialize_account(InitializeAccountAccounts {
+            account: &mut ctx.accounts.token_account,
+            mint: &ctx.accounts.mint,
+            authority: &ctx.accounts.owner,
+        })?;
 
     Ok(())
 }

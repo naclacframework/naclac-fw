@@ -898,16 +898,9 @@ fn create_ata_idempotent_is_a_noop_on_second_call() {
     );
 }
 
-/// `associated_token::mint`/`::authority`/`::bump` on an *existing*
-/// (non-`init`) account — the fix for the gap documented in
-/// `token/docs/04-associated-token-existing-account-gap.md`, where
-/// this constraint used to compile to nothing at all. Covers: the real ATA
-/// with its correct bump succeeds; the real ATA with a wrong bump is
-/// rejected (`ConstraintSeeds`, the hash-and-compare address recomputes to
-/// something else); and a plain keypair-owned token account carrying the
-/// *same* mint/owner data as the real ATA — but not actually the canonical
-/// PDA — is also rejected (`ConstraintSeeds`), which is the exact spoofing
-/// class the missing check used to let through silently.
+/// `associated_token::mint`/`::authority`/`::bump` on an existing account: the
+/// real ATA with its bump passes, a wrong bump fails with `ConstraintSeeds`, and
+/// so does a token account with the same mint and owner at another address.
 #[test]
 fn check_ata_constraints_validates_mint_authority_and_pda_bump() {
     let provider = setup();

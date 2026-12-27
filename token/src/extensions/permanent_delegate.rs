@@ -1,12 +1,12 @@
-//! `PermanentDelegate` mint extension and `initialize_permanent_delegate`.
+//! `PermanentDelegate` mint extension and its initialize CPI.
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::prelude::vec;
 #[cfg(not(feature = "pinocchio"))]
 use crate::wrappers::ToAddress;
 use {
-    super::{read_optional_address, Extension},
-    crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
+    super::{read_optional_address, Extension, Token2022Program},
+    crate::prelude::{Address, CpiHandle, CpiHandleMut, Pod, Result, Zeroable},
 };
 
 /// Raw 32-byte `PermanentDelegate` extension (optional authority to transfer/burn any account).
@@ -27,24 +27,13 @@ impl PermanentDelegate {
     }
 }
 
-/// Initializes `PermanentDelegate` on a mint. Must be called before `initialize_mint(_signed)`.
-/// Wire encoding: discriminant `35` followed by a non-optional 32-byte `delegate`.
-pub fn initialize_permanent_delegate(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    delegate: &Address,
-) -> Result<()> {
-    initialize_permanent_delegate_signed(program, mint, delegate, &[])
-}
-
+/// Discriminant `35` followed by a non-optional 32-byte `delegate`.
 #[inline(never)]
-pub fn initialize_permanent_delegate_signed(
+fn initialize_permanent_delegate(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     delegate: &Address,
-    signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![35u8];
@@ -59,12 +48,11 @@ pub fn initialize_permanent_delegate_signed(
             data,
         };
         let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
+        crate::cpi::invoke_signed(&ix, &accounts, &[])
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let _ = signer_seeds;
         let ix =
             ::pinocchio_token_2022::instructions::permanent_delegate::InitializePermanentDelegate {
                 mint: &mint.info.view,
@@ -74,3 +62,16 @@ pub fn initialize_permanent_delegate_signed(
         ix.invoke()
     }
 }
+
+pub trait PermanentDelegateCpi: Token2022Program {
+    /// Initializes `PermanentDelegate` on a mint; call before `initialize_mint`.
+    fn initialize_permanent_delegate(
+        &self,
+        mint: CpiHandleMut<'_>,
+        delegate: &Address,
+    ) -> Result<()> {
+        initialize_permanent_delegate(self.token_2022_handle()?, mint, delegate)
+    }
+}
+
+impl<P: Token2022Program> PermanentDelegateCpi for P {}

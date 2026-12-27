@@ -30,8 +30,8 @@ error[E0277]: the trait bound `std::vec::Vec<u8>: NaclacAccount` is not satisfie
             Migration<Old, New>
             Program<T>
             Signer
-            UncheckedAccount
-            naclac_lang::prelude::Account<T>
+            SystemAccount
+          and $N others
 
 error[E0277]: the trait bound `std::vec::Vec<u8>: ToUncheckedAccount` is not satisfied
  --> tests/fail/solana-bytemuck/03_accounts_zero_copy_heap_field.rs:7:10
@@ -47,8 +47,8 @@ error[E0277]: the trait bound `std::vec::Vec<u8>: ToUncheckedAccount` is not sat
             Migration<Old, New>
             Program<T>
             Signer
-            UncheckedAccount
-            naclac_lang::prelude::Account<T>
+            SystemAccount
+          and $N others
   = note: this error originates in the derive macro `Accounts` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `std::vec::Vec<u8>: NaclacAccount` is not satisfied
@@ -65,5 +65,5 @@ error[E0277]: the trait bound `std::vec::Vec<u8>: NaclacAccount` is not satisfie
             Migration<Old, New>
             Program<T>
             Signer
-            UncheckedAccount
-            naclac_lang::prelude::Account<T>
+            SystemAccount
+          and $N others

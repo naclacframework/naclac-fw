@@ -5,8 +5,8 @@ use crate::prelude::vec;
 #[cfg(not(feature = "pinocchio"))]
 use crate::wrappers::ToAddress;
 use {
-    super::Extension,
-    crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
+    super::{Extension, Token2022Program},
+    crate::prelude::{CpiHandle, CpiHandleMut, Pod, Result, Zeroable},
 };
 
 /// Zero-byte `ImmutableOwner` marker preventing owner reassignment via `SetAuthority`.
@@ -21,18 +21,9 @@ impl Extension for ImmutableOwner {
     const ACCOUNT_TYPE: u8 = 2; // AccountType::Account
 }
 
-/// Initializes `ImmutableOwner` (discriminant `[22]`); call before `initialize_account`.
-pub fn initialize_immutable_owner(program: CpiHandle<'_>, account: CpiHandleMut<'_>) -> Result<()> {
-    initialize_immutable_owner_signed(program, account, &[])
-}
-
+/// Discriminant `[22]`.
 #[inline(never)]
-pub fn initialize_immutable_owner_signed(
-    program: CpiHandle<'_>,
-    account: CpiHandleMut<'_>,
-    signer_seeds: &[CpiSigner<'_, '_>],
-) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
+fn initialize_immutable_owner(program: CpiHandle<'_>, account: CpiHandleMut<'_>) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
         let ix = solana_instruction::Instruction {
@@ -44,12 +35,11 @@ pub fn initialize_immutable_owner_signed(
             data: vec![22u8],
         };
         let accounts = [CpiHandle::from(account), program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
+        crate::cpi::invoke_signed(&ix, &accounts, &[])
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let _ = signer_seeds;
         let ix = ::pinocchio_token_2022::instructions::InitializeImmutableOwner {
             account: &account.info.view,
             token_program: program.info.view.address(),
@@ -57,3 +47,12 @@ pub fn initialize_immutable_owner_signed(
         ix.invoke()
     }
 }
+
+pub trait ImmutableOwnerCpi: Token2022Program {
+    /// Initializes `ImmutableOwner`; call before `initialize_account`.
+    fn initialize_immutable_owner(&self, account: CpiHandleMut<'_>) -> Result<()> {
+        initialize_immutable_owner(self.token_2022_handle()?, account)
+    }
+}
+
+impl<P: Token2022Program> ImmutableOwnerCpi for P {}

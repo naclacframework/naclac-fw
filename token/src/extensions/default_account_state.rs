@@ -5,7 +5,7 @@ use crate::prelude::vec;
 #[cfg(not(feature = "pinocchio"))]
 use crate::wrappers::ToAddress;
 use {
-    super::Extension,
+    super::{Extension, Token2022Program},
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
@@ -28,23 +28,13 @@ impl DefaultAccountState {
     }
 }
 
-/// Initializes `DefaultAccountState` (`[28, 0, state]`); call before `initialize_mint`.
-pub fn initialize_default_account_state(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    state: u8,
-) -> Result<()> {
-    initialize_default_account_state_signed(program, mint, state, &[])
-}
-
+/// `[28, 0, state]`.
 #[inline(never)]
-pub fn initialize_default_account_state_signed(
+fn initialize_default_account_state(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     state: u8,
-    signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let data = vec![28u8, 0u8, state];
@@ -58,7 +48,7 @@ pub fn initialize_default_account_state_signed(
             data,
         };
         let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
+        crate::cpi::invoke_signed(&ix, &accounts, &[])
     }
 
     #[cfg(feature = "pinocchio")]
@@ -75,12 +65,12 @@ pub fn initialize_default_account_state_signed(
             data: &data,
         };
         let handles = [mint_handle];
-        crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
+        crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, &[])
     }
 }
 
 /// Updates the default account state (discriminant `[28, 1, state]`), signed by freeze authority.
-pub fn update_default_account_state(
+fn update_default_account_state(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     freeze_authority: CpiHandle<'_>,
@@ -90,14 +80,13 @@ pub fn update_default_account_state(
 }
 
 #[inline(never)]
-pub fn update_default_account_state_signed(
+fn update_default_account_state_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     freeze_authority: CpiHandle<'_>,
     state: u8,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let data = vec![28u8, 1u8, state];
@@ -137,3 +126,38 @@ pub fn update_default_account_state_signed(
         crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
     }
 }
+
+pub trait DefaultAccountStateCpi: Token2022Program {
+    /// Initializes `DefaultAccountState` on a mint; call before `initialize_mint`.
+    fn initialize_default_account_state(&self, mint: CpiHandleMut<'_>, state: u8) -> Result<()> {
+        initialize_default_account_state(self.token_2022_handle()?, mint, state)
+    }
+
+    /// Changes the default account state, signed by the freeze authority.
+    fn update_default_account_state(
+        &self,
+        mint: CpiHandleMut<'_>,
+        freeze_authority: CpiHandle<'_>,
+        state: u8,
+    ) -> Result<()> {
+        update_default_account_state(self.token_2022_handle()?, mint, freeze_authority, state)
+    }
+
+    fn update_default_account_state_signed(
+        &self,
+        mint: CpiHandleMut<'_>,
+        freeze_authority: CpiHandle<'_>,
+        state: u8,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        update_default_account_state_signed(
+            self.token_2022_handle()?,
+            mint,
+            freeze_authority,
+            state,
+            signer_seeds,
+        )
+    }
+}
+
+impl<P: Token2022Program> DefaultAccountStateCpi for P {}

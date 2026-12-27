@@ -5,8 +5,8 @@ use crate::prelude::vec;
 #[cfg(not(feature = "pinocchio"))]
 use crate::wrappers::ToAddress;
 use {
-    super::Extension,
-    crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
+    super::{Extension, Token2022Program},
+    crate::prelude::{Address, CpiHandle, CpiHandleMut, Pod, Result, Zeroable},
 };
 
 /// Raw 32-byte `MintCloseAuthority` extension (all-zero means `None`).
@@ -27,23 +27,13 @@ impl MintCloseAuthority {
     }
 }
 
-/// Initializes `MintCloseAuthority` (`[25, 0 | 1 ++ authority?]`) before `initialize_mint`.
-pub fn initialize_mint_close_authority(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    close_authority: Option<&Address>,
-) -> Result<()> {
-    initialize_mint_close_authority_signed(program, mint, close_authority, &[])
-}
-
+/// `[25, 0 | 1 ++ authority?]`.
 #[inline(never)]
-pub fn initialize_mint_close_authority_signed(
+fn initialize_mint_close_authority(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     close_authority: Option<&Address>,
-    signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![25u8];
@@ -64,12 +54,11 @@ pub fn initialize_mint_close_authority_signed(
             data,
         };
         let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
+        crate::cpi::invoke_signed(&ix, &accounts, &[])
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let _ = signer_seeds;
         let ix = ::pinocchio_token_2022::instructions::mint_close_authority::InitializeMintCloseAuthority {
             mint: &mint.info.view,
             close_authority: close_authority.map(|a| a.as_address()),
@@ -78,3 +67,16 @@ pub fn initialize_mint_close_authority_signed(
         ix.invoke()
     }
 }
+
+pub trait MintCloseAuthorityCpi: Token2022Program {
+    /// Initializes `MintCloseAuthority`; call before `initialize_mint`.
+    fn initialize_mint_close_authority(
+        &self,
+        mint: CpiHandleMut<'_>,
+        close_authority: Option<&Address>,
+    ) -> Result<()> {
+        initialize_mint_close_authority(self.token_2022_handle()?, mint, close_authority)
+    }
+}
+
+impl<P: Token2022Program> MintCloseAuthorityCpi for P {}

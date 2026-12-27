@@ -63,16 +63,16 @@ pub fn create_mint2022_with_group_pointer(
         mint_signer,
     )?;
 
-    naclac_lang::prelude::initialize_group_pointer(
-        ctx.accounts.token_program.to_cpi_handle(),
+    ctx.accounts.token_program.initialize_group_pointer(
         ctx.accounts.mint.to_cpi_handle_mut(),
         Some(&mint_authority_address),
         Some(&args.group_address),
     )?;
 
-    naclac_lang::prelude::initialize_mint(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
+    ctx.accounts.token_program.initialize_mint(
+        InitializeMintAccounts {
+            mint: &mut ctx.accounts.mint,
+        },
         args.decimals,
         &mint_authority_address,
         None,

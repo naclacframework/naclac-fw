@@ -1,4 +1,8 @@
-use {super::*, crate::state::Receipt, naclac_lang::prelude::*};
+use {
+    super::*,
+    crate::state::{Receipt, Vault},
+    naclac_lang::prelude::*,
+};
 
 /// Imports its group through the glob re-exports of its parent module.
 #[derive(Accounts)]

@@ -3,7 +3,10 @@
 //! `UpdateField` and `RemoveKey` resize the metadata account in place without a payer, so it must
 //! be pre-funded for rent exemption at its maximum size.
 
-use crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Result, String};
+use {
+    super::Token2022Program,
+    crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Result, String},
+};
 pub use spl_token_metadata_interface::state::Field;
 
 /// Borsh-serializes `data` with its `SPL_DISCRIMINATOR_SLICE` without `TokenMetadataInstruction`'s
@@ -27,7 +30,7 @@ pub struct TokenMetadataInitializeParams {
 
 /// Initializes `TokenMetadata` on an allocated, rent-exempt account after
 /// `initialize_mint(_signed)`.
-pub fn initialize_token_metadata(
+fninitialize_token_metadata(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -47,7 +50,7 @@ pub fn initialize_token_metadata(
 }
 
 #[inline(never)]
-pub fn initialize_token_metadata_signed(
+fninitialize_token_metadata_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -56,7 +59,6 @@ pub fn initialize_token_metadata_signed(
     params: TokenMetadataInitializeParams,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     let TokenMetadataInitializeParams { name, symbol, uri } = params;
     let data = spl_token_metadata_interface::instruction::Initialize { name, symbol, uri };
     let ix = solana_instruction::Instruction {
@@ -80,7 +82,7 @@ pub fn initialize_token_metadata_signed(
 }
 
 /// Sets or replaces a base field or `Field::Key` entry in `TokenMetadata`.
-pub fn update_token_metadata_field(
+fnupdate_token_metadata_field(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -91,7 +93,7 @@ pub fn update_token_metadata_field(
 }
 
 #[inline(never)]
-pub fn update_token_metadata_field_signed(
+fnupdate_token_metadata_field_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -99,7 +101,6 @@ pub fn update_token_metadata_field_signed(
     value: String,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     let data = spl_token_metadata_interface::instruction::UpdateField { field, value };
     let ix = solana_instruction::Instruction {
         program_id: super::ix_addr(&program),
@@ -114,7 +115,7 @@ pub fn update_token_metadata_field_signed(
 }
 
 /// Removes a key from `additional_metadata` (errors if absent when `idempotent` is `false`).
-pub fn remove_token_metadata_key(
+fnremove_token_metadata_key(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -125,7 +126,7 @@ pub fn remove_token_metadata_key(
 }
 
 #[inline(never)]
-pub fn remove_token_metadata_key_signed(
+fnremove_token_metadata_key_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -133,7 +134,6 @@ pub fn remove_token_metadata_key_signed(
     idempotent: bool,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     let data = spl_token_metadata_interface::instruction::RemoveKey { idempotent, key };
     let ix = solana_instruction::Instruction {
         program_id: super::ix_addr(&program),
@@ -148,7 +148,7 @@ pub fn remove_token_metadata_key_signed(
 }
 
 /// Updates `TokenMetadata`'s update authority (`None` removes it permanently).
-pub fn update_token_metadata_authority(
+fnupdate_token_metadata_authority(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     current_authority: CpiHandle<'_>,
@@ -158,14 +158,13 @@ pub fn update_token_metadata_authority(
 }
 
 #[inline(never)]
-pub fn update_token_metadata_authority_signed(
+fnupdate_token_metadata_authority_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     current_authority: CpiHandle<'_>,
     new_authority: Option<&Address>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     let new_authority = solana_nullable::MaybeNull::try_from(new_authority.map(super::ix_addr_ref))
         .map_err(|_| NaclacError::InvalidInstructionData)?;
     let data = spl_token_metadata_interface::instruction::UpdateAuthority { new_authority };
@@ -182,13 +181,12 @@ pub fn update_token_metadata_authority_signed(
 }
 
 /// Emits `TokenMetadata` as return data, optionally sliced to `[start, end)`. No signer needed.
-pub fn emit_token_metadata(
+fnemit_token_metadata(
     program: CpiHandle<'_>,
     metadata: CpiHandle<'_>,
     start: Option<u64>,
     end: Option<u64>,
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     let data = spl_token_metadata_interface::instruction::Emit { start, end };
     let ix = solana_instruction::Instruction {
         program_id: super::ix_addr(&program),
@@ -201,3 +199,157 @@ pub fn emit_token_metadata(
     let accounts = [metadata, program];
     super::invoke_interface_instruction(&ix, &accounts, &[])
 }
+
+pub trait TokenMetadataCpi: Token2022Program {
+    /// Initializes `TokenMetadata` on a rent-exempt account, after `initialize_mint`.
+    fn initialize_token_metadata(
+        &self,
+        metadata: CpiHandleMut<'_>,
+        update_authority: CpiHandle<'_>,
+        mint: CpiHandle<'_>,
+        mint_authority: CpiHandle<'_>,
+        params: TokenMetadataInitializeParams,
+    ) -> Result<()> {
+        initialize_token_metadata(
+            self.token_2022_handle()?,
+            metadata,
+            update_authority,
+            mint,
+            mint_authority,
+            params,
+        )
+    }
+
+    fn initialize_token_metadata_signed(
+        &self,
+        metadata: CpiHandleMut<'_>,
+        update_authority: CpiHandle<'_>,
+        mint: CpiHandle<'_>,
+        mint_authority: CpiHandle<'_>,
+        params: TokenMetadataInitializeParams,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        initialize_token_metadata_signed(
+            self.token_2022_handle()?,
+            metadata,
+            update_authority,
+            mint,
+            mint_authority,
+            params,
+            signer_seeds,
+        )
+    }
+
+    /// Sets or replaces a base field or `Field::Key` entry.
+    fn update_token_metadata_field(
+        &self,
+        metadata: CpiHandleMut<'_>,
+        update_authority: CpiHandle<'_>,
+        field: Field,
+        value: String,
+    ) -> Result<()> {
+        update_token_metadata_field(
+            self.token_2022_handle()?,
+            metadata,
+            update_authority,
+            field,
+            value,
+        )
+    }
+
+    fn update_token_metadata_field_signed(
+        &self,
+        metadata: CpiHandleMut<'_>,
+        update_authority: CpiHandle<'_>,
+        field: Field,
+        value: String,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        update_token_metadata_field_signed(
+            self.token_2022_handle()?,
+            metadata,
+            update_authority,
+            field,
+            value,
+            signer_seeds,
+        )
+    }
+
+    /// Removes an additional key; a missing key is an error unless `idempotent`.
+    fn remove_token_metadata_key(
+        &self,
+        metadata: CpiHandleMut<'_>,
+        update_authority: CpiHandle<'_>,
+        key: String,
+        idempotent: bool,
+    ) -> Result<()> {
+        remove_token_metadata_key(
+            self.token_2022_handle()?,
+            metadata,
+            update_authority,
+            key,
+            idempotent,
+        )
+    }
+
+    fn remove_token_metadata_key_signed(
+        &self,
+        metadata: CpiHandleMut<'_>,
+        update_authority: CpiHandle<'_>,
+        key: String,
+        idempotent: bool,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        remove_token_metadata_key_signed(
+            self.token_2022_handle()?,
+            metadata,
+            update_authority,
+            key,
+            idempotent,
+            signer_seeds,
+        )
+    }
+
+    /// Changes the update authority; `None` removes it permanently.
+    fn update_token_metadata_authority(
+        &self,
+        metadata: CpiHandleMut<'_>,
+        current_authority: CpiHandle<'_>,
+        new_authority: Option<&Address>,
+    ) -> Result<()> {
+        update_token_metadata_authority(
+            self.token_2022_handle()?,
+            metadata,
+            current_authority,
+            new_authority,
+        )
+    }
+
+    fn update_token_metadata_authority_signed(
+        &self,
+        metadata: CpiHandleMut<'_>,
+        current_authority: CpiHandle<'_>,
+        new_authority: Option<&Address>,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        update_token_metadata_authority_signed(
+            self.token_2022_handle()?,
+            metadata,
+            current_authority,
+            new_authority,
+            signer_seeds,
+        )
+    }
+
+    /// Emits the metadata as return data, optionally sliced to `[start, end)`.
+    fn emit_token_metadata(
+        &self,
+        metadata: CpiHandle<'_>,
+        start: Option<u64>,
+        end: Option<u64>,
+    ) -> Result<()> {
+        emit_token_metadata(self.token_2022_handle()?, metadata, start, end)
+    }
+}
+
+impl<P: Token2022Program> TokenMetadataCpi for P {}

@@ -58,20 +58,21 @@ pub fn exercise_transfer_checked_with_hook(
             .map(|info| info.to_cpi_handle()),
     );
 
-    naclac_lang::prelude::transfer_checked_with_hook_signed(
-        naclac_lang::prelude::TransferCheckedWithHookAccounts {
-            program: ctx.accounts.token_program.to_cpi_handle(),
-            from: ctx.accounts.source.to_cpi_handle_mut(),
-            mint: ctx.accounts.mint.to_cpi_handle(),
-            to: ctx.accounts.destination.to_cpi_handle_mut(),
-            authority: ctx.accounts.mint_authority.to_cpi_handle(),
-            hook_program: ctx.accounts.hook_program.to_cpi_handle(),
-            extra_accounts: &extra_accounts,
-        },
-        amount,
-        decimals,
-        signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .transfer_checked_with_hook_signed(
+            naclac_lang::prelude::TransferCheckedWithHookAccounts {
+                from: ctx.accounts.source.to_cpi_handle_mut(),
+                mint: ctx.accounts.mint.to_cpi_handle(),
+                to: ctx.accounts.destination.to_cpi_handle_mut(),
+                authority: ctx.accounts.mint_authority.to_cpi_handle(),
+                hook_program: ctx.accounts.hook_program.to_cpi_handle(),
+                extra_accounts: &extra_accounts,
+            },
+            amount,
+            decimals,
+            signer,
+        )?;
 
     Ok(())
 }

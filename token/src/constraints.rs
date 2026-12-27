@@ -100,7 +100,7 @@ pub mod token {
                 Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, UncheckedAccount,
                 ValidateInterfaceLayout,
             },
-            token::{initialize_account_with_owner_signed, TokenAccount},
+            token::{initialize_account_with_owner, TokenAccount},
             wrappers::{NaclacAccount, ToAddress, ToUncheckedAccount},
         },
         naclac_core::{
@@ -179,12 +179,11 @@ pub mod token {
                 return Err(NaclacError::ConstraintAccountIsNone.err(index));
             };
             // `InitializeAccount3` takes no signer, so the account's seeds are not forwarded.
-            initialize_account_with_owner_signed(
+            initialize_account_with_owner(
                 CpiHandle::new(token_program),
                 CpiHandleMut::new(*account),
                 CpiHandle::new(mint),
                 authority,
-                &[],
             )
         }
     }
@@ -201,7 +200,7 @@ pub mod mint {
                 Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, UncheckedAccount,
                 ValidateInterfaceLayout,
             },
-            token::{initialize_mint_signed, Mint},
+            token::{initialize_mint, Mint},
             wrappers::{NaclacAccount, ToUncheckedAccount},
         },
         naclac_core::{
@@ -280,13 +279,12 @@ pub mod mint {
                 return Err(NaclacError::ConstraintAccountIsNone.err(index));
             };
             // `InitializeMint2` takes no signer, so the account's seeds are not forwarded.
-            initialize_mint_signed(
+            initialize_mint(
                 CpiHandle::new(token_program),
                 CpiHandleMut::new(*account),
                 decimals,
                 authority,
                 args.freeze_authority.as_ref(),
-                &[],
             )
         }
     }

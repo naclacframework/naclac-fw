@@ -6,7 +6,7 @@ use crate::prelude::vec;
 #[cfg(not(feature = "pinocchio"))]
 use crate::wrappers::ToAddress;
 use {
-    super::Extension,
+    super::{Extension, Token2022Program},
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
@@ -29,7 +29,7 @@ impl MemoTransfer {
 }
 
 /// Requires memos on inbound transfers (`[30, 0]`), adding the extension if absent.
-pub fn enable_required_memo_transfers(
+fn enable_required_memo_transfers(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,
     owner: CpiHandle<'_>,
@@ -38,13 +38,12 @@ pub fn enable_required_memo_transfers(
 }
 
 #[inline(never)]
-pub fn enable_required_memo_transfers_signed(
+fn enable_required_memo_transfers_signed(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,
     owner: CpiHandle<'_>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let ix = solana_instruction::Instruction {
@@ -81,7 +80,7 @@ pub fn enable_required_memo_transfers_signed(
 }
 
 /// Stops requiring memos on inbound transfers (`[30, 1]`), adding the extension if absent.
-pub fn disable_required_memo_transfers(
+fn disable_required_memo_transfers(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,
     owner: CpiHandle<'_>,
@@ -90,13 +89,12 @@ pub fn disable_required_memo_transfers(
 }
 
 #[inline(never)]
-pub fn disable_required_memo_transfers_signed(
+fn disable_required_memo_transfers_signed(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,
     owner: CpiHandle<'_>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let ix = solana_instruction::Instruction {
@@ -131,3 +129,53 @@ pub fn disable_required_memo_transfers_signed(
         crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
     }
 }
+
+pub trait MemoTransferCpi: Token2022Program {
+    /// Requires memos on inbound transfers, adding the extension if absent.
+    fn enable_required_memo_transfers(
+        &self,
+        account: CpiHandleMut<'_>,
+        owner: CpiHandle<'_>,
+    ) -> Result<()> {
+        enable_required_memo_transfers(self.token_2022_handle()?, account, owner)
+    }
+
+    fn enable_required_memo_transfers_signed(
+        &self,
+        account: CpiHandleMut<'_>,
+        owner: CpiHandle<'_>,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        enable_required_memo_transfers_signed(
+            self.token_2022_handle()?,
+            account,
+            owner,
+            signer_seeds,
+        )
+    }
+
+    /// Stops requiring memos on inbound transfers.
+    fn disable_required_memo_transfers(
+        &self,
+        account: CpiHandleMut<'_>,
+        owner: CpiHandle<'_>,
+    ) -> Result<()> {
+        disable_required_memo_transfers(self.token_2022_handle()?, account, owner)
+    }
+
+    fn disable_required_memo_transfers_signed(
+        &self,
+        account: CpiHandleMut<'_>,
+        owner: CpiHandle<'_>,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        disable_required_memo_transfers_signed(
+            self.token_2022_handle()?,
+            account,
+            owner,
+            signer_seeds,
+        )
+    }
+}
+
+impl<P: Token2022Program> MemoTransferCpi for P {}

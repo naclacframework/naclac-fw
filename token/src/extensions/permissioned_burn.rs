@@ -6,7 +6,7 @@ use crate::prelude::vec;
 #[cfg(not(feature = "pinocchio"))]
 use crate::wrappers::ToAddress;
 use {
-    super::Extension,
+    super::{Extension, Token2022Program},
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
@@ -28,24 +28,13 @@ impl PermissionedBurnConfig {
     }
 }
 
-/// Initializes `PermissionedBurnConfig` on a mint. Must be called before
-/// `initialize_mint(_signed)`. Wire encoding: `[46, 0]` plus non-optional 32-byte `authority`.
-pub fn initialize_permissioned_burn(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    authority: &Address,
-) -> Result<()> {
-    initialize_permissioned_burn_signed(program, mint, authority, &[])
-}
-
+/// Wire encoding: `[46, 0]` plus non-optional 32-byte `authority`.
 #[inline(never)]
-pub fn initialize_permissioned_burn_signed(
+fn initialize_permissioned_burn(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: &Address,
-    signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![46u8, 0u8];
@@ -60,12 +49,11 @@ pub fn initialize_permissioned_burn_signed(
             data,
         };
         let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
+        crate::cpi::invoke_signed(&ix, &accounts, &[])
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let _ = signer_seeds;
         let ix = ::pinocchio_token_2022::instructions::permissioned_burn::Initialize {
             mint: &mint.info.view,
             authority: authority.as_address(),
@@ -78,7 +66,7 @@ pub fn initialize_permissioned_burn_signed(
 /// Burns tokens on a `PermissionedBurnConfig` mint; both `permissioned_burn_authority` and
 /// `authority` must sign. Wire encoding: `[46, 1]` plus LE `u64` `amount`.
 /// Builds raw `InstructionView` on pinocchio to avoid multisig generics.
-pub fn permissioned_burn(
+fn permissioned_burn(
     program: CpiHandle<'_>,
     source: CpiHandleMut<'_>,
     mint: CpiHandleMut<'_>,
@@ -98,7 +86,7 @@ pub fn permissioned_burn(
 }
 
 #[inline(never)]
-pub fn permissioned_burn_signed(
+fn permissioned_burn_signed(
     program: CpiHandle<'_>,
     source: CpiHandleMut<'_>,
     mint: CpiHandleMut<'_>,
@@ -107,7 +95,6 @@ pub fn permissioned_burn_signed(
     amount: u64,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![46u8, 1u8];
@@ -179,7 +166,7 @@ pub struct PermissionedBurnCheckedParams {
     pub decimals: u8,
 }
 
-pub fn permissioned_burn_checked(
+fn permissioned_burn_checked(
     program: CpiHandle<'_>,
     source: CpiHandleMut<'_>,
     mint: CpiHandleMut<'_>,
@@ -200,7 +187,7 @@ pub fn permissioned_burn_checked(
 }
 
 #[inline(never)]
-pub fn permissioned_burn_checked_signed(
+fn permissioned_burn_checked_signed(
     program: CpiHandle<'_>,
     source: CpiHandleMut<'_>,
     mint: CpiHandleMut<'_>,
@@ -210,7 +197,6 @@ pub fn permissioned_burn_checked_signed(
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
     let PermissionedBurnCheckedParams { amount, decimals } = params;
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![46u8, 2u8];
@@ -276,3 +262,96 @@ pub fn permissioned_burn_checked_signed(
         crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
     }
 }
+
+pub trait PermissionedBurnCpi: Token2022Program {
+    /// Initializes `PermissionedBurnConfig` on a mint; call before `initialize_mint`.
+    fn initialize_permissioned_burn(
+        &self,
+        mint: CpiHandleMut<'_>,
+        authority: &Address,
+    ) -> Result<()> {
+        initialize_permissioned_burn(self.token_2022_handle()?, mint, authority)
+    }
+
+    /// Burns on a `PermissionedBurnConfig` mint; both authorities must sign.
+    fn permissioned_burn(
+        &self,
+        source: CpiHandleMut<'_>,
+        mint: CpiHandleMut<'_>,
+        permissioned_burn_authority: CpiHandle<'_>,
+        authority: CpiHandle<'_>,
+        amount: u64,
+    ) -> Result<()> {
+        permissioned_burn(
+            self.token_2022_handle()?,
+            source,
+            mint,
+            permissioned_burn_authority,
+            authority,
+            amount,
+        )
+    }
+
+    fn permissioned_burn_signed(
+        &self,
+        source: CpiHandleMut<'_>,
+        mint: CpiHandleMut<'_>,
+        permissioned_burn_authority: CpiHandle<'_>,
+        authority: CpiHandle<'_>,
+        amount: u64,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        permissioned_burn_signed(
+            self.token_2022_handle()?,
+            source,
+            mint,
+            permissioned_burn_authority,
+            authority,
+            amount,
+            signer_seeds,
+        )
+    }
+
+    /// `permissioned_burn` that also checks the mint's decimals.
+    fn permissioned_burn_checked(
+        &self,
+        source: CpiHandleMut<'_>,
+        mint: CpiHandleMut<'_>,
+        permissioned_burn_authority: CpiHandle<'_>,
+        authority: CpiHandle<'_>,
+        amount: u64,
+        decimals: u8,
+    ) -> Result<()> {
+        permissioned_burn_checked(
+            self.token_2022_handle()?,
+            source,
+            mint,
+            permissioned_burn_authority,
+            authority,
+            amount,
+            decimals,
+        )
+    }
+
+    fn permissioned_burn_checked_signed(
+        &self,
+        source: CpiHandleMut<'_>,
+        mint: CpiHandleMut<'_>,
+        permissioned_burn_authority: CpiHandle<'_>,
+        authority: CpiHandle<'_>,
+        params: PermissionedBurnCheckedParams,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        permissioned_burn_checked_signed(
+            self.token_2022_handle()?,
+            source,
+            mint,
+            permissioned_burn_authority,
+            authority,
+            params,
+            signer_seeds,
+        )
+    }
+}
+
+impl<P: Token2022Program> PermissionedBurnCpi for P {}

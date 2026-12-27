@@ -28,6 +28,7 @@ error[E0277]: the trait bound `AccountInfo<'static>: NaclacAccount` is not satis
             Migration<Old, New>
             Program<T>
             Signer
+            SystemAccount
             UncheckedAccount
             naclac_lang::prelude::Account<T>
             std::boxed::Box<T>
@@ -44,6 +45,7 @@ error[E0277]: the trait bound `AccountInfo<'static>: ToUncheckedAccount` is not 
             Migration<Old, New>
             Program<T>
             Signer
+            SystemAccount
             UncheckedAccount
             naclac_lang::prelude::Account<T>
             std::boxed::Box<T>
@@ -61,6 +63,7 @@ error[E0277]: the trait bound `AccountInfo<'static>: NaclacAccount` is not satis
             Migration<Old, New>
             Program<T>
             Signer
+            SystemAccount
             UncheckedAccount
             naclac_lang::prelude::Account<T>
             std::boxed::Box<T>

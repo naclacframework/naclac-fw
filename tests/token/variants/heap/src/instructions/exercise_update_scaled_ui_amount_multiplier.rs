@@ -36,14 +36,15 @@ pub fn exercise_update_scaled_ui_amount_multiplier(
     let signer_seeds = naclac_lang::prelude::SignerSeeds::new([SEED_MINT_AUTHORITY, &bump_seed]);
     let signer = &[signer_seeds.signer()];
 
-    update_scaled_ui_amount_multiplier_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        new_multiplier,
-        effective_timestamp,
-        signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .update_scaled_ui_amount_multiplier_signed(
+            ctx.accounts.mint.to_cpi_handle_mut(),
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            new_multiplier,
+            effective_timestamp,
+            signer,
+        )?;
 
     let config: ScaledUiAmountConfig = ctx.accounts.mint.get_extension()?;
     if config.new_multiplier() != new_multiplier {

@@ -4,7 +4,7 @@
 use {
     super::*,
     crate::{
-        prelude::{Address, CpiSigner, Result},
+        prelude::{Address, CpiHandle, CpiSigner, Result},
         wrappers::{
             Interface, Program, ToCpiHandle, ToCpiHandleMut, Token, Token2022, TokenInterface,
         },
@@ -96,6 +96,18 @@ pub trait TokenCpi {
     where
         A: ToCpiHandleMut<'a>;
 
+    /// [`Self::sync_native`] with `rent_sysvar` as the second account and `extra_accounts`
+    /// after it, at most [`MAX_SYNC_NATIVE_EXTRA_ACCOUNTS`].
+    fn sync_native_with_extra_accounts<'a, A, B>(
+        &self,
+        accounts: SyncNativeAccounts<'a, A>,
+        rent_sysvar: &'a B,
+        extra_accounts: &[CpiHandle<'_>],
+    ) -> Result<()>
+    where
+        A: ToCpiHandleMut<'a>,
+        B: ToCpiHandle<'a>;
+
     fn approve<'a, A, B, C>(
         &self,
         accounts: ApproveAccounts<'a, A, B, C>,
@@ -141,17 +153,6 @@ pub trait TokenCpi {
     where
         A: ToCpiHandleMut<'a>;
 
-    fn initialize_mint_signed<'a, A>(
-        &self,
-        accounts: InitializeMintAccounts<'a, A>,
-        decimals: u8,
-        mint_authority: &Address,
-        freeze_authority: Option<&Address>,
-        signer_seeds: &[CpiSigner<'_, '_>],
-    ) -> Result<()>
-    where
-        A: ToCpiHandleMut<'a>;
-
     fn initialize_account<'a, A, B, C>(
         &self,
         accounts: InitializeAccountAccounts<'a, A, B, C>,
@@ -161,15 +162,15 @@ pub trait TokenCpi {
         B: ToCpiHandle<'a>,
         C: ToCpiHandle<'a>;
 
-    fn initialize_account_signed<'a, A, B, C>(
+    /// [`Self::initialize_account`] with the new account's owner given as an address.
+    fn initialize_account_with_owner<'a, A, B>(
         &self,
-        accounts: InitializeAccountAccounts<'a, A, B, C>,
-        signer_seeds: &[CpiSigner<'_, '_>],
+        accounts: InitializeAccountWithOwnerAccounts<'a, A, B>,
+        owner: &Address,
     ) -> Result<()>
     where
         A: ToCpiHandleMut<'a>,
-        B: ToCpiHandle<'a>,
-        C: ToCpiHandle<'a>;
+        B: ToCpiHandle<'a>;
 
     fn freeze_account<'a, A, B, C>(
         &self,
@@ -406,6 +407,27 @@ macro_rules! impl_token_cpi_helpers {
                 sync_native(program_h, native_token_h)
             }
 
+            fn sync_native_with_extra_accounts<'a, A, B>(
+                &self,
+                accounts: SyncNativeAccounts<'a, A>,
+                rent_sysvar: &'a B,
+                extra_accounts: &[CpiHandle<'_>],
+            ) -> Result<()>
+            where
+                A: ToCpiHandleMut<'a>,
+                B: ToCpiHandle<'a>,
+            {
+                let program_h = self.to_cpi_handle();
+                let native_token_h = accounts.native_token.to_cpi_handle_mut();
+                let rent_sysvar_h = rent_sysvar.to_cpi_handle();
+                sync_native_with_extra_accounts(
+                    program_h,
+                    native_token_h,
+                    rent_sysvar_h,
+                    extra_accounts,
+                )
+            }
+
             fn initialize_mint<'a, A>(
                 &self,
                 accounts: InitializeMintAccounts<'a, A>,
@@ -424,29 +446,6 @@ macro_rules! impl_token_cpi_helpers {
                     decimals,
                     mint_authority,
                     freeze_authority,
-                )
-            }
-
-            fn initialize_mint_signed<'a, A>(
-                &self,
-                accounts: InitializeMintAccounts<'a, A>,
-                decimals: u8,
-                mint_authority: &Address,
-                freeze_authority: Option<&Address>,
-                signer_seeds: &[CpiSigner<'_, '_>],
-            ) -> Result<()>
-            where
-                A: ToCpiHandleMut<'a>,
-            {
-                let program_h = self.to_cpi_handle();
-                let mint_h = accounts.mint.to_cpi_handle_mut();
-                initialize_mint_signed(
-                    program_h,
-                    mint_h,
-                    decimals,
-                    mint_authority,
-                    freeze_authority,
-                    signer_seeds,
                 )
             }
 
@@ -534,21 +533,19 @@ macro_rules! impl_token_cpi_helpers {
                 initialize_account(program_h, account_h, mint_h, authority_h)
             }
 
-            fn initialize_account_signed<'a, A, B, C>(
+            fn initialize_account_with_owner<'a, A, B>(
                 &self,
-                accounts: InitializeAccountAccounts<'a, A, B, C>,
-                signer_seeds: &[CpiSigner<'_, '_>],
+                accounts: InitializeAccountWithOwnerAccounts<'a, A, B>,
+                owner: &Address,
             ) -> Result<()>
             where
                 A: ToCpiHandleMut<'a>,
                 B: ToCpiHandle<'a>,
-                C: ToCpiHandle<'a>,
             {
                 let program_h = self.to_cpi_handle();
                 let account_h = accounts.account.to_cpi_handle_mut();
                 let mint_h = accounts.mint.to_cpi_handle();
-                let authority_h = accounts.authority.to_cpi_handle();
-                initialize_account_signed(program_h, account_h, mint_h, authority_h, signer_seeds)
+                initialize_account_with_owner(program_h, account_h, mint_h, owner)
             }
 
             fn freeze_account<'a, A, B, C>(

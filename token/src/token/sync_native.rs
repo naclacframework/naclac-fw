@@ -14,7 +14,7 @@ use {
 };
 
 /// Permissionless (no authority signer, so no `_signed` variant).
-pub fn sync_native(program: CpiHandle<'_>, native_token: CpiHandleMut<'_>) -> Result<()> {
+pub(crate) fn sync_native(program: CpiHandle<'_>, native_token: CpiHandleMut<'_>) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
         invoke(
@@ -44,7 +44,7 @@ pub const MAX_SYNC_NATIVE_EXTRA_ACCOUNTS: usize = 4;
 /// account there with `InvalidArgument`. Passing every other account touched by a preceding
 /// raw `sub_lamports`/`add_lamports` mutation lets the runtime reconcile the balanced lamport
 /// deltas together on CPI entry.
-pub fn sync_native_with_extra_accounts(
+pub(crate) fn sync_native_with_extra_accounts(
     program: CpiHandle<'_>,
     native_token: CpiHandleMut<'_>,
     rent_sysvar: CpiHandle<'_>,

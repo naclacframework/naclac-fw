@@ -1,13 +1,13 @@
 //! `NonTransferable` (mint) and `NonTransferableAccount` (token-account) zero-byte markers, plus
-//! `initialize_non_transferable_mint`. Token-2022 attaches `NonTransferableAccount` automatically.
+//! the mint's initialize CPI. Token-2022 attaches `NonTransferableAccount` automatically.
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::prelude::vec;
 #[cfg(not(feature = "pinocchio"))]
 use crate::wrappers::ToAddress;
 use {
-    super::Extension,
-    crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
+    super::{Extension, Token2022Program},
+    crate::prelude::{CpiHandle, CpiHandleMut, Pod, Result, Zeroable},
 };
 
 /// Zero-byte `NonTransferable` mint marker (tokens can only be minted or burned).
@@ -34,22 +34,9 @@ impl Extension for NonTransferableAccount {
     const ACCOUNT_TYPE: u8 = 2; // AccountType::Account
 }
 
-/// Initializes `NonTransferable` on a mint. Must be called before `initialize_mint(_signed)`.
-/// Wire encoding: discriminant `32` (`InitializeNonTransferableMint`), no payload.
-pub fn initialize_non_transferable_mint(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-) -> Result<()> {
-    initialize_non_transferable_mint_signed(program, mint, &[])
-}
-
+/// Discriminant `32` (`InitializeNonTransferableMint`), no payload.
 #[inline(never)]
-pub fn initialize_non_transferable_mint_signed(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    signer_seeds: &[CpiSigner<'_, '_>],
-) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
+fn initialize_non_transferable_mint(program: CpiHandle<'_>, mint: CpiHandleMut<'_>) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
         let ix = solana_instruction::Instruction {
@@ -61,12 +48,11 @@ pub fn initialize_non_transferable_mint_signed(
             data: vec![32u8],
         };
         let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
+        crate::cpi::invoke_signed(&ix, &accounts, &[])
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let _ = signer_seeds;
         let ix = ::pinocchio_token_2022::instructions::InitializeNonTransferableMint {
             mint: &mint.info.view,
             token_program: program.info.view.address(),
@@ -74,3 +60,12 @@ pub fn initialize_non_transferable_mint_signed(
         ix.invoke()
     }
 }
+
+pub trait NonTransferableCpi: Token2022Program {
+    /// Initializes `NonTransferable` on a mint; call before `initialize_mint`.
+    fn initialize_non_transferable_mint(&self, mint: CpiHandleMut<'_>) -> Result<()> {
+        initialize_non_transferable_mint(self.token_2022_handle()?, mint)
+    }
+}
+
+impl<P: Token2022Program> NonTransferableCpi for P {}

@@ -1,12 +1,12 @@
 //! `PausableConfig` (mint) and `PausableAccount` (token-account) extensions, plus
-//! `initialize_pausable_config`, `pause_mint`, and `resume_mint`.
+//! `PausableCpi`.
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::prelude::vec;
 #[cfg(not(feature = "pinocchio"))]
 use crate::wrappers::ToAddress;
 use {
-    super::Extension,
+    super::{Extension, Token2022Program},
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
@@ -43,24 +43,13 @@ impl Extension for PausableAccount {
     const ACCOUNT_TYPE: u8 = 2; // AccountType::Account
 }
 
-/// Initializes `PausableConfig` on a mint. Must be called before `initialize_mint(_signed)`.
 /// Wire encoding: `[44, 0]` followed by a non-optional 32-byte `authority`.
-pub fn initialize_pausable_config(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    authority: &Address,
-) -> Result<()> {
-    initialize_pausable_config_signed(program, mint, authority, &[])
-}
-
 #[inline(never)]
-pub fn initialize_pausable_config_signed(
+fn initialize_pausable_config(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: &Address,
-    signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![44u8, 0u8];
@@ -75,7 +64,7 @@ pub fn initialize_pausable_config_signed(
             data,
         };
         let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
+        crate::cpi::invoke_signed(&ix, &accounts, &[])
     }
 
     #[cfg(feature = "pinocchio")]
@@ -85,14 +74,13 @@ pub fn initialize_pausable_config_signed(
             authority: authority.as_address(),
             token_program: program.info.view.address(),
         };
-        let _ = signer_seeds;
         ix.invoke()
     }
 }
 
 /// Pauses minting, burning, and transferring on the mint (signed by the pause authority).
 /// Wire encoding: `[44, 1]`. Builds raw `InstructionView` on pinocchio to avoid multisig generics.
-pub fn pause_mint(
+fn pause_mint(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
@@ -101,13 +89,12 @@ pub fn pause_mint(
 }
 
 #[inline(never)]
-pub fn pause_mint_signed(
+fn pause_mint_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let ix = solana_instruction::Instruction {
@@ -143,7 +130,7 @@ pub fn pause_mint_signed(
 
 /// Resumes minting, burning, and transferring on the mint (signed by the pause authority).
 /// Wire encoding: `[44, 2]`.
-pub fn resume_mint(
+fn resume_mint(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
@@ -152,13 +139,12 @@ pub fn resume_mint(
 }
 
 #[inline(never)]
-pub fn resume_mint_signed(
+fn resume_mint_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let ix = solana_instruction::Instruction {
@@ -191,3 +177,44 @@ pub fn resume_mint_signed(
         crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
     }
 }
+
+pub trait PausableCpi: Token2022Program {
+    /// Initializes `PausableConfig` on a mint; call before `initialize_mint`.
+    fn initialize_pausable_config(
+        &self,
+        mint: CpiHandleMut<'_>,
+        authority: &Address,
+    ) -> Result<()> {
+        initialize_pausable_config(self.token_2022_handle()?, mint, authority)
+    }
+
+    /// Pauses minting, burning and transferring, signed by the pause authority.
+    fn pause_mint(&self, mint: CpiHandleMut<'_>, authority: CpiHandle<'_>) -> Result<()> {
+        pause_mint(self.token_2022_handle()?, mint, authority)
+    }
+
+    fn pause_mint_signed(
+        &self,
+        mint: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        pause_mint_signed(self.token_2022_handle()?, mint, authority, signer_seeds)
+    }
+
+    /// Resumes a paused mint, signed by the pause authority.
+    fn resume_mint(&self, mint: CpiHandleMut<'_>, authority: CpiHandle<'_>) -> Result<()> {
+        resume_mint(self.token_2022_handle()?, mint, authority)
+    }
+
+    fn resume_mint_signed(
+        &self,
+        mint: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        resume_mint_signed(self.token_2022_handle()?, mint, authority, signer_seeds)
+    }
+}
+
+impl<P: Token2022Program> PausableCpi for P {}

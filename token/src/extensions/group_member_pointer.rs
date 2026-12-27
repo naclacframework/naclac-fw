@@ -5,7 +5,7 @@ use crate::prelude::vec;
 #[cfg(not(feature = "pinocchio"))]
 use crate::wrappers::ToAddress;
 use {
-    super::{read_optional_address, Extension},
+    super::{read_optional_address, Extension, Token2022Program},
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
@@ -30,25 +30,16 @@ impl GroupMemberPointer {
     }
 }
 
-/// Initializes `GroupMemberPointer` (`[41, 0, authority, member_address]`) before mint init.
-pub fn initialize_group_member_pointer(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    authority: Option<&Address>,
-    member_address: Option<&Address>,
-) -> Result<()> {
-    initialize_group_member_pointer_signed(program, mint, authority, member_address, &[])
-}
-
+/// `[41, 0, authority, member_address]`.
 #[inline(never)]
-pub fn initialize_group_member_pointer_signed(
+fn initialize_group_member_pointer(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: Option<&Address>,
     member_address: Option<&Address>,
-    signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
+    super::reject_zero_address(authority)?;
+    super::reject_zero_address(member_address)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![41u8, 0u8];
@@ -64,12 +55,11 @@ pub fn initialize_group_member_pointer_signed(
             data,
         };
         let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
+        crate::cpi::invoke_signed(&ix, &accounts, &[])
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let _ = signer_seeds;
         let ix = ::pinocchio_token_2022::instructions::group_member_pointer::Initialize {
             mint: &mint.info.view,
             authority: authority.map(|a| a.as_address()),
@@ -81,7 +71,7 @@ pub fn initialize_group_member_pointer_signed(
 }
 
 /// Updates `GroupMemberPointer` (`[41, 1, member_address]`), signed by pointer authority.
-pub fn update_group_member_pointer(
+fn update_group_member_pointer(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
@@ -91,14 +81,14 @@ pub fn update_group_member_pointer(
 }
 
 #[inline(never)]
-pub fn update_group_member_pointer_signed(
+fn update_group_member_pointer_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
     member_address: Option<&Address>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
+    super::reject_zero_address(member_address)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![41u8, 1u8];
@@ -139,3 +129,43 @@ pub fn update_group_member_pointer_signed(
         crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
     }
 }
+
+pub trait GroupMemberPointerCpi: Token2022Program {
+    /// Initializes `GroupMemberPointer` on a mint; call before `initialize_mint`.
+    fn initialize_group_member_pointer(
+        &self,
+        mint: CpiHandleMut<'_>,
+        authority: Option<&Address>,
+        member_address: Option<&Address>,
+    ) -> Result<()> {
+        initialize_group_member_pointer(self.token_2022_handle()?, mint, authority, member_address)
+    }
+
+    /// Changes the member address, signed by the pointer authority.
+    fn update_group_member_pointer(
+        &self,
+        mint: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+        member_address: Option<&Address>,
+    ) -> Result<()> {
+        update_group_member_pointer(self.token_2022_handle()?, mint, authority, member_address)
+    }
+
+    fn update_group_member_pointer_signed(
+        &self,
+        mint: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+        member_address: Option<&Address>,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        update_group_member_pointer_signed(
+            self.token_2022_handle()?,
+            mint,
+            authority,
+            member_address,
+            signer_seeds,
+        )
+    }
+}
+
+impl<P: Token2022Program> GroupMemberPointerCpi for P {}

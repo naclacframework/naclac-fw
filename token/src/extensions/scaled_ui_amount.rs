@@ -5,7 +5,7 @@ use crate::prelude::vec;
 #[cfg(not(feature = "pinocchio"))]
 use crate::wrappers::ToAddress;
 use {
-    super::{read_optional_address, Extension},
+    super::{read_optional_address, Extension, Token2022Program},
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
@@ -49,27 +49,15 @@ impl ScaledUiAmountConfig {
     }
 }
 
-/// Initializes `ScaledUiAmountConfig` on a mint. Must be called before
-/// `initialize_mint(_signed)`. Wire encoding: `[43, 0]`, 32-byte `authority` (zero = `None`),
-/// LE `f64` `multiplier`.
-pub fn initialize_scaled_ui_amount_config(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    authority: Option<&Address>,
-    multiplier: f64,
-) -> Result<()> {
-    initialize_scaled_ui_amount_config_signed(program, mint, authority, multiplier, &[])
-}
-
+/// Wire encoding: `[43, 0]`, 32-byte `authority` (zero = `None`), LE `f64` `multiplier`.
 #[inline(never)]
-pub fn initialize_scaled_ui_amount_config_signed(
+fn initialize_scaled_ui_amount_config(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: Option<&Address>,
     multiplier: f64,
-    signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
+    super::reject_zero_address(authority)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![43u8, 0u8];
@@ -85,12 +73,11 @@ pub fn initialize_scaled_ui_amount_config_signed(
             data,
         };
         let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
+        crate::cpi::invoke_signed(&ix, &accounts, &[])
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let _ = signer_seeds;
         let ix = ::pinocchio_token_2022::instructions::scaled_ui_amount::Initialize {
             mint_account: &mint.info.view,
             authority: authority.map(|a| a.as_address()),
@@ -104,7 +91,7 @@ pub fn initialize_scaled_ui_amount_config_signed(
 /// Schedules a new UI multiplier at `effective_timestamp` (signed by the multiplier authority).
 /// Wire encoding: `[43, 1]`, LE `f64` `multiplier`, LE `i64` `effective_timestamp`.
 /// Builds raw `InstructionView` on pinocchio to avoid multisig generics.
-pub fn update_scaled_ui_amount_multiplier(
+fn update_scaled_ui_amount_multiplier(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
@@ -122,7 +109,7 @@ pub fn update_scaled_ui_amount_multiplier(
 }
 
 #[inline(never)]
-pub fn update_scaled_ui_amount_multiplier_signed(
+fn update_scaled_ui_amount_multiplier_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
@@ -130,7 +117,6 @@ pub fn update_scaled_ui_amount_multiplier_signed(
     effective_timestamp: i64,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![43u8, 1u8];
@@ -173,3 +159,52 @@ pub fn update_scaled_ui_amount_multiplier_signed(
         crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
     }
 }
+
+pub trait ScaledUiAmountCpi: Token2022Program {
+    /// Initializes `ScaledUiAmountConfig` on a mint; call before `initialize_mint`.
+    fn initialize_scaled_ui_amount_config(
+        &self,
+        mint: CpiHandleMut<'_>,
+        authority: Option<&Address>,
+        multiplier: f64,
+    ) -> Result<()> {
+        initialize_scaled_ui_amount_config(self.token_2022_handle()?, mint, authority, multiplier)
+    }
+
+    /// Schedules a new multiplier at `effective_timestamp`, signed by the multiplier authority.
+    fn update_scaled_ui_amount_multiplier(
+        &self,
+        mint: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+        multiplier: f64,
+        effective_timestamp: i64,
+    ) -> Result<()> {
+        update_scaled_ui_amount_multiplier(
+            self.token_2022_handle()?,
+            mint,
+            authority,
+            multiplier,
+            effective_timestamp,
+        )
+    }
+
+    fn update_scaled_ui_amount_multiplier_signed(
+        &self,
+        mint: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+        multiplier: f64,
+        effective_timestamp: i64,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        update_scaled_ui_amount_multiplier_signed(
+            self.token_2022_handle()?,
+            mint,
+            authority,
+            multiplier,
+            effective_timestamp,
+            signer_seeds,
+        )
+    }
+}
+
+impl<P: Token2022Program> ScaledUiAmountCpi for P {}

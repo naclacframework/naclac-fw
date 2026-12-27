@@ -28,13 +28,14 @@ pub fn exercise_default_account_state_update(
     let signer_seeds = naclac_lang::prelude::SignerSeeds::new([SEED_MINT_AUTHORITY, &bump_seed]);
     let signer = &[signer_seeds.signer()];
 
-    update_default_account_state_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        new_state,
-        signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .update_default_account_state_signed(
+            ctx.accounts.mint.to_cpi_handle_mut(),
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            new_state,
+            signer,
+        )?;
 
     let config: DefaultAccountState = ctx.accounts.mint.get_extension()?;
     if config.state() != new_state {

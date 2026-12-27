@@ -1,5 +1,5 @@
-//! Unit tests for `src/associated_token.rs`: the program checks in front of every CPI variant, and
-//! on solana the address derivation against the official instruction builder.
+//! Unit tests for `src/associated_token.rs`: the methods' program checks, the CPI variants behind
+//! them, and on solana the address derivation against the official instruction builder.
 
 use {
     super::*,
@@ -36,13 +36,13 @@ fn writable(address: Address) -> CpiHandleMut<'static> {
     CpiHandleMut::new(account(address, SYSTEM_PROGRAM_ID, &[]))
 }
 
-fn accounts(system_program: Address, token_program: Address) -> AtaCpiAccounts<'static> {
+fn accounts(token_program: Address) -> AtaCpiAccounts<'static> {
     AtaCpiAccounts {
         payer: writable(key(1)),
         associated_token: writable(key(2)),
         authority: readonly(key(3)),
         mint: readonly(key(4)),
-        system_program: CpiHandle::new(program(system_program)),
+        system_program: CpiHandle::new(program(SYSTEM_PROGRAM_ID)),
         token_program: CpiHandle::new(program(token_program)),
     }
 }
@@ -51,32 +51,57 @@ fn ata_program(address: Address) -> CpiHandle<'static> {
     CpiHandle::new(program(address))
 }
 
+fn ata_program_account() -> Program<AssociatedToken> {
+    let info = program(ASSOCIATED_TOKEN_PROGRAM_ID);
+    let Ok(ata) = <Program<AssociatedToken> as NaclacAccount>::try_from(&info, 0) else {
+        panic!("the associated token program loads");
+    };
+    ata
+}
+
 #[test]
 fn every_variant_runs_with_either_token_program() {
     for call in calls() {
         for token_program in [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID] {
             let program = ata_program(ASSOCIATED_TOKEN_PROGRAM_ID);
-            assert!(call(program, accounts(SYSTEM_PROGRAM_ID, token_program)) == Ok(()));
+            assert!(call(program, accounts(token_program)) == Ok(()));
         }
     }
 }
 
 #[test]
-fn every_variant_rejects_a_wrong_program() {
+fn every_method_rejects_a_wrong_system_or_token_program() {
+    let ata = ata_program_account();
+    let mut payer: UncheckedAccount = account(key(1), SYSTEM_PROGRAM_ID, &[]);
+    let mut associated_token = account(key(2), SYSTEM_PROGRAM_ID, &[]);
+    let authority = account(key(3), SYSTEM_PROGRAM_ID, &[]);
+    let mint = account(key(4), TOKEN_PROGRAM_ID, &[]);
     let wrong = key(9);
-    let cases = [
-        (wrong, SYSTEM_PROGRAM_ID, TOKEN_PROGRAM_ID),
-        (ASSOCIATED_TOKEN_PROGRAM_ID, wrong, TOKEN_PROGRAM_ID),
-        (ASSOCIATED_TOKEN_PROGRAM_ID, SYSTEM_PROGRAM_ID, wrong),
-    ];
-    for call in calls() {
-        for (program, system_program, token_program) in cases {
-            let result = call(
-                ata_program(program),
-                accounts(system_program, token_program),
-            );
-            assert!(result == Err(NaclacError::ProgramIdMismatch.into()));
+    let refused: Result<()> = Err(NaclacError::ProgramIdMismatch.into());
+
+    for (system_id, token_id) in [(wrong, TOKEN_PROGRAM_ID), (SYSTEM_PROGRAM_ID, wrong)] {
+        let system_program = program(system_id);
+        let token_program = program(token_id);
+
+        macro_rules! accounts {
+            () => {
+                CreateAtaAccounts {
+                    payer: &mut payer,
+                    associated_token: &mut associated_token,
+                    authority: &authority,
+                    mint: &mint,
+                    system_program: &system_program,
+                    token_program: &token_program,
+                }
+            };
         }
+        assert!(ata.create(accounts!()) == refused);
+        assert!(ata.create_signed(accounts!(), &[]) == refused);
+        assert!(ata.create_idempotent(accounts!()) == refused);
+        assert!(ata.create_idempotent_signed(accounts!(), &[]) == refused);
+        assert!(
+            ata.create_idempotent_with_extra_accounts_signed(accounts!(), &[], &[]) == refused
+        );
     }
 }
 
@@ -87,7 +112,7 @@ fn extra_accounts_are_taken_up_to_the_limit() {
     let call = |count: usize| {
         create_idempotent_with_extra_accounts_signed(
             ata_program(ASSOCIATED_TOKEN_PROGRAM_ID),
-            accounts(SYSTEM_PROGRAM_ID, TOKEN_PROGRAM_ID),
+            accounts(TOKEN_PROGRAM_ID),
             &extras[..count],
             &[],
         )
@@ -101,10 +126,7 @@ fn extra_accounts_are_taken_up_to_the_limit() {
 
 #[test]
 fn the_program_wrapper_methods_run() {
-    let info = program(ASSOCIATED_TOKEN_PROGRAM_ID);
-    let Ok(ata) = <Program<AssociatedToken> as NaclacAccount>::try_from(&info, 0) else {
-        panic!("the associated token program loads");
-    };
+    let ata = ata_program_account();
     let mut payer: UncheckedAccount = account(key(1), SYSTEM_PROGRAM_ID, &[]);
     let mut associated_token = account(key(2), SYSTEM_PROGRAM_ID, &[]);
     let authority = account(key(3), SYSTEM_PROGRAM_ID, &[]);
@@ -128,6 +150,9 @@ fn the_program_wrapper_methods_run() {
     assert!(ata.create_signed(accounts!(), &[]) == Ok(()));
     assert!(ata.create_idempotent(accounts!()) == Ok(()));
     assert!(ata.create_idempotent_signed(accounts!(), &[]) == Ok(()));
+    assert!(
+        ata.create_idempotent_with_extra_accounts_signed(accounts!(), &[], &[]) == Ok(())
+    );
 }
 
 #[cfg(not(feature = "pinocchio"))]

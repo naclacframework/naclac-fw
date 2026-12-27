@@ -2,7 +2,7 @@
 
 use {
     super::{flatten, helper_macro, next_call, resolve_at_call_site, Collected, Flat},
-    crate::accounts::named_fields,
+    crate::accounts::{expand_struct, named_fields},
     quote::{quote, ToTokens},
     syn::DeriveInput,
 };
@@ -220,4 +220,56 @@ fn resetting_the_scope_keeps_the_tokens() {
     let tokens = quote! { struct A { #[account(mut)] b: Option<C> } };
     let reset = resolve_at_call_site(tokens.clone());
     assert_eq!(reset.to_string(), tokens.to_string());
+}
+
+/// The accounts and checks of a struct whose `authority` and `vault` are named with `prefix`.
+fn checks_naming(prefix: &str) -> String {
+    format!(
+        "#[account(
+            init_if_needed,
+            payer = {prefix}authority,
+            seeds = Receipt::seeds({prefix}vault.address()),
+            bump,
+            vault = {prefix}vault
+        )]
+        receipt: Account<Receipt>,
+        #[account(mut, vault = {prefix}vault, close = {prefix}authority)]
+        old: Option<Account<Receipt>>,
+        #[account(mut, realloc = 100, realloc::payer = {prefix}authority)]
+        log: Account<Log>,
+        system_program: Program<System>,
+        /// SAFETY: only counted.
+        #[account(owner = {prefix}vault)]
+        rest: Remaining<UncheckedAccount>"
+    )
+}
+
+#[test]
+fn a_grouped_struct_expands_to_the_hand_written_one() {
+    let accounts = "#[account(mut)] authority: Signer,
+        #[account(mut, authority = authority, seeds = Vault::seeds(authority.address(), id), bump)]
+        vault: Account<Vault>";
+    let args = "#[instruction(id: u64)]";
+    let written = parse(&format!(
+        "{args} struct Outer {{ {accounts}, {} }}",
+        checks_naming("")
+    ));
+    let written = expand_struct(&written, named_fields(&written).unwrap(), &[]).unwrap();
+
+    let outer = format!(
+        "{args} struct Outer {{ #[account(group)] access: VaultAccess, {} }}",
+        checks_naming("access.")
+    );
+    let group = format!("{args} struct VaultAccess {{ {accounts} }}");
+    let flat = try_flatten(&outer, &[&group]).unwrap();
+    let grouped = expand_struct(&parse(&outer), &flat.fields, &flat.groups)
+        .unwrap()
+        .to_string();
+    assert!(grouped.contains("self . access . vault"));
+    let nested = "access : VaultAccess { authority , vault }";
+    assert!(grouped.contains(nested));
+    let ungrouped = grouped
+        .replace(nested, "authority , vault")
+        .replace("access . ", "");
+    assert_eq!(ungrouped, written.to_string());
 }

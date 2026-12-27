@@ -16,8 +16,7 @@ pub struct ExerciseMemoTransferDisable {
 }
 
 pub fn exercise_memo_transfer_disable(ctx: Context<ExerciseMemoTransferDisable>) -> Result {
-    disable_required_memo_transfers(
-        ctx.accounts.token_program.to_cpi_handle(),
+    ctx.accounts.token_program.disable_required_memo_transfers(
         ctx.accounts.vault.to_cpi_handle_mut(),
         ctx.accounts.owner.to_cpi_handle(),
     )?;

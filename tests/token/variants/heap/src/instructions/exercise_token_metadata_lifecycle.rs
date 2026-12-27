@@ -39,30 +39,29 @@ pub fn exercise_token_metadata_lifecycle(
     let signer_seeds = naclac_lang::prelude::SignerSeeds::new([SEED_MINT_AUTHORITY, &bump_seed]);
     let signer = &[signer_seeds.signer()];
 
-    naclac_lang::prelude::update_token_metadata_field_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        naclac_lang::prelude::Field::Name,
-        new_name,
-        signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .update_token_metadata_field_signed(
+            ctx.accounts.mint.to_cpi_handle_mut(),
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            naclac_lang::prelude::Field::Name,
+            new_name,
+            signer,
+        )?;
 
-    naclac_lang::prelude::update_token_metadata_field_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        naclac_lang::prelude::Field::Key(extra_key),
-        extra_value,
-        signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .update_token_metadata_field_signed(
+            ctx.accounts.mint.to_cpi_handle_mut(),
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            naclac_lang::prelude::Field::Key(extra_key),
+            extra_value,
+            signer,
+        )?;
 
-    naclac_lang::prelude::emit_token_metadata(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle(),
-        None,
-        None,
-    )?;
+    ctx.accounts
+        .token_program
+        .emit_token_metadata(ctx.accounts.mint.to_cpi_handle(), None, None)?;
 
     Ok(())
 }

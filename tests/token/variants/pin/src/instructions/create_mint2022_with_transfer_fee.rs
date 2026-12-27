@@ -70,8 +70,7 @@ pub fn create_mint2022_with_transfer_fee(
         mint_signer,
     )?;
 
-    naclac_lang::prelude::initialize_transfer_fee_config(
-        ctx.accounts.token_program.to_cpi_handle(),
+    ctx.accounts.token_program.initialize_transfer_fee_config(
         ctx.accounts.mint.to_cpi_handle_mut(),
         Some(&mint_authority_address),
         Some(&mint_authority_address),
@@ -79,9 +78,10 @@ pub fn create_mint2022_with_transfer_fee(
         args.maximum_fee,
     )?;
 
-    naclac_lang::prelude::initialize_mint(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
+    ctx.accounts.token_program.initialize_mint(
+        InitializeMintAccounts {
+            mint: &mut ctx.accounts.mint,
+        },
         args.decimals,
         &mint_authority_address,
         None,

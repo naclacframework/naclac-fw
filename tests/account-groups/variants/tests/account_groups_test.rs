@@ -1,9 +1,11 @@
 use {
     account_groups_client::{
         instructions::{
-            build_close_receipt, build_pay_flat, build_pay_grouped, build_read_vault,
-            build_withdraw_direct, build_withdraw_grouped, CloseReceiptAccounts, PayFlatAccounts,
-            PayGroupedAccounts, ReadVaultAccounts, WithdrawDirectAccounts, WithdrawGroupedAccounts,
+            build_announce, build_audit_receipt, build_close_receipt, build_pay_flat,
+            build_pay_grouped, build_read_vault, build_resize_receipt, build_withdraw_direct,
+            build_withdraw_grouped, AnnounceAccounts, AuditReceiptAccounts, CloseReceiptAccounts,
+            PayFlatAccounts, PayGroupedAccounts, ReadVaultAccounts, ResizeReceiptAccounts,
+            WithdrawDirectAccounts, WithdrawGroupedAccounts,
         },
         types::PROGRAM_ID,
         VAULT_DISCRIMINATOR,
@@ -103,6 +105,52 @@ impl Fixture {
             },
         )
         .send_and_confirm()
+    }
+
+    fn resize(&self, space: u64) -> Outcome {
+        build_resize_receipt(
+            &self.provider,
+            PROGRAM_ID,
+            ID,
+            space,
+            ResizeReceiptAccounts {
+                authority: self.authority(),
+                vault: self.vault,
+                receipt: self.receipt,
+                system_program: self.system_program,
+            },
+        )
+        .send_and_confirm()
+    }
+
+    fn audit(&self, receipt: Option<Address>, rest: &[Address]) -> Outcome {
+        let rest: Vec<AccountMeta> = rest
+            .iter()
+            .map(|address| AccountMeta {
+                address: *address,
+                is_signer: false,
+                is_writable: false,
+            })
+            .collect();
+        build_audit_receipt(
+            &self.provider,
+            PROGRAM_ID,
+            ID,
+            rest.len() as u64,
+            AuditReceiptAccounts {
+                authority: self.authority(),
+                vault: self.vault,
+                receipt,
+                rest,
+            },
+        )
+        .send_and_confirm()
+    }
+
+    /// The `total` stored in the receipt, after its discriminator and vault address.
+    fn total(&self) -> u64 {
+        let data = self.data(&self.receipt);
+        u64::from_le_bytes(data[40..48].try_into().expect("a receipt holds a total"))
     }
 
     fn read(&self, balance: u64) -> Outcome {
@@ -249,4 +297,82 @@ fn a_group_works_alone_and_as_the_accounts_of_an_instruction() {
     fixture
         .read(BALANCE - 2 * AMOUNT)
         .expect("both withdrawals should be saved");
+}
+
+#[test]
+fn a_receipt_is_resized_and_paid_for_by_an_account_of_the_group() {
+    let fixture = Fixture::new();
+    fixture
+        .pay_grouped()
+        .expect("the payment should create a receipt");
+    let size = fixture.data(&fixture.receipt).len();
+    for space in [500, size] {
+        fixture
+            .resize(space as u64)
+            .expect("the receipt should be resized");
+        assert_eq!(fixture.data(&fixture.receipt).len(), space);
+        let lamports = fixture
+            .provider
+            .get_account(&fixture.receipt)
+            .expect("the receipt should exist")
+            .lamports;
+        let rent = fixture
+            .provider
+            .get_minimum_balance_for_rent_exemption(space)
+            .expect("the rent should be known");
+        assert_eq!(lamports, rent);
+    }
+}
+
+#[test]
+fn an_optional_account_of_a_group_is_saved_when_present() {
+    let fixture = Fixture::new();
+    fixture
+        .pay_grouped()
+        .expect("the payment should create a receipt");
+    let others = [
+        Address::new_from_array([3; 32]),
+        Address::new_from_array([4; 32]),
+    ];
+    fixture
+        .audit(None, &others)
+        .expect("an absent receipt should be accepted");
+    assert_eq!(fixture.total(), AMOUNT);
+    fixture
+        .audit(Some(fixture.receipt), &others)
+        .expect("a present receipt should be accepted");
+    assert_eq!(fixture.total(), AMOUNT + 1);
+}
+
+#[test]
+fn a_list_after_a_group_may_not_repeat_a_mutable_account_of_the_group() {
+    let fixture = Fixture::new();
+    let error = failure(fixture.audit(None, &[fixture.vault]));
+    assert_eq!(error, InstructionError::Custom(10_325));
+}
+
+#[test]
+fn an_event_is_emitted_from_a_struct_with_a_group() {
+    let fixture = Fixture::new();
+    let (event_authority, _) =
+        Address::find_program_address(&[b"__event_authority"], &PROGRAM_ID);
+    let meta = build_announce(
+        &fixture.provider,
+        PROGRAM_ID,
+        ID,
+        AnnounceAccounts {
+            authority: fixture.authority(),
+            vault: fixture.vault,
+            event_authority,
+            program: PROGRAM_ID,
+        },
+    )
+    .send_and_confirm()
+    .expect("the event should be emitted");
+    let inner = meta
+        .inner_instructions
+        .as_ref()
+        .expect("litesvm must supply inner instructions");
+    assert_eq!(inner.len(), 1);
+    assert!(inner[0].data.ends_with(&BALANCE.to_le_bytes()));
 }

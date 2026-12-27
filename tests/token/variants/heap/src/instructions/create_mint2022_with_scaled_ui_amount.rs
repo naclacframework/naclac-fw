@@ -67,16 +67,18 @@ pub fn create_mint2022_with_scaled_ui_amount(
         mint_signer,
     )?;
 
-    naclac_lang::prelude::initialize_scaled_ui_amount_config(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
-        Some(&mint_authority_address),
-        multiplier,
-    )?;
+    ctx.accounts
+        .token_program
+        .initialize_scaled_ui_amount_config(
+            ctx.accounts.mint.to_cpi_handle_mut(),
+            Some(&mint_authority_address),
+            multiplier,
+        )?;
 
-    naclac_lang::prelude::initialize_mint(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
+    ctx.accounts.token_program.initialize_mint(
+        InitializeMintAccounts {
+            mint: &mut ctx.accounts.mint,
+        },
         decimals,
         &mint_authority_address,
         None,

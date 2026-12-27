@@ -3,7 +3,7 @@ use crate::state::MintAuthority;
 use crate::constants::SEED_MINT_AUTHORITY;
 
 /// Real end-to-end proof of every ongoing-action `TransferFeeConfig` CPI in
-/// `token/src/extensions.rs` (`transfer_checked_with_fee`,
+/// `token/src/extensions/transfer_fee.rs` (`transfer_checked_with_fee`,
 /// `harvest_withheld_tokens_to_mint`, `withdraw_withheld_tokens_from_mint`,
 /// `withdraw_withheld_tokens_from_accounts`, `set_transfer_fee`) — chains
 /// all five against a real Token-2022 mint/vaults and asserts the resulting
@@ -49,19 +49,20 @@ pub fn exercise_transfer_fee_cpis(ctx: Context<ExerciseTransferFeeCpis>, args: E
 
     let source_before = ctx.accounts.source.amount();
 
-    transfer_checked_with_fee_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.source.to_cpi_handle_mut(),
-        ctx.accounts.mint.to_cpi_handle(),
-        ctx.accounts.vault_b.to_cpi_handle_mut(),
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        TransferCheckedWithFeeParams {
-            amount: args.amount1,
-            decimals: args.decimals,
-            fee: args.fee1,
-        },
-        signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .transfer_checked_with_fee_signed(
+            ctx.accounts.source.to_cpi_handle_mut(),
+            ctx.accounts.mint.to_cpi_handle(),
+            ctx.accounts.vault_b.to_cpi_handle_mut(),
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            TransferCheckedWithFeeParams {
+                amount: args.amount1,
+                decimals: args.decimals,
+                fee: args.fee1,
+            },
+            signer,
+        )?;
 
     if ctx.accounts.source.amount() != source_before - args.amount1 {
         return Err(NaclacError::ConstraintAddress.into());
@@ -75,11 +76,9 @@ pub fn exercise_transfer_fee_cpis(ctx: Context<ExerciseTransferFeeCpis>, args: E
         return Err(NaclacError::ConstraintAddress.into());
     }
 
-    harvest_withheld_tokens_to_mint_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
+    ctx.accounts.token_program.harvest_withheld_tokens_to_mint(
         ctx.accounts.mint.to_cpi_handle_mut(),
         &[ctx.accounts.vault_b.to_cpi_handle_mut().into()],
-        &[],
     )?;
 
     let mint_fee_config: TransferFeeConfig = ctx.accounts.mint.get_extension()?;
@@ -91,13 +90,14 @@ pub fn exercise_transfer_fee_cpis(ctx: Context<ExerciseTransferFeeCpis>, args: E
         return Err(NaclacError::ConstraintAddress.into());
     }
 
-    withdraw_withheld_tokens_from_mint_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
-        ctx.accounts.collector.to_cpi_handle_mut(),
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .withdraw_withheld_tokens_from_mint_signed(
+            ctx.accounts.mint.to_cpi_handle_mut(),
+            ctx.accounts.collector.to_cpi_handle_mut(),
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            signer,
+        )?;
 
     if ctx.accounts.collector.amount() != args.fee1 {
         return Err(NaclacError::ConstraintAddress.into());
@@ -108,32 +108,34 @@ pub fn exercise_transfer_fee_cpis(ctx: Context<ExerciseTransferFeeCpis>, args: E
     }
 
     let vault_b_before = ctx.accounts.vault_b.amount();
-    transfer_checked_with_fee_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.source.to_cpi_handle_mut(),
-        ctx.accounts.mint.to_cpi_handle(),
-        ctx.accounts.vault_b.to_cpi_handle_mut(),
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        TransferCheckedWithFeeParams {
-            amount: args.amount2,
-            decimals: args.decimals,
-            fee: args.fee2,
-        },
-        signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .transfer_checked_with_fee_signed(
+            ctx.accounts.source.to_cpi_handle_mut(),
+            ctx.accounts.mint.to_cpi_handle(),
+            ctx.accounts.vault_b.to_cpi_handle_mut(),
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            TransferCheckedWithFeeParams {
+                amount: args.amount2,
+                decimals: args.decimals,
+                fee: args.fee2,
+            },
+            signer,
+        )?;
     let net2 = args.amount2 - args.fee2;
     if ctx.accounts.vault_b.amount() != vault_b_before + net2 {
         return Err(NaclacError::ConstraintAddress.into());
     }
 
-    withdraw_withheld_tokens_from_accounts_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle(),
-        ctx.accounts.collector.to_cpi_handle_mut(),
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        &[ctx.accounts.vault_b.to_cpi_handle_mut().into()],
-        signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .withdraw_withheld_tokens_from_accounts_signed(
+            ctx.accounts.mint.to_cpi_handle(),
+            ctx.accounts.collector.to_cpi_handle_mut(),
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            &[ctx.accounts.vault_b.to_cpi_handle_mut().into()],
+            signer,
+        )?;
 
     if ctx.accounts.collector.amount() != args.fee1 + args.fee2 {
         return Err(NaclacError::ConstraintAddress.into());
@@ -143,8 +145,7 @@ pub fn exercise_transfer_fee_cpis(ctx: Context<ExerciseTransferFeeCpis>, args: E
         return Err(NaclacError::ConstraintAddress.into());
     }
 
-    set_transfer_fee_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
+    ctx.accounts.token_program.set_transfer_fee_signed(
         ctx.accounts.mint.to_cpi_handle_mut(),
         ctx.accounts.mint_authority.to_cpi_handle(),
         args.new_basis_points,

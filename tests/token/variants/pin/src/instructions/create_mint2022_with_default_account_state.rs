@@ -67,15 +67,17 @@ pub fn create_mint2022_with_default_account_state(
         mint_signer,
     )?;
 
-    naclac_lang::prelude::initialize_default_account_state(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
-        args.initial_state,
-    )?;
+    ctx.accounts
+        .token_program
+        .initialize_default_account_state(
+            ctx.accounts.mint.to_cpi_handle_mut(),
+            args.initial_state,
+        )?;
 
-    naclac_lang::prelude::initialize_mint(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
+    ctx.accounts.token_program.initialize_mint(
+        InitializeMintAccounts {
+            mint: &mut ctx.accounts.mint,
+        },
         args.decimals,
         &mint_authority_address,
         Some(&mint_authority_address),

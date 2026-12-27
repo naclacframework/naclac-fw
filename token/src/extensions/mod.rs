@@ -5,17 +5,17 @@
 
 use crate::{
     prelude::{
-        Address, CpiHandle, CpiSigner, InterfaceAccount, NaclacAccount, NaclacError, Owner, Pod,
-        Result, ToUncheckedAccount, Zeroable, TOKEN_2022_PROGRAM_ID,
+        Address, CpiSigner, InterfaceAccount, NaclacAccount, NaclacError, Owner, Pod, Result,
+        ToUncheckedAccount, Zeroable, TOKEN_2022_PROGRAM_ID,
     },
     token::{Mint, TokenAccount},
-    wrappers::ToAddress,
 };
 
-/// Rejects any `program` handle other than `TOKEN_2022_PROGRAM_ID`.
-pub(crate) fn validate_token_2022_program(program: &CpiHandle<'_>) -> Result<()> {
-    if program.address() != TOKEN_2022_PROGRAM_ID {
-        return Err(NaclacError::ProgramIdMismatch.into());
+/// Rejects `Some` of the zero address, for a field sent as 32 bytes with all zeros meaning
+/// `None`: Token-2022 cannot tell the two apart.
+pub(crate) fn reject_zero_address(address: Option<&Address>) -> Result<()> {
+    if address.is_some_and(|address| address.as_ref() == [0u8; 32]) {
+        return Err(NaclacError::InvalidInstructionData.into());
     }
     Ok(())
 }
@@ -34,6 +34,7 @@ pub mod pausable;
 pub mod permanent_delegate;
 pub mod permissioned_burn;
 pub mod scaled_ui_amount;
+pub mod token_2022_program;
 pub mod token_group;
 pub mod token_metadata;
 pub mod transfer_fee;
@@ -43,8 +44,8 @@ pub use {
     cpi_guard::*, default_account_state::*, group_member_pointer::*, group_pointer::*,
     immutable_owner::*, interest_bearing_mint::*, memo_transfer::*, metadata_pointer::*,
     mint_close_authority::*, non_transferable::*, pausable::*, permanent_delegate::*,
-    permissioned_burn::*, scaled_ui_amount::*, token_group::*, token_metadata::*, transfer_fee::*,
-    transfer_hook::*,
+    permissioned_burn::*, scaled_ui_amount::*, token_2022_program::*, token_group::*,
+    token_metadata::*, transfer_fee::*, transfer_hook::*,
 };
 
 /// Invokes an SPL interface `Instruction` via the active runtime's CPI helper.

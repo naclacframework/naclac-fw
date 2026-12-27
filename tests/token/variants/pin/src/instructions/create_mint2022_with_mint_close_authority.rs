@@ -59,15 +59,15 @@ pub fn create_mint2022_with_mint_close_authority(
         mint_signer,
     )?;
 
-    naclac_lang::prelude::initialize_mint_close_authority(
-        ctx.accounts.token_program.to_cpi_handle(),
+    ctx.accounts.token_program.initialize_mint_close_authority(
         ctx.accounts.mint.to_cpi_handle_mut(),
         Some(&mint_authority_address),
     )?;
 
-    naclac_lang::prelude::initialize_mint(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
+    ctx.accounts.token_program.initialize_mint(
+        InitializeMintAccounts {
+            mint: &mut ctx.accounts.mint,
+        },
         decimals,
         &mint_authority_address,
         None,

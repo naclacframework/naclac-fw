@@ -46,15 +46,15 @@ pub fn create_token_account_with_memo_transfer_required(
         &ctx.accounts.token_program.address(),
     )?;
 
-    naclac_lang::prelude::initialize_account(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.token_account.to_cpi_handle_mut(),
-        ctx.accounts.mint.to_cpi_handle(),
-        ctx.accounts.owner.to_cpi_handle(),
-    )?;
+    ctx.accounts
+        .token_program
+        .initialize_account(InitializeAccountAccounts {
+            account: &mut ctx.accounts.token_account,
+            mint: &ctx.accounts.mint,
+            authority: &ctx.accounts.owner,
+        })?;
 
-    naclac_lang::prelude::enable_required_memo_transfers(
-        ctx.accounts.token_program.to_cpi_handle(),
+    ctx.accounts.token_program.enable_required_memo_transfers(
         ctx.accounts.token_account.to_cpi_handle_mut(),
         ctx.accounts.owner.to_cpi_handle(),
     )?;

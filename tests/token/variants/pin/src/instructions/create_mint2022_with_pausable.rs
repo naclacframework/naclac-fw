@@ -58,15 +58,15 @@ pub fn create_mint2022_with_pausable(
         mint_signer,
     )?;
 
-    naclac_lang::prelude::initialize_pausable_config(
-        ctx.accounts.token_program.to_cpi_handle(),
+    ctx.accounts.token_program.initialize_pausable_config(
         ctx.accounts.mint.to_cpi_handle_mut(),
         &mint_authority_address,
     )?;
 
-    naclac_lang::prelude::initialize_mint(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
+    ctx.accounts.token_program.initialize_mint(
+        InitializeMintAccounts {
+            mint: &mut ctx.accounts.mint,
+        },
         decimals,
         &mint_authority_address,
         None,

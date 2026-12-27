@@ -10,7 +10,7 @@ use {
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Result},
 };
 
-pub fn freeze_account(
+pub(crate) fnfreeze_account(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,
     mint: CpiHandle<'_>,
@@ -20,7 +20,7 @@ pub fn freeze_account(
 }
 
 #[inline(never)]
-pub fn freeze_account_signed(
+pub(crate) fnfreeze_account_signed(
     program: CpiHandle<'_>,
     account: CpiHandleMut<'_>,
     mint: CpiHandle<'_>,

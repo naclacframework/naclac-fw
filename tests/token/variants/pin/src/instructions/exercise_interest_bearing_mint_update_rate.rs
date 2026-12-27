@@ -27,13 +27,14 @@ pub fn exercise_interest_bearing_mint_update_rate(
     let signer_seeds = naclac_lang::prelude::SignerSeeds::new([SEED_MINT_AUTHORITY, &bump_seed]);
     let signer = &[signer_seeds.signer()];
 
-    update_interest_bearing_mint_rate_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        new_rate,
-        signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .update_interest_bearing_mint_rate_signed(
+            ctx.accounts.mint.to_cpi_handle_mut(),
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            new_rate,
+            signer,
+        )?;
 
     let config: InterestBearingConfig = ctx.accounts.mint.get_extension()?;
     if config.current_rate() != new_rate {

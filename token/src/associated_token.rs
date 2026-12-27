@@ -8,27 +8,6 @@ use crate::{
     wrappers::{ToAddress, ToCpiHandle, ToCpiHandleMut},
 };
 
-/// Validates raw CPI handles for Associated Token, System, and Token/Token-2022 programs.
-fn validate_ata_cpi_programs(
-    program: &CpiHandle<'_>,
-    system_program: &CpiHandle<'_>,
-    token_program: &CpiHandle<'_>,
-) -> Result<()> {
-    if program.address() != crate::prelude::ASSOCIATED_TOKEN_PROGRAM_ID {
-        return Err(NaclacError::ProgramIdMismatch.into());
-    }
-    if system_program.address() != crate::prelude::SYSTEM_PROGRAM_ID {
-        return Err(NaclacError::ProgramIdMismatch.into());
-    }
-    let token_program_addr = token_program.address();
-    if token_program_addr != crate::prelude::TOKEN_PROGRAM_ID
-        && token_program_addr != crate::prelude::TOKEN_2022_PROGRAM_ID
-    {
-        return Err(NaclacError::ProgramIdMismatch.into());
-    }
-    Ok(())
-}
-
 /// Derives the ATA address for `(authority, token_program, mint)` at `bump`.
 pub fn derive_ata_address(
     authority: &Address,
@@ -76,8 +55,9 @@ pub fn find_associated_token_bump(
     )
 }
 
-/// CPI account handles for `Create` / `CreateIdempotent`.
-pub struct AtaCpiAccounts<'a> {
+/// CPI account handles for `Create` / `CreateIdempotent`. The functions taking them check none
+/// of the programs, so their callers have to.
+pub(crate) struct AtaCpiAccounts<'a> {
     pub payer: CpiHandleMut<'a>,
     pub associated_token: CpiHandleMut<'a>,
     pub authority: CpiHandle<'a>,
@@ -86,12 +66,12 @@ pub struct AtaCpiAccounts<'a> {
     pub token_program: CpiHandle<'a>,
 }
 
-pub fn create(program: CpiHandle<'_>, accounts: AtaCpiAccounts<'_>) -> Result<()> {
+pub(crate) fn create(program: CpiHandle<'_>, accounts: AtaCpiAccounts<'_>) -> Result<()> {
     create_signed(program, accounts, &[])
 }
 
 #[inline(never)]
-pub fn create_signed(
+pub(crate) fn create_signed(
     program: CpiHandle<'_>,
     accounts: AtaCpiAccounts<'_>,
     signer_seeds: &[CpiSigner<'_, '_>],
@@ -104,8 +84,6 @@ pub fn create_signed(
         system_program,
         token_program,
     } = accounts;
-
-    validate_ata_cpi_programs(&program, &system_program, &token_program)?;
 
     #[cfg(not(feature = "pinocchio"))]
     {
@@ -143,12 +121,15 @@ pub fn create_signed(
 }
 
 /// Like [`create`], but succeeds as a no-op if the ATA already exists (`CreateIdempotent`).
-pub fn create_idempotent(program: CpiHandle<'_>, accounts: AtaCpiAccounts<'_>) -> Result<()> {
+pub(crate) fn create_idempotent(
+    program: CpiHandle<'_>,
+    accounts: AtaCpiAccounts<'_>,
+) -> Result<()> {
     create_idempotent_signed(program, accounts, &[])
 }
 
 #[inline(never)]
-pub fn create_idempotent_signed(
+pub(crate) fn create_idempotent_signed(
     program: CpiHandle<'_>,
     accounts: AtaCpiAccounts<'_>,
     signer_seeds: &[CpiSigner<'_, '_>],
@@ -161,8 +142,6 @@ pub fn create_idempotent_signed(
         system_program,
         token_program,
     } = accounts;
-
-    validate_ata_cpi_programs(&program, &system_program, &token_program)?;
 
     #[cfg(not(feature = "pinocchio"))]
     {
@@ -204,7 +183,7 @@ pub const MAX_ATA_CREATE_EXTRA_ACCOUNTS: usize = 4;
 
 /// Like `create_idempotent_signed`, appending `extra_accounts` so the runtime reconciles prior
 /// raw lamport writes touching `payer` or its funding source during this CPI.
-pub fn create_idempotent_with_extra_accounts_signed(
+pub(crate) fn create_idempotent_with_extra_accounts_signed(
     program: CpiHandle<'_>,
     accounts: AtaCpiAccounts<'_>,
     extra_accounts: &[CpiHandle<'_>],
@@ -222,8 +201,6 @@ pub fn create_idempotent_with_extra_accounts_signed(
         system_program,
         token_program,
     } = accounts;
-
-    validate_ata_cpi_programs(&program, &system_program, &token_program)?;
 
     #[cfg(not(feature = "pinocchio"))]
     {
@@ -344,6 +321,49 @@ pub struct CreateAtaAccounts<'a, A, B, C, D, E, F> {
     pub token_program: &'a F,
 }
 
+impl<'a, A, B, C, D, E, F> CreateAtaAccounts<'a, A, B, C, D, E, F>
+where
+    A: ToCpiHandleMut<'a>,
+    B: ToCpiHandleMut<'a>,
+    C: ToCpiHandle<'a>,
+    D: ToCpiHandle<'a>,
+    E: ToCpiHandle<'a>,
+    F: ToCpiHandle<'a>,
+{
+    /// The CPI handles, once the system and token programs are verified: the bundle's types
+    /// prove neither.
+    fn checked_handles(self) -> Result<AtaCpiAccounts<'a>> {
+        let Self {
+            payer,
+            associated_token,
+            authority,
+            mint,
+            system_program,
+            token_program,
+        } = self;
+        let system_program = system_program.to_cpi_handle();
+        let token_program = token_program.to_cpi_handle();
+        if system_program.address() != crate::prelude::SYSTEM_PROGRAM_ID {
+            return Err(NaclacError::ProgramIdMismatch.into());
+        }
+        let token_program_id = token_program.address();
+        if token_program_id != crate::prelude::TOKEN_PROGRAM_ID
+            && token_program_id != crate::prelude::TOKEN_2022_PROGRAM_ID
+        {
+            return Err(NaclacError::ProgramIdMismatch.into());
+        }
+        Ok(AtaCpiAccounts {
+            payer: payer.to_cpi_handle_mut(),
+            associated_token: associated_token.to_cpi_handle_mut(),
+            authority: authority.to_cpi_handle(),
+            mint: mint.to_cpi_handle(),
+            system_program,
+            token_program,
+        })
+    }
+}
+
+/// The Associated Token Program's instructions as methods on its program account.
 pub trait AssociatedTokenCpi {
     fn create<'a, A, B, C, D, E, F>(
         &self,
@@ -370,6 +390,7 @@ pub trait AssociatedTokenCpi {
         E: ToCpiHandle<'a>,
         F: ToCpiHandle<'a>;
 
+    /// Like `create`, but succeeds without doing anything if the account already exists.
     fn create_idempotent<'a, A, B, C, D, E, F>(
         &self,
         accounts: CreateAtaAccounts<'a, A, B, C, D, E, F>,
@@ -385,6 +406,23 @@ pub trait AssociatedTokenCpi {
     fn create_idempotent_signed<'a, A, B, C, D, E, F>(
         &self,
         accounts: CreateAtaAccounts<'a, A, B, C, D, E, F>,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()>
+    where
+        A: ToCpiHandleMut<'a>,
+        B: ToCpiHandleMut<'a>,
+        C: ToCpiHandle<'a>,
+        D: ToCpiHandle<'a>,
+        E: ToCpiHandle<'a>,
+        F: ToCpiHandle<'a>;
+
+    /// Like `create_idempotent_signed`, appending at most [`MAX_ATA_CREATE_EXTRA_ACCOUNTS`]
+    /// `extra_accounts`, so the runtime reconciles raw lamport writes made to them or to
+    /// `payer` before this call.
+    fn create_idempotent_with_extra_accounts_signed<'a, A, B, C, D, E, F>(
+        &self,
+        accounts: CreateAtaAccounts<'a, A, B, C, D, E, F>,
+        extra_accounts: &[CpiHandle<'_>],
         signer_seeds: &[CpiSigner<'_, '_>],
     ) -> Result<()>
     where
@@ -409,24 +447,7 @@ impl AssociatedTokenCpi for crate::wrappers::Program<crate::wrappers::Associated
         E: ToCpiHandle<'a>,
         F: ToCpiHandle<'a>,
     {
-        let program_h = self.to_cpi_handle();
-        let payer_h = accounts.payer.to_cpi_handle_mut();
-        let ata_h = accounts.associated_token.to_cpi_handle_mut();
-        let authority_h = accounts.authority.to_cpi_handle();
-        let mint_h = accounts.mint.to_cpi_handle();
-        let sys_h = accounts.system_program.to_cpi_handle();
-        let tok_h = accounts.token_program.to_cpi_handle();
-        create(
-            program_h,
-            AtaCpiAccounts {
-                payer: payer_h,
-                associated_token: ata_h,
-                authority: authority_h,
-                mint: mint_h,
-                system_program: sys_h,
-                token_program: tok_h,
-            },
-        )
+        create(self.to_cpi_handle(), accounts.checked_handles()?)
     }
 
     fn create_signed<'a, A, B, C, D, E, F>(
@@ -442,23 +463,9 @@ impl AssociatedTokenCpi for crate::wrappers::Program<crate::wrappers::Associated
         E: ToCpiHandle<'a>,
         F: ToCpiHandle<'a>,
     {
-        let program_h = self.to_cpi_handle();
-        let payer_h = accounts.payer.to_cpi_handle_mut();
-        let ata_h = accounts.associated_token.to_cpi_handle_mut();
-        let authority_h = accounts.authority.to_cpi_handle();
-        let mint_h = accounts.mint.to_cpi_handle();
-        let sys_h = accounts.system_program.to_cpi_handle();
-        let tok_h = accounts.token_program.to_cpi_handle();
         create_signed(
-            program_h,
-            AtaCpiAccounts {
-                payer: payer_h,
-                associated_token: ata_h,
-                authority: authority_h,
-                mint: mint_h,
-                system_program: sys_h,
-                token_program: tok_h,
-            },
+            self.to_cpi_handle(),
+            accounts.checked_handles()?,
             signer_seeds,
         )
     }
@@ -475,24 +482,7 @@ impl AssociatedTokenCpi for crate::wrappers::Program<crate::wrappers::Associated
         E: ToCpiHandle<'a>,
         F: ToCpiHandle<'a>,
     {
-        let program_h = self.to_cpi_handle();
-        let payer_h = accounts.payer.to_cpi_handle_mut();
-        let ata_h = accounts.associated_token.to_cpi_handle_mut();
-        let authority_h = accounts.authority.to_cpi_handle();
-        let mint_h = accounts.mint.to_cpi_handle();
-        let sys_h = accounts.system_program.to_cpi_handle();
-        let tok_h = accounts.token_program.to_cpi_handle();
-        create_idempotent(
-            program_h,
-            AtaCpiAccounts {
-                payer: payer_h,
-                associated_token: ata_h,
-                authority: authority_h,
-                mint: mint_h,
-                system_program: sys_h,
-                token_program: tok_h,
-            },
-        )
+        create_idempotent(self.to_cpi_handle(), accounts.checked_handles()?)
     }
 
     fn create_idempotent_signed<'a, A, B, C, D, E, F>(
@@ -508,23 +498,31 @@ impl AssociatedTokenCpi for crate::wrappers::Program<crate::wrappers::Associated
         E: ToCpiHandle<'a>,
         F: ToCpiHandle<'a>,
     {
-        let program_h = self.to_cpi_handle();
-        let payer_h = accounts.payer.to_cpi_handle_mut();
-        let ata_h = accounts.associated_token.to_cpi_handle_mut();
-        let authority_h = accounts.authority.to_cpi_handle();
-        let mint_h = accounts.mint.to_cpi_handle();
-        let sys_h = accounts.system_program.to_cpi_handle();
-        let tok_h = accounts.token_program.to_cpi_handle();
         create_idempotent_signed(
-            program_h,
-            AtaCpiAccounts {
-                payer: payer_h,
-                associated_token: ata_h,
-                authority: authority_h,
-                mint: mint_h,
-                system_program: sys_h,
-                token_program: tok_h,
-            },
+            self.to_cpi_handle(),
+            accounts.checked_handles()?,
+            signer_seeds,
+        )
+    }
+
+    fn create_idempotent_with_extra_accounts_signed<'a, A, B, C, D, E, F>(
+        &self,
+        accounts: CreateAtaAccounts<'a, A, B, C, D, E, F>,
+        extra_accounts: &[CpiHandle<'_>],
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()>
+    where
+        A: ToCpiHandleMut<'a>,
+        B: ToCpiHandleMut<'a>,
+        C: ToCpiHandle<'a>,
+        D: ToCpiHandle<'a>,
+        E: ToCpiHandle<'a>,
+        F: ToCpiHandle<'a>,
+    {
+        create_idempotent_with_extra_accounts_signed(
+            self.to_cpi_handle(),
+            accounts.checked_handles()?,
+            extra_accounts,
             signer_seeds,
         )
     }

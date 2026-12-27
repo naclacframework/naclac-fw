@@ -5,7 +5,7 @@ use crate::prelude::vec;
 #[cfg(not(feature = "pinocchio"))]
 use crate::wrappers::ToAddress;
 use {
-    super::{ceil_div_u128, read_optional_address, read_u16, read_u64, Extension},
+    super::{ceil_div_u128, read_optional_address, read_u16, read_u64, Extension, Token2022Program},
     crate::prelude::{
         Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Pod, Result, Zeroable,
     },
@@ -108,38 +108,16 @@ impl TransferFeeAmount {
     }
 }
 
-/// Initializes `TransferFeeConfig` on a mint. Must be called before `initialize_mint(_signed)`.
 /// Wire encoding: `[26, 0]`, two `COption<Pubkey>` (`0` or `1` + 32 bytes), LE `u16`, LE `u64`.
-pub fn initialize_transfer_fee_config(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    transfer_fee_config_authority: Option<&Address>,
-    withdraw_withheld_authority: Option<&Address>,
-    transfer_fee_basis_points: u16,
-    maximum_fee: u64,
-) -> Result<()> {
-    initialize_transfer_fee_config_signed(
-        program,
-        mint,
-        transfer_fee_config_authority,
-        withdraw_withheld_authority,
-        transfer_fee_basis_points,
-        maximum_fee,
-        &[],
-    )
-}
-
 #[inline(never)]
-pub fn initialize_transfer_fee_config_signed(
+fn initialize_transfer_fee_config(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     transfer_fee_config_authority: Option<&Address>,
     withdraw_withheld_authority: Option<&Address>,
     transfer_fee_basis_points: u16,
     maximum_fee: u64,
-    signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![26u8, 0u8];
@@ -167,12 +145,11 @@ pub fn initialize_transfer_fee_config_signed(
             data,
         };
         let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
+        crate::cpi::invoke_signed(&ix, &accounts, &[])
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let _ = signer_seeds;
         let ix = ::pinocchio_token_2022::instructions::transfer_fee::InitializeTransferFeeConfig {
             mint: &mint.info.view,
             transfer_fee_config_authority: transfer_fee_config_authority.map(|a| a.as_address()),
@@ -191,7 +168,7 @@ pub const MAX_TRANSFER_FEE_SOURCE_ACCOUNTS: usize = 16;
 /// Updates a mint's transfer fee rate and cap (signed by `transfer_fee_config_authority`).
 /// Wire encoding: `[26, 5]`, LE `u16`, LE `u64`.
 /// Ongoing CPIs in this file build raw `InstructionView` on pinocchio to avoid multisig generics.
-pub fn set_transfer_fee(
+fn set_transfer_fee(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
@@ -209,7 +186,7 @@ pub fn set_transfer_fee(
 }
 
 #[inline(never)]
-pub fn set_transfer_fee_signed(
+fn set_transfer_fee_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
@@ -217,7 +194,6 @@ pub fn set_transfer_fee_signed(
     maximum_fee: u64,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![26u8, 5u8];
@@ -270,7 +246,7 @@ pub struct TransferCheckedWithFeeParams {
     pub fee: u64,
 }
 
-pub fn transfer_checked_with_fee(
+fn transfer_checked_with_fee(
     program: CpiHandle<'_>,
     source: CpiHandleMut<'_>,
     mint: CpiHandle<'_>,
@@ -282,7 +258,7 @@ pub fn transfer_checked_with_fee(
 }
 
 #[inline(never)]
-pub fn transfer_checked_with_fee_signed(
+fn transfer_checked_with_fee_signed(
     program: CpiHandle<'_>,
     source: CpiHandleMut<'_>,
     mint: CpiHandle<'_>,
@@ -296,7 +272,6 @@ pub fn transfer_checked_with_fee_signed(
         decimals,
         fee,
     } = params;
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![26u8, 1u8];
@@ -358,22 +333,12 @@ pub fn transfer_checked_with_fee_signed(
 }
 
 /// Permissionlessly sweeps withheld fees from `sources` into `mint`. Wire encoding: `[26, 4]`.
-pub fn harvest_withheld_tokens_to_mint(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    sources: &[CpiHandle<'_>],
-) -> Result<()> {
-    harvest_withheld_tokens_to_mint_signed(program, mint, sources, &[])
-}
-
 #[inline(never)]
-pub fn harvest_withheld_tokens_to_mint_signed(
+fn harvest_withheld_tokens_to_mint(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     sources: &[CpiHandle<'_>],
-    signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     if sources.len() > MAX_TRANSFER_FEE_SOURCE_ACCOUNTS {
         return Err(NaclacError::TooManyExtraAccounts.into());
     }
@@ -399,7 +364,7 @@ pub fn harvest_withheld_tokens_to_mint_signed(
         handles.push(CpiHandle::from(mint));
         handles.extend(sources.iter().cloned());
         handles.push(program);
-        crate::cpi::invoke_signed(&ix, &handles, signer_seeds)
+        crate::cpi::invoke_signed(&ix, &handles, &[])
     }
 
     #[cfg(feature = "pinocchio")]
@@ -426,14 +391,14 @@ pub fn harvest_withheld_tokens_to_mint_signed(
         crate::cpi::invoke_signed_pinocchio_handles(
             &instruction,
             &cpi_handles[..sources.len() + 1],
-            signer_seeds,
+            &[],
         )
     }
 }
 
 /// Withdraws withheld fees from `mint` (signed by `withdraw_withheld_authority`).
 /// Wire encoding: `[26, 2]`.
-pub fn withdraw_withheld_tokens_from_mint(
+fn withdraw_withheld_tokens_from_mint(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     destination: CpiHandleMut<'_>,
@@ -443,14 +408,13 @@ pub fn withdraw_withheld_tokens_from_mint(
 }
 
 #[inline(never)]
-pub fn withdraw_withheld_tokens_from_mint_signed(
+fn withdraw_withheld_tokens_from_mint_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     destination: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let ix = solana_instruction::Instruction {
@@ -496,7 +460,7 @@ pub fn withdraw_withheld_tokens_from_mint_signed(
 
 /// Withdraws withheld fees directly from `sources` (`mint` is read-only; signed by
 /// `withdraw_withheld_authority`). Wire encoding: `[26, 3]`, `num_token_accounts: u8`.
-pub fn withdraw_withheld_tokens_from_accounts(
+fn withdraw_withheld_tokens_from_accounts(
     program: CpiHandle<'_>,
     mint: CpiHandle<'_>,
     destination: CpiHandleMut<'_>,
@@ -514,7 +478,7 @@ pub fn withdraw_withheld_tokens_from_accounts(
 }
 
 #[inline(never)]
-pub fn withdraw_withheld_tokens_from_accounts_signed(
+fn withdraw_withheld_tokens_from_accounts_signed(
     program: CpiHandle<'_>,
     mint: CpiHandle<'_>,
     destination: CpiHandleMut<'_>,
@@ -522,7 +486,6 @@ pub fn withdraw_withheld_tokens_from_accounts_signed(
     sources: &[CpiHandle<'_>],
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     if sources.len() > MAX_TRANSFER_FEE_SOURCE_ACCOUNTS {
         return Err(NaclacError::TooManyExtraAccounts.into());
     }
@@ -592,6 +555,173 @@ pub fn withdraw_withheld_tokens_from_accounts_signed(
         )
     }
 }
+
+pub trait TransferFeeCpi: Token2022Program {
+    /// Initializes `TransferFeeConfig` on a mint; call before `initialize_mint`.
+    fn initialize_transfer_fee_config(
+        &self,
+        mint: CpiHandleMut<'_>,
+        transfer_fee_config_authority: Option<&Address>,
+        withdraw_withheld_authority: Option<&Address>,
+        transfer_fee_basis_points: u16,
+        maximum_fee: u64,
+    ) -> Result<()> {
+        initialize_transfer_fee_config(
+            self.token_2022_handle()?,
+            mint,
+            transfer_fee_config_authority,
+            withdraw_withheld_authority,
+            transfer_fee_basis_points,
+            maximum_fee,
+        )
+    }
+
+    /// Changes the fee rate and cap, signed by the fee config authority.
+    fn set_transfer_fee(
+        &self,
+        mint: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+        transfer_fee_basis_points: u16,
+        maximum_fee: u64,
+    ) -> Result<()> {
+        set_transfer_fee(
+            self.token_2022_handle()?,
+            mint,
+            authority,
+            transfer_fee_basis_points,
+            maximum_fee,
+        )
+    }
+
+    fn set_transfer_fee_signed(
+        &self,
+        mint: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+        transfer_fee_basis_points: u16,
+        maximum_fee: u64,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        set_transfer_fee_signed(
+            self.token_2022_handle()?,
+            mint,
+            authority,
+            transfer_fee_basis_points,
+            maximum_fee,
+            signer_seeds,
+        )
+    }
+
+    /// `transfer_checked` that states the fee the sender expects to pay.
+    fn transfer_checked_with_fee(
+        &self,
+        source: CpiHandleMut<'_>,
+        mint: CpiHandle<'_>,
+        destination: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+        params: TransferCheckedWithFeeParams,
+    ) -> Result<()> {
+        transfer_checked_with_fee(
+            self.token_2022_handle()?,
+            source,
+            mint,
+            destination,
+            authority,
+            params,
+        )
+    }
+
+    fn transfer_checked_with_fee_signed(
+        &self,
+        source: CpiHandleMut<'_>,
+        mint: CpiHandle<'_>,
+        destination: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+        params: TransferCheckedWithFeeParams,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        transfer_checked_with_fee_signed(
+            self.token_2022_handle()?,
+            source,
+            mint,
+            destination,
+            authority,
+            params,
+            signer_seeds,
+        )
+    }
+
+    /// Sweeps withheld fees from `sources` into `mint`; no signature is needed.
+    fn harvest_withheld_tokens_to_mint(
+        &self,
+        mint: CpiHandleMut<'_>,
+        sources: &[CpiHandle<'_>],
+    ) -> Result<()> {
+        harvest_withheld_tokens_to_mint(self.token_2022_handle()?, mint, sources)
+    }
+
+    /// Moves the fees held on `mint` to `destination`, signed by the withdraw authority.
+    fn withdraw_withheld_tokens_from_mint(
+        &self,
+        mint: CpiHandleMut<'_>,
+        destination: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+    ) -> Result<()> {
+        withdraw_withheld_tokens_from_mint(self.token_2022_handle()?, mint, destination, authority)
+    }
+
+    fn withdraw_withheld_tokens_from_mint_signed(
+        &self,
+        mint: CpiHandleMut<'_>,
+        destination: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        withdraw_withheld_tokens_from_mint_signed(
+            self.token_2022_handle()?,
+            mint,
+            destination,
+            authority,
+            signer_seeds,
+        )
+    }
+
+    /// Moves the fees held on `sources` to `destination`, signed by the withdraw authority.
+    fn withdraw_withheld_tokens_from_accounts(
+        &self,
+        mint: CpiHandle<'_>,
+        destination: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+        sources: &[CpiHandle<'_>],
+    ) -> Result<()> {
+        withdraw_withheld_tokens_from_accounts(
+            self.token_2022_handle()?,
+            mint,
+            destination,
+            authority,
+            sources,
+        )
+    }
+
+    fn withdraw_withheld_tokens_from_accounts_signed(
+        &self,
+        mint: CpiHandle<'_>,
+        destination: CpiHandleMut<'_>,
+        authority: CpiHandle<'_>,
+        sources: &[CpiHandle<'_>],
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        withdraw_withheld_tokens_from_accounts_signed(
+            self.token_2022_handle()?,
+            mint,
+            destination,
+            authority,
+            sources,
+            signer_seeds,
+        )
+    }
+}
+
+impl<P: Token2022Program> TransferFeeCpi for P {}
 
 #[cfg(kani)]
 #[path = "../../kani/extensions/transfer_fee.rs"]

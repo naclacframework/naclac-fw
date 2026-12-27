@@ -2,7 +2,7 @@ use {
     super::PayFlat,
     crate::{
         groups::{Payout, VaultAccess},
-        state::Receipt,
+        state::{Receipt, Vault},
     },
     naclac_lang::prelude::*,
 };

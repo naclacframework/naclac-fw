@@ -5,7 +5,7 @@ use crate::prelude::vec;
 #[cfg(not(feature = "pinocchio"))]
 use crate::wrappers::ToAddress;
 use {
-    super::{read_optional_address, Extension},
+    super::{read_optional_address, Extension, Token2022Program},
     crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
 };
 
@@ -56,25 +56,15 @@ impl InterestBearingConfig {
     }
 }
 
-/// Initializes `InterestBearingConfig` (`[33, 0, rate_authority, rate]`) before `initialize_mint`.
-pub fn initialize_interest_bearing_mint(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    rate_authority: Option<&Address>,
-    rate: i16,
-) -> Result<()> {
-    initialize_interest_bearing_mint_signed(program, mint, rate_authority, rate, &[])
-}
-
+/// `[33, 0, rate_authority, rate]`.
 #[inline(never)]
-pub fn initialize_interest_bearing_mint_signed(
+fn initialize_interest_bearing_mint(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     rate_authority: Option<&Address>,
     rate: i16,
-    signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
+    super::reject_zero_address(rate_authority)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![33u8, 0u8];
@@ -90,12 +80,11 @@ pub fn initialize_interest_bearing_mint_signed(
             data,
         };
         let accounts = [CpiHandle::from(mint), program];
-        crate::cpi::invoke_signed(&ix, &accounts, signer_seeds)
+        crate::cpi::invoke_signed(&ix, &accounts, &[])
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let _ = signer_seeds;
         let ix = ::pinocchio_token_2022::instructions::interest_bearing_mint::Initialize {
             mint: &mint.info.view,
             rate_authority: rate_authority.map(|a| a.as_address()),
@@ -107,7 +96,7 @@ pub fn initialize_interest_bearing_mint_signed(
 }
 
 /// Updates the interest rate (`[33, 1, rate]`), signed by rate authority.
-pub fn update_interest_bearing_mint_rate(
+fn update_interest_bearing_mint_rate(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     rate_authority: CpiHandle<'_>,
@@ -117,14 +106,13 @@ pub fn update_interest_bearing_mint_rate(
 }
 
 #[inline(never)]
-pub fn update_interest_bearing_mint_rate_signed(
+fn update_interest_bearing_mint_rate_signed(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     rate_authority: CpiHandle<'_>,
     rate: i16,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    super::validate_token_2022_program(&program)?;
     #[cfg(not(feature = "pinocchio"))]
     {
         let mut data = vec![33u8, 1u8];
@@ -165,3 +153,43 @@ pub fn update_interest_bearing_mint_rate_signed(
         crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles, signer_seeds)
     }
 }
+
+pub trait InterestBearingMintCpi: Token2022Program {
+    /// Initializes `InterestBearingConfig` on a mint; call before `initialize_mint`.
+    fn initialize_interest_bearing_mint(
+        &self,
+        mint: CpiHandleMut<'_>,
+        rate_authority: Option<&Address>,
+        rate: i16,
+    ) -> Result<()> {
+        initialize_interest_bearing_mint(self.token_2022_handle()?, mint, rate_authority, rate)
+    }
+
+    /// Changes the interest rate, signed by the rate authority.
+    fn update_interest_bearing_mint_rate(
+        &self,
+        mint: CpiHandleMut<'_>,
+        rate_authority: CpiHandle<'_>,
+        rate: i16,
+    ) -> Result<()> {
+        update_interest_bearing_mint_rate(self.token_2022_handle()?, mint, rate_authority, rate)
+    }
+
+    fn update_interest_bearing_mint_rate_signed(
+        &self,
+        mint: CpiHandleMut<'_>,
+        rate_authority: CpiHandle<'_>,
+        rate: i16,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()> {
+        update_interest_bearing_mint_rate_signed(
+            self.token_2022_handle()?,
+            mint,
+            rate_authority,
+            rate,
+            signer_seeds,
+        )
+    }
+}
+
+impl<P: Token2022Program> InterestBearingMintCpi for P {}

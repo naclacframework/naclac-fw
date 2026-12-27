@@ -28,13 +28,14 @@ pub fn exercise_group_member_pointer_update(
     let signer_seeds = naclac_lang::prelude::SignerSeeds::new([SEED_MINT_AUTHORITY, &bump_seed]);
     let signer = &[signer_seeds.signer()];
 
-    update_group_member_pointer_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        Some(&new_member_address),
-        signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .update_group_member_pointer_signed(
+            ctx.accounts.mint.to_cpi_handle_mut(),
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            Some(&new_member_address),
+            signer,
+        )?;
 
     let config: GroupMemberPointer = ctx.accounts.mint.get_extension()?;
     if config.member_address() != Some(new_member_address) {

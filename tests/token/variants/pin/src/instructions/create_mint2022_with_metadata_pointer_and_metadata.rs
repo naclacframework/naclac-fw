@@ -83,16 +83,16 @@ pub fn create_mint2022_with_metadata_pointer_and_metadata(
         mint_signer,
     )?;
 
-    naclac_lang::prelude::initialize_metadata_pointer(
-        ctx.accounts.token_program.to_cpi_handle(),
+    ctx.accounts.token_program.initialize_metadata_pointer(
         ctx.accounts.mint.to_cpi_handle_mut(),
         Some(&mint_authority_address),
         Some(&mint_address),
     )?;
 
-    naclac_lang::prelude::initialize_mint(
-        ctx.accounts.token_program.to_cpi_handle(),
-        ctx.accounts.mint.to_cpi_handle_mut(),
+    ctx.accounts.token_program.initialize_mint(
+        InitializeMintAccounts {
+            mint: &mut ctx.accounts.mint,
+        },
         args.decimals,
         &mint_authority_address,
         None,
@@ -111,19 +111,20 @@ pub fn create_mint2022_with_metadata_pointer_and_metadata(
     let authority_seeds =
         naclac_lang::prelude::SignerSeeds::new([SEED_MINT_AUTHORITY, &bump_seed]);
     let authority_signer = &[authority_seeds.signer()];
-    naclac_lang::prelude::initialize_token_metadata_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
-        metadata_handle,
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        mint_handle,
-        ctx.accounts.mint_authority.to_cpi_handle(),
-        naclac_lang::prelude::TokenMetadataInitializeParams {
-            name: args.name,
-            symbol: args.symbol,
-            uri: args.uri,
-        },
-        authority_signer,
-    )?;
+    ctx.accounts
+        .token_program
+        .initialize_token_metadata_signed(
+            metadata_handle,
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            mint_handle,
+            ctx.accounts.mint_authority.to_cpi_handle(),
+            naclac_lang::prelude::TokenMetadataInitializeParams {
+                name: args.name,
+                symbol: args.symbol,
+                uri: args.uri,
+            },
+            authority_signer,
+        )?;
 
     Ok(())
 }

@@ -7,34 +7,17 @@ use super::invoke::Role;
 use pinocchio::instruction::InstructionAccount;
 use {
     super::invoke::{invoke, INITIALIZE_MINT2},
-    crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result},
+    crate::prelude::{Address, CpiHandle, CpiHandleMut, Result},
 };
 
-pub fn initialize_mint(
-    program: CpiHandle<'_>,
-    mint: CpiHandleMut<'_>,
-    decimals: u8,
-    mint_authority: &Address,
-    freeze_authority: Option<&Address>,
-) -> Result<()> {
-    initialize_mint_signed(
-        program,
-        mint,
-        decimals,
-        mint_authority,
-        freeze_authority,
-        &[],
-    )
-}
-
+/// `InitializeMint2`: no account of it signs, so it takes no signer seeds.
 #[inline(never)]
-pub fn initialize_mint_signed(
+pub(crate) fn initialize_mint(
     program: CpiHandle<'_>,
     mint: CpiHandleMut<'_>,
     decimals: u8,
     mint_authority: &Address,
     freeze_authority: Option<&Address>,
-    signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
     let data = instruction_data(decimals, mint_authority, freeze_authority);
 
@@ -44,13 +27,12 @@ pub fn initialize_mint_signed(
             program,
             [(CpiHandle::from(mint), Role::Writable)],
             &data,
-            signer_seeds,
+            &[],
         )
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let _ = signer_seeds;
         let mint = CpiHandle::from(mint);
         let accounts = [InstructionAccount::writable(mint.info.view.address())];
         invoke(&program, &accounts, &[mint], &data, &[])

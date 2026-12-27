@@ -6,11 +6,10 @@
 //! instruction. The instruction data is encoded by hand on both runtimes, from
 //! the discriminators below.
 //!
-//! Nothing here checks that `program` is the Token or Token-2022 program: the
-//! `Program<Token>`, `Program<Token2022>` and `Interface<TokenInterface>`
-//! wrappers verify it once when the accounts load, and every `TokenCpi` call
-//! takes its program from one of them. Callers of the free functions that pass
-//! any other handle must verify it themselves.
+//! Nothing here checks that `program` is the Token or Token-2022 program. Every
+//! caller in this crate takes it from a `Program<Token>`, `Program<Token2022>`
+//! or `Interface<TokenInterface>`, which verified it when the accounts loaded,
+//! or checks the address first.
 //!
 //! The `_signed` functions are never inlined, so a call with signers and one
 //! without share one copy of the instruction.

@@ -24,8 +24,7 @@ pub fn exercise_transfer_hook_update(ctx: Context<ExerciseTransferHookUpdate>, n
     let signer_seeds = naclac_lang::prelude::SignerSeeds::new([SEED_MINT_AUTHORITY, &bump_seed]);
     let signer = &[signer_seeds.signer()];
 
-    transfer_hook_update_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
+    ctx.accounts.token_program.transfer_hook_update_signed(
         ctx.accounts.mint.to_cpi_handle_mut(),
         ctx.accounts.mint_authority.to_cpi_handle(),
         Some(&new_hook_program_id),

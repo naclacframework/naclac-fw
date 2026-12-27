@@ -28,8 +28,7 @@ pub fn exercise_metadata_pointer_update(
     let signer_seeds = naclac_lang::prelude::SignerSeeds::new([SEED_MINT_AUTHORITY, &bump_seed]);
     let signer = &[signer_seeds.signer()];
 
-    update_metadata_pointer_signed(
-        ctx.accounts.token_program.to_cpi_handle(),
+    ctx.accounts.token_program.update_metadata_pointer_signed(
         ctx.accounts.mint.to_cpi_handle_mut(),
         ctx.accounts.mint_authority.to_cpi_handle(),
         Some(&new_metadata_address),

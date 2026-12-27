@@ -28,6 +28,7 @@ error[E0277]: the trait bound `std::vec::Vec<u8>: NaclacAccount` is not satisfie
             Loaded<T>
             Migration<Old, New>
             Program<T>
+            SystemAccount
             UncheckedAccount
             naclac_lang::prelude::Account<T>
             naclac_lang::prelude::Signer
@@ -45,9 +46,9 @@ error[E0277]: the trait bound `std::vec::Vec<u8>: ToUncheckedAccount` is not sat
             Loaded<T>
             Migration<Old, New>
             Program<T>
+            SystemAccount
             UncheckedAccount
-            naclac_lang::prelude::Account<T>
-            naclac_lang::prelude::Signer
+          and $N others
   = note: this error originates in the derive macro `Accounts` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `std::vec::Vec<u8>: NaclacAccount` is not satisfied
@@ -62,6 +63,7 @@ error[E0277]: the trait bound `std::vec::Vec<u8>: NaclacAccount` is not satisfie
             Loaded<T>
             Migration<Old, New>
             Program<T>
+            SystemAccount
             UncheckedAccount
             naclac_lang::prelude::Account<T>
             naclac_lang::prelude::Signer

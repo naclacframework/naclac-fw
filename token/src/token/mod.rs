@@ -3,14 +3,11 @@
 //! Provides a unified interface for interacting with SPL Token programs across both
 //! standard Solana and Pinocchio, using borrow-checked CPI handles. One file per
 //! token instruction; the account layouts, the `*Accounts` bundles and the
-//! `TokenCpi` trait live in their own files. Everything is re-exported here so
-//! public paths stay `naclac_token::token::*`.
+//! `TokenCpi` trait live in their own files.
 //!
-//! The free CPI functions here send to whichever program their `program`
-//! argument names and do not check that it is the Token or Token-2022 program.
-//! A caller that does not take `program` from a `Program<Token>`,
-//! `Program<Token2022>` or `Interface<TokenInterface>` (as the `TokenCpi`
-//! methods do) must verify it itself.
+//! The CPI functions in the instruction files do not check their `program`
+//! handle, so they stay inside this crate. `TokenCpi` is the public way in: it
+//! exists only on account types that verified the program when they loaded.
 
 mod accounts;
 mod approve;
@@ -29,8 +26,9 @@ mod thaw_account;
 mod token_cpi;
 mod transfer_checked;
 
-pub use {
-    accounts::*, approve::*, burn::*, close_account::*, freeze_account::*, initialize_account::*,
-    initialize_mint::*, layout::*, mint_to::*, revoke::*, set_authority::*, sync_native::*,
-    thaw_account::*, token_cpi::*, transfer_checked::*,
+pub use {accounts::*, layout::*, set_authority::*, sync_native::*, token_cpi::*};
+
+pub(crate) use {
+    approve::*, burn::*, close_account::*, freeze_account::*, initialize_account::*,
+    initialize_mint::*, mint_to::*, revoke::*, thaw_account::*, transfer_checked::*,
 };
