@@ -1,5 +1,6 @@
 # Runs the Kani proofs of naclac-core, naclac-pod and naclac-token. Started by hand only, never on
 # push: one job per proof area, all started together.
+# A failing proof also prints a unit test with the exact inputs that break it.
 # A job that runs past 20 minutes is cancelled and treated as a problem to fix.
 
 name: Kani
@@ -100,4 +101,4 @@ jobs:
       - uses: model-checking/kani-github-action@v1
         with:
           working-directory: ${{ matrix.crate }}
-          args: --no-default-features ${{ matrix.options }} --harness ${{ matrix.harness }}
+          args: --no-default-features ${{ matrix.options }} --harness ${{ matrix.harness }} -Z concrete-playback --concrete-playback=print
