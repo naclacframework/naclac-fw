@@ -116,9 +116,9 @@ pub fn create_mint2022_with_metadata_pointer_and_metadata(
             mint_handle,
             ctx.accounts.mint_authority.to_cpi_handle(),
             naclac_lang::prelude::TokenMetadataInitializeParams {
-                name: args.name,
-                symbol: args.symbol,
-                uri: args.uri,
+                name: &args.name,
+                symbol: &args.symbol,
+                uri: &args.uri,
             },
             authority_signer,
         )?;

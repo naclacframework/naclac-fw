@@ -1,35 +1,11 @@
-//! Solana-target panic support: `custom_panic` when `std` is linked, or
-//! `#[panic_handler]` plus `abort` when pure `no_std`. Chosen by `#[program]`.
+//! Solana-target panic support: the `#[panic_handler]` and `abort` that
+//! `#[program]` emits. A program that links `std` turns them off with its
+//! `custom-panic` feature.
 
 #[doc(hidden)]
 pub use solana_define_syscall::definitions::{
     abort as __abort, sol_log_ as __log, sol_panic_ as __panic,
 };
-
-/// `custom_panic` hook for builds linking `std`; skipped under `custom-panic`.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __naclac_panic_hook {
-    () => {
-        #[cfg(all(not(feature = "custom-panic"), target_os = "solana"))]
-        #[no_mangle]
-        fn custom_panic(info: &::core::panic::PanicInfo<'_>) {
-            if let Some(message) = info.message().as_str() {
-                unsafe { $crate::panic::__log(message.as_ptr(), message.len() as u64) };
-            }
-            if let Some(location) = info.location() {
-                unsafe {
-                    $crate::panic::__panic(
-                        location.file().as_ptr(),
-                        location.file().len() as u64,
-                        location.line() as u64,
-                        location.column() as u64,
-                    )
-                }
-            }
-        }
-    };
-}
 
 /// `abort` symbol for `static-syscalls` targets; omitted elsewhere to avoid
 /// recursing into the loader's syscall resolution.

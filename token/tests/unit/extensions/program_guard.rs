@@ -330,9 +330,9 @@ fn the_metadata_helpers_are_guarded() {
     let a = key(5);
     guarded(|p| {
         let params = TokenMetadataInitializeParams {
-            name: "name".into(),
-            symbol: "SYM".into(),
-            uri: "uri".into(),
+            name: "name",
+            symbol: "SYM",
+            uri: "uri",
         };
         p.initialize_token_metadata(
             writable(metadata),
@@ -347,13 +347,10 @@ fn the_metadata_helpers_are_guarded() {
             writable(metadata),
             readonly(authority),
             Field::Name,
-            "value".into(),
+            "value",
         )
     });
-    guarded(|p| {
-        let removed = "key".into();
-        p.remove_token_metadata_key(writable(metadata), readonly(authority), removed, true)
-    });
+    guarded(|p| p.remove_token_metadata_key(writable(metadata), readonly(authority), "key", true));
     guarded(|p| {
         p.update_token_metadata_authority(writable(metadata), readonly(authority), Some(&a))
     });
@@ -380,9 +377,9 @@ fn every_signed_method_runs() {
         decimals: 6,
     };
     let metadata = TokenMetadataInitializeParams {
-        name: "name".into(),
-        symbol: "SYM".into(),
-        uri: "uri".into(),
+        name: "name",
+        symbol: "SYM",
+        uri: "uri",
     };
     let member = TokenGroupMemberInitializeAccounts {
         member: writable(destination),
@@ -485,16 +482,10 @@ fn every_signed_method_runs() {
             writable(mint),
             readonly(authority),
             Field::Name,
-            "value".into(),
+            "value",
             &[],
         ),
-        p.remove_token_metadata_key_signed(
-            writable(mint),
-            readonly(authority),
-            "key".into(),
-            true,
-            &[],
-        ),
+        p.remove_token_metadata_key_signed(writable(mint), readonly(authority), "key", true, &[]),
         p.update_token_metadata_authority_signed(writable(mint), readonly(authority), None, &[]),
     ];
     assert!(results.iter().all(|result| *result == Ok(())));
@@ -515,6 +506,15 @@ fn hook_transfer(extra_accounts: &[CpiHandle<'static>], program: Address) -> Res
 fn the_hook_transfer_rejects_another_program() {
     let result = hook_transfer(&[], TOKEN_PROGRAM_ID);
     assert!(result == Err(NaclacError::ProgramIdMismatch.into()));
+}
+
+#[test]
+fn the_hook_transfer_takes_an_extra_account_the_program_is_holding() {
+    let held = account(key(5), TOKEN_2022_PROGRAM_ID, &[1, 2, 3]);
+    let data = held.try_borrow_mut_data();
+    assert!(data.is_ok());
+    assert!(hook_transfer(&[readonly(held)], TOKEN_2022_PROGRAM_ID) == Ok(()));
+    drop(data);
 }
 
 #[test]

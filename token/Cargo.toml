@@ -10,7 +10,6 @@ description = "Token (SPL / Pinocchio) and Associated Token Account support for 
 naclac-core = { workspace = true }
 naclac-idl = { workspace = true, optional = true }
 bytemuck = { workspace = true, optional = true }
-borsh = { workspace = true, optional = true }
 solana-instruction = { workspace = true, optional = true }
 pinocchio = { workspace = true, optional = true }
 
@@ -24,8 +23,8 @@ spl-token-group-interface = { workspace = true }
 
 [features]
 default = ["solana"]
-solana = ["dep:bytemuck", "dep:borsh", "dep:solana-instruction", "naclac-core/solana"]
-pinocchio = ["dep:pinocchio", "dep:bytemuck", "dep:borsh", "naclac-core/pinocchio"]
+solana = ["dep:bytemuck", "dep:solana-instruction", "naclac-core/solana"]
+pinocchio = ["dep:pinocchio", "dep:bytemuck", "naclac-core/pinocchio"]
 bytemuck = ["naclac-core/bytemuck"]
 borsh = ["naclac-core/borsh"]
 wincode = ["naclac-core/wincode"]

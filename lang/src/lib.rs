@@ -9,32 +9,12 @@ compile_error!(
 
 pub mod prelude;
 
+#[cfg(any(feature = "solana", feature = "pinocchio"))]
+pub use naclac_core::__naclac_panic_handler;
 #[cfg(not(feature = "pinocchio"))]
 pub use naclac_core::naclac_solana_entrypoint;
 pub use naclac_core::*;
-#[cfg(any(feature = "solana", feature = "pinocchio"))]
-pub use naclac_core::{__naclac_panic_handler, __naclac_panic_hook};
 pub use naclac_core::{context, cpi, cursor, error, event, system_program, wrappers};
-
-/// Panic hook for `no_std` programs; Solana `token` pulls `std`'s panic handler via SPL.
-#[cfg(all(feature = "token", not(feature = "pinocchio")))]
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __naclac_nostd_panic {
-    () => {
-        $crate::__naclac_panic_hook!();
-    };
-}
-
-/// `#[panic_handler]` for `no_std` programs without `std` from naclac.
-#[cfg(not(all(feature = "token", not(feature = "pinocchio"))))]
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __naclac_nostd_panic {
-    () => {
-        $crate::__naclac_panic_handler!();
-    };
-}
 
 #[cfg(all(feature = "token", not(any(feature = "solana", feature = "pinocchio"))))]
 compile_error!(

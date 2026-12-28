@@ -9,18 +9,18 @@ use {
         Token2022Program,
     },
     crate::{
-        prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result, String, Vec},
+        prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result, Vec},
         token::invoke::Role,
     },
 };
 
 /// A metadata field to update: a base field, or the additional field with this key.
-#[derive(Clone, Debug, PartialEq, Eq, borsh::BorshSerialize, borsh::BorshDeserialize)]
-pub enum Field {
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Field<'a> {
     Name,
     Symbol,
     Uri,
-    Key(String),
+    Key(&'a str),
 }
 
 /// The first 8 bytes of the SHA-256 of `spl_token_metadata_interface:` and the instruction name.
@@ -58,7 +58,7 @@ pub(crate) fn token_metadata_setup_data(name: &str, symbol: &str, uri: &str) -> 
 }
 
 /// `UpdateField`: the field's number, its key if it is an additional one, then the value.
-pub(crate) fn token_metadata_field_data(field: &Field, value: &str) -> Vec<u8> {
+pub(crate) fn token_metadata_field_data(field: Field<'_>, value: &str) -> Vec<u8> {
     let (number, key) = match field {
         Field::Name => (0, None),
         Field::Symbol => (1, None),
@@ -110,10 +110,10 @@ pub(crate) fn token_metadata_emit_data(start: Option<u64>, end: Option<u64>) -> 
     (data, len)
 }
 
-pub struct TokenMetadataInitializeParams {
-    pub name: String,
-    pub symbol: String,
-    pub uri: String,
+pub struct TokenMetadataInitializeParams<'a> {
+    pub name: &'a str,
+    pub symbol: &'a str,
+    pub uri: &'a str,
 }
 
 #[inline(never)]
@@ -123,11 +123,11 @@ fn initialize_token_metadata_signed(
     update_authority: CpiHandle<'_>,
     mint: CpiHandle<'_>,
     mint_authority: CpiHandle<'_>,
-    params: TokenMetadataInitializeParams,
+    params: TokenMetadataInitializeParams<'_>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
     let TokenMetadataInitializeParams { name, symbol, uri } = params;
-    let data = token_metadata_setup_data(&name, &symbol, &uri);
+    let data = token_metadata_setup_data(name, symbol, uri);
     send_as(
         program,
         [metadata.into(), update_authority, mint, mint_authority],
@@ -142,11 +142,11 @@ fn update_token_metadata_field_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
-    field: Field,
-    value: String,
+    field: Field<'_>,
+    value: &str,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let data = token_metadata_field_data(&field, &value);
+    let data = token_metadata_field_data(field, value);
     send_as(
         program,
         [metadata.into(), update_authority],
@@ -161,11 +161,11 @@ fn remove_token_metadata_key_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
-    key: String,
+    key: &str,
     idempotent: bool,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let data = token_metadata_key_data(idempotent, &key);
+    let data = token_metadata_key_data(idempotent, key);
     send_as(
         program,
         [metadata.into(), update_authority],
@@ -219,7 +219,7 @@ pub trait TokenMetadataCpi: Token2022Program {
         update_authority: CpiHandle<'_>,
         mint: CpiHandle<'_>,
         mint_authority: CpiHandle<'_>,
-        params: TokenMetadataInitializeParams,
+        params: TokenMetadataInitializeParams<'_>,
     ) -> Result<()> {
         self.initialize_token_metadata_signed(
             metadata,
@@ -237,7 +237,7 @@ pub trait TokenMetadataCpi: Token2022Program {
         update_authority: CpiHandle<'_>,
         mint: CpiHandle<'_>,
         mint_authority: CpiHandle<'_>,
-        params: TokenMetadataInitializeParams,
+        params: TokenMetadataInitializeParams<'_>,
         signer_seeds: &[CpiSigner<'_, '_>],
     ) -> Result<()> {
         initialize_token_metadata_signed(
@@ -256,8 +256,8 @@ pub trait TokenMetadataCpi: Token2022Program {
         &self,
         metadata: CpiHandleMut<'_>,
         update_authority: CpiHandle<'_>,
-        field: Field,
-        value: String,
+        field: Field<'_>,
+        value: &str,
     ) -> Result<()> {
         self.update_token_metadata_field_signed(metadata, update_authority, field, value, &[])
     }
@@ -266,8 +266,8 @@ pub trait TokenMetadataCpi: Token2022Program {
         &self,
         metadata: CpiHandleMut<'_>,
         update_authority: CpiHandle<'_>,
-        field: Field,
-        value: String,
+        field: Field<'_>,
+        value: &str,
         signer_seeds: &[CpiSigner<'_, '_>],
     ) -> Result<()> {
         update_token_metadata_field_signed(
@@ -285,7 +285,7 @@ pub trait TokenMetadataCpi: Token2022Program {
         &self,
         metadata: CpiHandleMut<'_>,
         update_authority: CpiHandle<'_>,
-        key: String,
+        key: &str,
         idempotent: bool,
     ) -> Result<()> {
         self.remove_token_metadata_key_signed(metadata, update_authority, key, idempotent, &[])
@@ -295,7 +295,7 @@ pub trait TokenMetadataCpi: Token2022Program {
         &self,
         metadata: CpiHandleMut<'_>,
         update_authority: CpiHandle<'_>,
-        key: String,
+        key: &str,
         idempotent: bool,
         signer_seeds: &[CpiSigner<'_, '_>],
     ) -> Result<()> {

@@ -97,6 +97,13 @@ impl CpiHandle<'_> {
         }
         Err(crate::prelude::ProgramError::AccountBorrowFailed)
     }
+
+    /// Whether a CPI may be given write access to this account: it is writable in the
+    /// transaction, and any borrow held on it was lent to this handle.
+    #[inline(always)]
+    pub fn can_write(&self) -> bool {
+        self.info.is_writable() && self.check_writable().is_ok()
+    }
 }
 
 impl CpiHandleMut<'_> {

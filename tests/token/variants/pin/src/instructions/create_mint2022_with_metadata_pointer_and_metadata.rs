@@ -16,12 +16,9 @@ use crate::constants::{SEED_MINT, SEED_MINT_AUTHORITY};
 pub struct CreateMint2022WithMetadataPointerAndMetadataArgs {
     pub id: u64,
     pub decimals: u8,
-    #[allow_heap]
-    pub name: String,
-    #[allow_heap]
-    pub symbol: String,
-    #[allow_heap]
-    pub uri: String,
+    pub name: ZcString<32>,
+    pub symbol: ZcString<32>,
+    pub uri: ZcString<200>,
 }
 
 #[derive(Accounts)]
@@ -119,9 +116,9 @@ pub fn create_mint2022_with_metadata_pointer_and_metadata(
             mint_handle,
             ctx.accounts.mint_authority.to_cpi_handle(),
             naclac_lang::prelude::TokenMetadataInitializeParams {
-                name: args.name,
-                symbol: args.symbol,
-                uri: args.uri,
+                name: &args.name,
+                symbol: &args.symbol,
+                uri: &args.uri,
             },
             authority_signer,
         )?;

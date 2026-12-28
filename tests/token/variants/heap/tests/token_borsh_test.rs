@@ -2214,8 +2214,7 @@ fn memo_transfer_enable_and_disable_toggle_the_real_extension_flag() {
 /// preceding memo is rejected by real Token-2022
 /// (`check_previous_sibling_instruction_is_memo`, verified against the real
 /// processor source), while the identical transfer preceded by a real
-/// sibling CPI to the spl-memo program (v3, built via the real
-/// `spl_memo_interface::instruction::build_memo` constructor) succeeds.
+/// sibling CPI to the spl-memo program (v3) succeeds.
 #[test]
 fn memo_transfer_blocks_a_transfer_without_a_memo_and_allows_one_with_a_memo() {
     let provider = setup();

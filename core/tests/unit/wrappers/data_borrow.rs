@@ -186,6 +186,18 @@ fn only_a_mutable_handle_from_the_holding_wrapper_may_be_written_by_a_cpi() {
 }
 
 #[test]
+fn a_handle_can_write_only_a_writable_account_whose_borrow_it_has() {
+    let info = writable();
+    assert!(CpiHandle::new(info).can_write());
+    let mut pair = Account::<Pair>::try_from_mut(&info, 0).ok().unwrap();
+    assert!(!pair.to_cpi_handle().can_write());
+    assert!(pair.to_cpi_handle_mut().as_handle().can_write());
+
+    let read_only = account_with(false, false, false, 1);
+    assert!(!CpiHandle::new(read_only).can_write());
+}
+
+#[test]
 fn the_borrow_is_released_for_the_closure_and_taken_again() {
     let info = writable();
     let mut pair = Account::<Pair>::try_from_mut(&info, 0).ok().unwrap();

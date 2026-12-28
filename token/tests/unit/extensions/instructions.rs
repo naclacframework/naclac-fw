@@ -476,9 +476,9 @@ fn the_metadata_instructions_match() {
         (Field::Name, OfficialField::Name),
         (Field::Symbol, OfficialField::Symbol),
         (Field::Uri, OfficialField::Uri),
-        (Field::Key("extra".into()), OfficialField::Key("extra".into())),
+        (Field::Key("extra"), OfficialField::Key("extra".into())),
     ] {
-        let ours = token_metadata_field_data(&field, "value");
+        let ours = token_metadata_field_data(field, "value");
         let value = "value".into();
         assert_matches(
             metadata::update_field(&program, &account, &authority, official_field, value),

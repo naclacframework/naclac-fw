@@ -7,7 +7,9 @@ use {
     },
     crate::{
         cpi::MAX_CPI_ACCOUNTS,
-        prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Pod, Result, Zeroable},
+        prelude::{
+            Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Pod, Result, Zeroable,
+        },
         token::{
             invoke::{send_counted, CheckedAmount, Role},
             transfer_checked_data, TRANSFER_CHECKED_ROLES,
@@ -90,8 +92,10 @@ fn transfer_hook_update_signed(
 
 /// Accounts for `transfer_checked_with_hook(_signed)`. `extra_accounts` must include the
 /// mint's hook program, its `ExtraAccountMetaList` PDA and the accounts that list names.
-/// Token-2022 picks the hook's accounts out of these. Each is passed with the writability it
-/// has in the transaction, and never as a signer.
+/// Token-2022 picks the hook's accounts out of these. Each is passed as writable if it is
+/// writable in the transaction, and never as a signer. An account whose data the program is
+/// holding is passed read-only through `to_cpi_handle()`; for a hook that writes to it, pass
+/// `to_cpi_handle_mut()`'s `as_handle()`.
 pub struct TransferCheckedWithHookAccounts<'a, 'b> {
     pub from: CpiHandleMut<'b>,
     pub mint: CpiHandle<'b>,
@@ -126,7 +130,7 @@ fn transfer_checked_with_hook_signed(
         *slot = account;
     }
     for (slot, account) in extra.iter_mut().zip(accounts.extra_accounts) {
-        let role = if account.info.is_writable() {
+        let role = if account.can_write() {
             Role::Writable
         } else {
             Role::Readonly

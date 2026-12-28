@@ -6,6 +6,6 @@ use quote::quote;
 pub(super) fn panic_support_tokens() -> proc_macro2::TokenStream {
     quote! {
         #[cfg(not(feature = "no-entrypoint"))]
-        naclac_lang::__naclac_nostd_panic!();
+        naclac_lang::__naclac_panic_handler!();
     }
 }

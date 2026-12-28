@@ -41,7 +41,7 @@ pub fn exercise_token_metadata_remove_key_and_authority(
         .remove_token_metadata_key_signed(
             ctx.accounts.mint.to_cpi_handle_mut(),
             ctx.accounts.mint_authority.to_cpi_handle(),
-            key_to_remove.to_string(),
+            &key_to_remove,
             false,
             signer,
         )?;

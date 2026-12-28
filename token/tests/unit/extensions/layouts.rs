@@ -14,11 +14,12 @@ type OfficialNonTransferableAccount = official::non_transferable::NonTransferabl
 type OfficialInterestBearing = official::interest_bearing_mint::InterestBearingConfig;
 type OfficialPermissionedBurn = official::permissioned_burn::PermissionedBurnConfig;
 
-/// Asserts `Ours` carries the official type number, account kind and length.
+/// Asserts `Ours` carries the official type number, account kind and length, with alignment 1.
 fn matches_official<Ours: Extension, Theirs: OfficialExtension + Pod>() {
     assert!(Ours::TYPE == Theirs::TYPE as u16);
     assert!(Ours::ACCOUNT_TYPE == Theirs::TYPE.get_account_type() as u8);
     assert!(core::mem::size_of::<Ours>() == core::mem::size_of::<Theirs>());
+    assert!(core::mem::align_of::<Ours>() == 1);
 }
 
 /// Bytes that differ at every offset, so a reader at the wrong one is caught.

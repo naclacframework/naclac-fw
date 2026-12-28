@@ -45,7 +45,7 @@ pub fn exercise_token_metadata_lifecycle(
             ctx.accounts.mint.to_cpi_handle_mut(),
             ctx.accounts.mint_authority.to_cpi_handle(),
             naclac_lang::prelude::Field::Name,
-            new_name.to_string(),
+            &new_name,
             signer,
         )?;
 
@@ -54,8 +54,8 @@ pub fn exercise_token_metadata_lifecycle(
         .update_token_metadata_field_signed(
             ctx.accounts.mint.to_cpi_handle_mut(),
             ctx.accounts.mint_authority.to_cpi_handle(),
-            naclac_lang::prelude::Field::Key(extra_key.to_string()),
-            extra_value.to_string(),
+            naclac_lang::prelude::Field::Key(&extra_key),
+            &extra_value,
             signer,
         )?;
 
