@@ -132,4 +132,12 @@ pub mod token_zc {
     pub fn transfer_tokens2022(ctx: Context<TransferTokens2022>, amount: u64) -> Result {
         transfer_tokens2022::transfer_tokens2022(ctx, amount)
     }
+
+    pub fn exercise_checked_calls(ctx: Context<ExerciseCheckedCalls>, decimals: u8) -> Result {
+        exercise_checked_calls::exercise_checked_calls(ctx, decimals)
+    }
+
+    pub fn exercise_lamport_calls(ctx: Context<ExerciseLamportCalls>, partial: u64) -> Result {
+        exercise_lamport_calls::exercise_lamport_calls(ctx, partial)
+    }
 }

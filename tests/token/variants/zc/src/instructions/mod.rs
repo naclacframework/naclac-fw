@@ -23,6 +23,8 @@ pub mod thaw_vault_account;
 pub mod transfer_tokens;
 pub mod transfer_tokens2022;
 pub mod transfer_tokens_checked;
+pub mod exercise_checked_calls;
+pub mod exercise_lamport_calls;
 
 pub use approve_vault_delegate::*;
 pub use burn_vault_tokens::*;
@@ -49,3 +51,5 @@ pub use thaw_vault_account::*;
 pub use transfer_tokens::*;
 pub use transfer_tokens2022::*;
 pub use transfer_tokens_checked::*;
+pub use exercise_checked_calls::*;
+pub use exercise_lamport_calls::*;

@@ -11,24 +11,30 @@
 
 mod accounts;
 mod approve;
+mod approve_checked;
 mod burn;
+mod burn_checked;
 mod close_account;
 mod freeze_account;
 mod initialize_account;
 mod initialize_mint;
 pub(crate) mod invoke;
 mod mint_to;
+mod mint_to_checked;
 mod revoke;
 mod set_authority;
 mod sync_native;
 mod thaw_account;
 mod token_cpi;
 mod transfer_checked;
+mod unwrap_lamports;
+mod withdraw_excess_lamports;
 
 pub use crate::state::{Mint, TokenAccount};
 pub use {accounts::*, set_authority::*, sync_native::*, token_cpi::*};
 
 pub(crate) use {
-    approve::*, burn::*, close_account::*, freeze_account::*, initialize_account::*,
-    initialize_mint::*, mint_to::*, revoke::*, thaw_account::*, transfer_checked::*,
+    approve::*, approve_checked::*, burn::*, burn_checked::*, close_account::*, freeze_account::*,
+    initialize_account::*, initialize_mint::*, mint_to::*, mint_to_checked::*, revoke::*,
+    thaw_account::*, transfer_checked::*, unwrap_lamports::*, withdraw_excess_lamports::*,
 };

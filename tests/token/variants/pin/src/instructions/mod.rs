@@ -84,6 +84,8 @@ pub mod transfer_tokens;
 pub mod transfer_tokens2022;
 pub mod transfer_tokens2022_with_memo;
 pub mod transfer_tokens_checked;
+pub mod exercise_checked_calls;
+pub mod exercise_lamport_calls;
 
 pub use approve_vault_delegate::*;
 pub use approve_vault_delegate2022::*;
@@ -171,3 +173,5 @@ pub use transfer_tokens::*;
 pub use transfer_tokens2022::*;
 pub use transfer_tokens2022_with_memo::*;
 pub use transfer_tokens_checked::*;
+pub use exercise_checked_calls::*;
+pub use exercise_lamport_calls::*;

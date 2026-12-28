@@ -2,6 +2,8 @@ use naclac_client::*;
 use token_zc_client::{
     fetch_mint_authority, get_mint_authority_pda,
     instructions::{
+        build_exercise_checked_calls, build_exercise_lamport_calls,
+        ExerciseCheckedCallsAccounts, ExerciseLamportCallsAccounts,
         build_check_remaining_vaults, build_check_remaining_vaults_unchecked,
         CheckRemainingVaultsAccounts, CheckRemainingVaultsUncheckedAccounts,
         build_init_sized_vault, InitSizedVaultAccounts,
@@ -1008,4 +1010,116 @@ fn a_token_account_is_created_at_the_length_its_mint_requires() {
         assert_eq!(data.len(), expected_len, "vault length for {extensions:?}");
         assert_eq!(data[108], 1, "the vault should be initialized for {extensions:?}");
     }
+}
+
+
+/// `mint_to_checked`, `approve_checked` and `burn_checked` on both token programs, and the token
+/// program's rejection of decimals that are not the mint's.
+#[test]
+fn checked_calls_work_on_both_token_programs_and_reject_wrong_decimals() {
+    let provider = setup();
+    let authority = provider.payer.address();
+
+    for token_program in [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID] {
+        let mint = Keypair::new();
+        naclac_client::utils::create_mint_with_program(
+            &provider,
+            &mint,
+            &authority,
+            6,
+            &token_program,
+        )
+        .expect("the mint should be created");
+        let vault = Keypair::new();
+        naclac_client::utils::create_token_account_with_program(
+            &provider,
+            &vault,
+            &mint.address(),
+            &authority,
+            &token_program,
+        )
+        .expect("the vault should be created");
+        let delegate = Keypair::new().address();
+
+        let call = |decimals: u8| {
+            build_exercise_checked_calls(
+                &provider,
+                PROGRAM_ID,
+                decimals,
+                ExerciseCheckedCallsAccounts {
+                    authority,
+                    mint: mint.address(),
+                    vault: vault.address(),
+                    delegate,
+                    token_program,
+                },
+            )
+            .send_and_confirm()
+        };
+        assert_custom_code(call(5), 18);
+        call(6).expect("the mint's own decimals should be accepted");
+
+        let data = provider
+            .get_account_data(&vault.address())
+            .expect("the vault should exist");
+        assert_eq!(read_token_account_amount(&provider, &vault.address()), 400);
+        assert_eq!(data[72..76], [1, 0, 0, 0]);
+        assert_eq!(data[76..108], delegate.to_bytes());
+        assert_eq!(data[121..129], 200u64.to_le_bytes());
+    }
+}
+
+#[test]
+fn unwrap_and_withdraw_excess_lamports_move_the_sol_out() {
+    let provider = setup();
+    let authority = provider.payer.address();
+    let native_mint = Address::from_str_const("So11111111111111111111111111111111111111112");
+    let rent = provider
+        .get_minimum_balance_for_rent_exemption(165)
+        .expect("rent should be readable");
+
+    let mint = Keypair::new();
+    create_mint(&provider, &mint, &authority, 6).expect("the mint should be created");
+    let vault = Keypair::new();
+    create_token_account(&provider, &vault, &mint.address(), &authority)
+        .expect("the vault should be created");
+    let wrapped = Keypair::new();
+    create_token_account(&provider, &wrapped, &native_mint, &authority)
+        .expect("the wrapped SOL account should be created");
+    provider
+        .set_account_lamports(&wrapped.address(), rent + 1_000_000)
+        .expect("the wrapped SOL account should be funded");
+    provider
+        .set_account_lamports(&vault.address(), rent + 5_000)
+        .expect("the vault should be overfunded");
+    let destination = Keypair::new().address();
+    provider
+        .airdrop(&destination, 1_000_000_000)
+        .expect("the destination should be funded");
+
+    build_exercise_lamport_calls(
+        &provider,
+        PROGRAM_ID,
+        300_000,
+        ExerciseLamportCallsAccounts {
+            authority,
+            wrapped: wrapped.address(),
+            vault: vault.address(),
+            destination,
+            token_program: TOKEN_PROGRAM_ID,
+        },
+    )
+    .send_and_confirm()
+    .expect("both lamport calls should succeed");
+
+    let lamports = |address: &Address| {
+        provider
+            .get_account(address)
+            .expect("the account should exist")
+            .lamports
+    };
+    assert_eq!(lamports(&destination), 1_000_000_000 + 1_000_000 + 5_000);
+    assert_eq!(lamports(&wrapped.address()), rent);
+    assert_eq!(lamports(&vault.address()), rent);
+    assert_eq!(read_token_account_amount(&provider, &wrapped.address()), 0);
 }

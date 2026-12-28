@@ -576,4 +576,12 @@ pub mod token {
     ) -> Result {
         exercise_permissioned_burn::exercise_permissioned_burn(ctx, amount)
     }
+
+    pub fn exercise_checked_calls(ctx: Context<ExerciseCheckedCalls>, decimals: u8) -> Result {
+        exercise_checked_calls::exercise_checked_calls(ctx, decimals)
+    }
+
+    pub fn exercise_lamport_calls(ctx: Context<ExerciseLamportCalls>, partial: u64) -> Result {
+        exercise_lamport_calls::exercise_lamport_calls(ctx, partial)
+    }
 }

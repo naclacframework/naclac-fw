@@ -266,9 +266,7 @@ impl AccountCursor {
                     return Err(crate::error::NaclacError::AccountBorrowFailed.err(slot));
                 }
                 if !self.is_program(account) {
-                    duplicates
-                        .get_or_insert_with(DuplicateSlots::default)
-                        .record(slot as u8, marker);
+                    DuplicateSlots::record_in(&mut duplicates, slot as u8, marker);
                 }
             }
             if let Some(&(expected, mask, optional)) = checks.get(slot) {

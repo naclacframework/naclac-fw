@@ -34,9 +34,14 @@ pub(super) const CLOSE_ACCOUNT: u8 = 9;
 pub(super) const FREEZE_ACCOUNT: u8 = 10;
 pub(super) const THAW_ACCOUNT: u8 = 11;
 pub(super) const TRANSFER_CHECKED: u8 = 12;
+pub(super) const APPROVE_CHECKED: u8 = 13;
+pub(super) const MINT_TO_CHECKED: u8 = 14;
+pub(super) const BURN_CHECKED: u8 = 15;
 pub(super) const SYNC_NATIVE: u8 = 17;
 pub(super) const INITIALIZE_ACCOUNT3: u8 = 18;
 pub(super) const INITIALIZE_MINT2: u8 = 20;
+pub(super) const WITHDRAW_EXCESS_LAMPORTS: u8 = 38;
+pub(super) const UNWRAP_LAMPORTS: u8 = 45;
 
 /// Sends `data` to `program` with `accounts`, whose entry `i` must be the
 /// account of `handles[i]`.
@@ -66,6 +71,32 @@ pub(super) fn amount_data(discriminator: u8, amount: u64) -> [u8; 9] {
         amount[5],
         amount[6],
         amount[7],
+    ]
+}
+
+/// An amount with the decimals the mint must have.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct CheckedAmount {
+    pub amount: u64,
+    pub decimals: u8,
+}
+
+/// `[discriminator, amount, decimals]` with the amount little-endian.
+#[inline(always)]
+pub(crate) fn checked_amount_data(discriminator: u8, checked: CheckedAmount) -> [u8; 10] {
+    let CheckedAmount { amount, decimals } = checked;
+    let amount = amount.to_le_bytes();
+    [
+        discriminator,
+        amount[0],
+        amount[1],
+        amount[2],
+        amount[3],
+        amount[4],
+        amount[5],
+        amount[6],
+        amount[7],
+        decimals,
     ]
 }
 

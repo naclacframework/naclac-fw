@@ -6,7 +6,7 @@ use {
     super::tlv::get_extension,
     crate::{
         prelude::{vec, NaclacError, Vec},
-        token::{transfer_checked_data, CheckedTransferParams, TRANSFER_CHECKED_ROLES},
+        token::{invoke::CheckedAmount, transfer_checked_data, TRANSFER_CHECKED_ROLES},
         wrappers::ToAddress,
     },
 };
@@ -144,7 +144,7 @@ fn transfer_checked_with_hook_signed(
                 }
             })
             .collect(),
-        data: transfer_checked_data(CheckedTransferParams { amount, decimals }).into(),
+        data: transfer_checked_data(CheckedAmount { amount, decimals }).into(),
     };
     handles.extend_from_slice(accounts.extra_accounts);
 

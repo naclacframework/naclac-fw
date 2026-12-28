@@ -2,7 +2,7 @@
 //! program account types, taking `*Accounts` bundles.
 
 use {
-    super::*,
+    super::{invoke::CheckedAmount, *},
     crate::{
         prelude::{Address, CpiHandle, CpiSigner, Result},
         wrappers::{
@@ -227,6 +227,140 @@ pub trait TokenCpi {
     where
         A: ToCpiHandleMut<'a>,
         B: ToCpiHandle<'a>;
+
+    /// [`Self::approve`], failing unless `accounts.mint` is the account's mint and has
+    /// `decimals`.
+    fn approve_checked<'a, A, B, C, D>(
+        &self,
+        accounts: ApproveCheckedAccounts<'a, A, B, C, D>,
+        amount: u64,
+        decimals: u8,
+    ) -> Result<()>
+    where
+        A: ToCpiHandleMut<'a>,
+        B: ToCpiHandle<'a>,
+        C: ToCpiHandle<'a>,
+        D: ToCpiHandle<'a>,
+    {
+        self.approve_checked_signed(accounts, amount, decimals, &[])
+    }
+
+    fn approve_checked_signed<'a, A, B, C, D>(
+        &self,
+        accounts: ApproveCheckedAccounts<'a, A, B, C, D>,
+        amount: u64,
+        decimals: u8,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()>
+    where
+        A: ToCpiHandleMut<'a>,
+        B: ToCpiHandle<'a>,
+        C: ToCpiHandle<'a>,
+        D: ToCpiHandle<'a>;
+
+    /// [`Self::mint_to`], failing unless the mint has `decimals`.
+    fn mint_to_checked<'a, A, B, C>(
+        &self,
+        accounts: MintToAccounts<'a, A, B, C>,
+        amount: u64,
+        decimals: u8,
+    ) -> Result<()>
+    where
+        A: ToCpiHandleMut<'a>,
+        B: ToCpiHandleMut<'a>,
+        C: ToCpiHandle<'a>,
+    {
+        self.mint_to_checked_signed(accounts, amount, decimals, &[])
+    }
+
+    fn mint_to_checked_signed<'a, A, B, C>(
+        &self,
+        accounts: MintToAccounts<'a, A, B, C>,
+        amount: u64,
+        decimals: u8,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()>
+    where
+        A: ToCpiHandleMut<'a>,
+        B: ToCpiHandleMut<'a>,
+        C: ToCpiHandle<'a>;
+
+    /// [`Self::burn`], failing unless the mint has `decimals`.
+    fn burn_checked<'a, A, B, C>(
+        &self,
+        accounts: BurnAccounts<'a, A, B, C>,
+        amount: u64,
+        decimals: u8,
+    ) -> Result<()>
+    where
+        A: ToCpiHandleMut<'a>,
+        B: ToCpiHandleMut<'a>,
+        C: ToCpiHandle<'a>,
+    {
+        self.burn_checked_signed(accounts, amount, decimals, &[])
+    }
+
+    fn burn_checked_signed<'a, A, B, C>(
+        &self,
+        accounts: BurnAccounts<'a, A, B, C>,
+        amount: u64,
+        decimals: u8,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()>
+    where
+        A: ToCpiHandleMut<'a>,
+        B: ToCpiHandleMut<'a>,
+        C: ToCpiHandle<'a>;
+
+    /// Moves the lamports above rent out of a mint, token account or multisig. A wrapped SOL
+    /// account is refused: use [`Self::unwrap_lamports`].
+    fn withdraw_excess_lamports<'a, A, B, C>(
+        &self,
+        accounts: WithdrawExcessLamportsAccounts<'a, A, B, C>,
+    ) -> Result<()>
+    where
+        A: ToCpiHandleMut<'a>,
+        B: ToCpiHandleMut<'a>,
+        C: ToCpiHandle<'a>,
+    {
+        self.withdraw_excess_lamports_signed(accounts, &[])
+    }
+
+    fn withdraw_excess_lamports_signed<'a, A, B, C>(
+        &self,
+        accounts: WithdrawExcessLamportsAccounts<'a, A, B, C>,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()>
+    where
+        A: ToCpiHandleMut<'a>,
+        B: ToCpiHandleMut<'a>,
+        C: ToCpiHandle<'a>;
+
+    /// Moves `amount` lamports out of a wrapped SOL account, or its whole token balance when
+    /// `amount` is `None`, leaving the account open.
+    fn unwrap_lamports<'a, A, B, C>(
+        &self,
+        accounts: UnwrapLamportsAccounts<'a, A, B, C>,
+        amount: Option<u64>,
+    ) -> Result<()>
+    where
+        A: ToCpiHandleMut<'a>,
+        B: ToCpiHandleMut<'a>,
+        C: ToCpiHandle<'a>,
+    {
+        self.unwrap_lamports_signed(accounts, amount, &[])
+    }
+
+    fn unwrap_lamports_signed<'a, A, B, C>(
+        &self,
+        accounts: UnwrapLamportsAccounts<'a, A, B, C>,
+        amount: Option<u64>,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()>
+    where
+        A: ToCpiHandleMut<'a>,
+        B: ToCpiHandleMut<'a>,
+        C: ToCpiHandle<'a>;
 }
 
 macro_rules! impl_token_cpi_helpers {
@@ -284,7 +418,7 @@ macro_rules! impl_token_cpi_helpers {
                     mint_h,
                     to_h,
                     authority_h,
-                    CheckedTransferParams { amount, decimals },
+                    CheckedAmount { amount, decimals },
                     signer_seeds,
                 )
             }
@@ -656,6 +790,135 @@ macro_rules! impl_token_cpi_helpers {
                     current_authority_h,
                     authority_type,
                     new_authority,
+                    signer_seeds,
+                )
+            }
+
+            fn approve_checked_signed<'a, A, B, C, D>(
+                &self,
+                accounts: ApproveCheckedAccounts<'a, A, B, C, D>,
+                amount: u64,
+                decimals: u8,
+                signer_seeds: &[CpiSigner<'_, '_>],
+            ) -> Result<()>
+            where
+                A: ToCpiHandleMut<'a>,
+                B: ToCpiHandle<'a>,
+                C: ToCpiHandle<'a>,
+                D: ToCpiHandle<'a>,
+            {
+                let program_h = self.to_cpi_handle();
+                let to_h = accounts.to.to_cpi_handle_mut();
+                let mint_h = accounts.mint.to_cpi_handle();
+                let delegate_h = accounts.delegate.to_cpi_handle();
+                let authority_h = accounts.authority.to_cpi_handle();
+                approve_checked_signed(
+                    program_h,
+                    to_h,
+                    mint_h,
+                    delegate_h,
+                    authority_h,
+                    CheckedAmount { amount, decimals },
+                    signer_seeds,
+                )
+            }
+
+            fn mint_to_checked_signed<'a, A, B, C>(
+                &self,
+                accounts: MintToAccounts<'a, A, B, C>,
+                amount: u64,
+                decimals: u8,
+                signer_seeds: &[CpiSigner<'_, '_>],
+            ) -> Result<()>
+            where
+                A: ToCpiHandleMut<'a>,
+                B: ToCpiHandleMut<'a>,
+                C: ToCpiHandle<'a>,
+            {
+                let program_h = self.to_cpi_handle();
+                let mint_h = accounts.mint.to_cpi_handle_mut();
+                let to_h = accounts.to.to_cpi_handle_mut();
+                let authority_h = accounts.authority.to_cpi_handle();
+                mint_to_checked_signed(
+                    program_h,
+                    mint_h,
+                    to_h,
+                    authority_h,
+                    CheckedAmount { amount, decimals },
+                    signer_seeds,
+                )
+            }
+
+            fn burn_checked_signed<'a, A, B, C>(
+                &self,
+                accounts: BurnAccounts<'a, A, B, C>,
+                amount: u64,
+                decimals: u8,
+                signer_seeds: &[CpiSigner<'_, '_>],
+            ) -> Result<()>
+            where
+                A: ToCpiHandleMut<'a>,
+                B: ToCpiHandleMut<'a>,
+                C: ToCpiHandle<'a>,
+            {
+                let program_h = self.to_cpi_handle();
+                let mint_h = accounts.mint.to_cpi_handle_mut();
+                let from_h = accounts.from.to_cpi_handle_mut();
+                let authority_h = accounts.authority.to_cpi_handle();
+                burn_checked_signed(
+                    program_h,
+                    mint_h,
+                    from_h,
+                    authority_h,
+                    CheckedAmount { amount, decimals },
+                    signer_seeds,
+                )
+            }
+
+            fn withdraw_excess_lamports_signed<'a, A, B, C>(
+                &self,
+                accounts: WithdrawExcessLamportsAccounts<'a, A, B, C>,
+                signer_seeds: &[CpiSigner<'_, '_>],
+            ) -> Result<()>
+            where
+                A: ToCpiHandleMut<'a>,
+                B: ToCpiHandleMut<'a>,
+                C: ToCpiHandle<'a>,
+            {
+                let program_h = self.to_cpi_handle();
+                let source_h = accounts.source.to_cpi_handle_mut();
+                let destination_h = accounts.destination.to_cpi_handle_mut();
+                let authority_h = accounts.authority.to_cpi_handle();
+                withdraw_excess_lamports_signed(
+                    program_h,
+                    source_h,
+                    destination_h,
+                    authority_h,
+                    signer_seeds,
+                )
+            }
+
+            fn unwrap_lamports_signed<'a, A, B, C>(
+                &self,
+                accounts: UnwrapLamportsAccounts<'a, A, B, C>,
+                amount: Option<u64>,
+                signer_seeds: &[CpiSigner<'_, '_>],
+            ) -> Result<()>
+            where
+                A: ToCpiHandleMut<'a>,
+                B: ToCpiHandleMut<'a>,
+                C: ToCpiHandle<'a>,
+            {
+                let program_h = self.to_cpi_handle();
+                let source_h = accounts.source.to_cpi_handle_mut();
+                let destination_h = accounts.destination.to_cpi_handle_mut();
+                let authority_h = accounts.authority.to_cpi_handle();
+                unwrap_lamports_signed(
+                    program_h,
+                    source_h,
+                    destination_h,
+                    authority_h,
+                    amount,
                     signer_seeds,
                 )
             }

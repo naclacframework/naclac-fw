@@ -68,3 +68,16 @@ fn a_trailing_repeat_of_a_mutable_slot_is_rejected() {
     let result = repeat(9, 0).check(&mask_of(&[0]), &mask_of(&[0, 1, 2]));
     assert!(result == Err(NaclacError::ConstraintDuplicateMutableAccount.err(0)));
 }
+
+#[test]
+fn a_later_repeat_does_not_hide_an_earlier_one() {
+    let mut duplicates = None;
+    DuplicateSlots::record_in(&mut duplicates, 2, 0);
+    DuplicateSlots::record_in(&mut duplicates, 3, 0);
+    let recorded = duplicates.unwrap();
+    let every_slot_but_3 = [!0b1000, u64::MAX, u64::MAX, u64::MAX];
+    let result = recorded.check(&[0; 4], &every_slot_but_3);
+    assert!(result == Err(NaclacError::ConstraintDuplicateAccount.err(2)));
+    let result = recorded.check(&[0; 4], &mask_of(&[3]));
+    assert!(result == Err(NaclacError::ConstraintDuplicateAccount.err(3)));
+}

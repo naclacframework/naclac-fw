@@ -4,7 +4,7 @@
 #[cfg(feature = "pinocchio")]
 use pinocchio::instruction::InstructionAccount;
 use {
-    super::invoke::{invoke, Role, TRANSFER_CHECKED},
+    super::invoke::{checked_amount_data, invoke, CheckedAmount, Role, TRANSFER_CHECKED},
     crate::prelude::{CpiHandle, CpiHandleMut, CpiSigner, Result},
 };
 
@@ -15,13 +15,6 @@ pub(crate) const TRANSFER_CHECKED_ROLES: [Role; 4] = [
     Role::Writable,
     Role::ReadonlySigner,
 ];
-
-/// Amount and decimals for `transfer_checked_signed`.
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CheckedTransferParams {
-    pub amount: u64,
-    pub decimals: u8,
-}
 
 pub(crate) fn transfer_checked(
     program: CpiHandle<'_>,
@@ -38,7 +31,7 @@ pub(crate) fn transfer_checked(
         mint,
         to,
         authority,
-        CheckedTransferParams { amount, decimals },
+        CheckedAmount { amount, decimals },
         &[],
     )
 }
@@ -50,7 +43,7 @@ pub(crate) fn transfer_checked_signed(
     mint: CpiHandle<'_>,
     to: CpiHandleMut<'_>,
     authority: CpiHandle<'_>,
-    params: CheckedTransferParams,
+    params: CheckedAmount,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
     let data = transfer_checked_data(params);
@@ -92,21 +85,8 @@ pub(crate) fn transfer_checked_signed(
 
 /// `[TRANSFER_CHECKED, amount, decimals]` with the amount little-endian.
 #[inline(always)]
-pub(crate) fn transfer_checked_data(params: CheckedTransferParams) -> [u8; 10] {
-    let CheckedTransferParams { amount, decimals } = params;
-    let amount = amount.to_le_bytes();
-    [
-        TRANSFER_CHECKED,
-        amount[0],
-        amount[1],
-        amount[2],
-        amount[3],
-        amount[4],
-        amount[5],
-        amount[6],
-        amount[7],
-        decimals,
-    ]
+pub(crate) fn transfer_checked_data(params: CheckedAmount) -> [u8; 10] {
+    checked_amount_data(TRANSFER_CHECKED, params)
 }
 
 #[cfg(kani)]

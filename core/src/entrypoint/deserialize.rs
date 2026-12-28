@@ -118,9 +118,7 @@ pub unsafe fn deserialize<'a>(input: *mut u8) -> Option<Deserialized<'a>> {
             // SAFETY: `dup_info < i`, so that slot is written; `i` is unwritten.
             let original = (*slots.add(dup_info as usize)).clone();
             slots.add(i).write(original);
-            duplicates
-                .get_or_insert_with(DuplicateSlots::default)
-                .record(i as u8, dup_info);
+            DuplicateSlots::record_in(&mut duplicates, i as u8, dup_info);
         }
     }
     // SAFETY: all `num_accounts` slots were written above.

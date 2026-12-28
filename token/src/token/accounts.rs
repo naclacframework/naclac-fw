@@ -37,6 +37,28 @@ pub struct ApproveAccounts<'a, A, B, C> {
 }
 
 #[derive(Debug)]
+pub struct ApproveCheckedAccounts<'a, A, B, C, D> {
+    pub to: &'a mut A,
+    pub mint: &'a B,
+    pub delegate: &'a C,
+    pub authority: &'a D,
+}
+
+#[derive(Debug)]
+pub struct WithdrawExcessLamportsAccounts<'a, A, B, C> {
+    pub source: &'a mut A,
+    pub destination: &'a mut B,
+    pub authority: &'a C,
+}
+
+#[derive(Debug)]
+pub struct UnwrapLamportsAccounts<'a, A, B, C> {
+    pub source: &'a mut A,
+    pub destination: &'a mut B,
+    pub authority: &'a C,
+}
+
+#[derive(Debug)]
 pub struct RevokeAccounts<'a, A, B> {
     pub source: &'a mut A,
     pub authority: &'a B,
