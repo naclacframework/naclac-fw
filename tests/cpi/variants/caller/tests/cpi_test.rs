@@ -2,10 +2,10 @@ use naclac_client::*;
 use cpi_caller_client::{
     get_caller_authority_pda,
     instructions::{
-        build_call_authorized_increment, build_call_record_tail, build_call_setup_counter,
-        build_call_system_transfer, build_init_caller_authority, CallAuthorizedIncrementAccounts,
-        CallRecordTailAccounts, CallSetupCounterAccounts, CallSystemTransferAccounts,
-        InitCallerAuthorityAccounts,
+        build_call_authorized_increment, build_call_record_list, build_call_record_tail,
+        build_call_setup_counter, build_call_system_transfer, build_init_caller_authority,
+        CallAuthorizedIncrementAccounts, CallRecordListAccounts, CallRecordTailAccounts,
+        CallSetupCounterAccounts, CallSystemTransferAccounts, InitCallerAuthorityAccounts,
     },
     types::PROGRAM_ID as CALLER_PROGRAM_ID,
 };
@@ -115,6 +115,93 @@ fn cross_program_cpi_works_end_to_end() {
         incremented_value, 1,
         "the signed cross-program CPI must have actually run cpi_callee's authorized_increment"
     );
+}
+
+const RUNTIME: &str = "__RUNTIME__";
+
+/// The digest `cpi_callee`'s `record_list` stores, computed independently.
+fn list_digest(listed: &[Address]) -> u64 {
+    listed.iter().fold(listed.len() as u64, |digest, address| {
+        digest
+            .wrapping_mul(31)
+            .wrapping_add(u64::from(address.as_ref()[0]))
+    })
+}
+
+/// A list forwarded over CPI arrives whole and in order. The callee declares one
+/// account, so a list of 63 makes 64 accounts, the most one pinocchio CPI
+/// takes; a longer list is refused there, never cut short.
+#[test]
+fn a_remaining_list_arrives_whole_over_cpi_or_is_refused() {
+    let provider = setup();
+
+    let (caller_authority_pda, _bump) = get_caller_authority_pda(&CALLER_PROGRAM_ID);
+    let (counter_pda, _counter_bump) = get_counter_pda(&CALLEE_PROGRAM_ID);
+
+    build_init_caller_authority(
+        &provider,
+        CALLER_PROGRAM_ID,
+        InitCallerAuthorityAccounts {
+            payer: provider.payer.address(),
+            caller_authority: caller_authority_pda,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("init_caller_authority should succeed");
+
+    build_call_setup_counter(
+        &provider,
+        CALLER_PROGRAM_ID,
+        CallSetupCounterAccounts {
+            payer: provider.payer.address(),
+            counter: counter_pda,
+            caller_authority: caller_authority_pda,
+            callee_program: CALLEE_PROGRAM_ID,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("call_setup_counter should succeed");
+
+    let distinct = [Address::default(), provider.payer.address(), CALLER_PROGRAM_ID];
+    for count in [0, 3, 32, 33, 63, 64, 70] {
+        let listed: Vec<Address> = (0..count).map(|index| distinct[index % 3]).collect();
+        let metas = listed
+            .iter()
+            .map(|&address| AccountMeta {
+                address,
+                is_signer: false,
+                is_writable: false,
+            })
+            .collect();
+        let result = build_call_record_list(
+            &provider,
+            CALLER_PROGRAM_ID,
+            CallRecordListAccounts {
+                counter: counter_pda,
+                callee_program: CALLEE_PROGRAM_ID,
+                listed: metas,
+            },
+        )
+        .send_and_confirm();
+
+        if RUNTIME == "pinocchio" && count > 63 {
+            match result {
+                Err(NaclacClientError::TransactionFailed {
+                    instruction_err: InstructionError::Custom(code),
+                    ..
+                }) => assert_eq!(code, 10030, "{count} listed accounts"),
+                other => panic!("{count} listed accounts must be refused, got {other:?}"),
+            }
+        } else {
+            result.expect("the list fits one CPI");
+            let counter =
+                fetch_counter(&provider, &counter_pda).expect("counter should be readable");
+            let stored = counter.value;
+            assert_eq!(stored, list_digest(&listed), "{count} listed accounts");
+        }
+    }
 }
 
 /// The digest `cpi_callee`'s `record_tail` stores, computed independently.

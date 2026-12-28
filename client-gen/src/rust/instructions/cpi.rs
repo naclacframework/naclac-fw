@@ -3,6 +3,32 @@ use {
     heck::{AsSnakeCase, ToUpperCamelCase},
 };
 
+/// A generated method sending more accounts than this is marked `#[inline(never)]`, which
+/// keeps its account arrays out of its caller's stack frame.
+const INLINABLE_ACCOUNTS: usize = 32;
+
+/// The generated expression for the accounts a call reserves stack room for.
+fn cpi_bound_expr(declared: usize, listed: u64) -> String {
+    format!("crate::sdk_core_cpi::cpi::cpi_account_bound({declared}, {listed})")
+}
+
+/// The handle expression of each declared account, in order. An absent optional account is
+/// sent as the target program itself, matching the address its meta carries.
+fn declared_handle_exprs(declared: &[&IdlAccount]) -> Vec<String> {
+    declared
+        .iter()
+        .map(|acc| {
+            let name = AsSnakeCase(&acc.name).to_string();
+            match (acc.optional.unwrap_or(false), acc.writable) {
+                (true, true) => format!("accounts.{name}.map(crate::sdk_core_cpi::CpiHandle::from).unwrap_or_else(|| crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(self))"),
+                (true, false) => format!("accounts.{name}.unwrap_or_else(|| crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(self))"),
+                (false, true) => format!("crate::sdk_core_cpi::CpiHandle::from(accounts.{name})"),
+                (false, false) => format!("accounts.{name}"),
+            }
+        })
+        .collect()
+}
+
 pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     let mut cpi_content = String::new();
     let ix_camel = ix.name.to_upper_camel_case();
@@ -185,6 +211,13 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
         ix_camel, program_camel
     ));
 
+    let list_max = remaining
+        .and_then(|list| list.remaining.as_ref())
+        .map(|list| list.max);
+    let count = declared.len();
+    if count as u64 + list_max.unwrap_or(0) > INLINABLE_ACCOUNTS as u64 {
+        cpi_content.push_str("    #[inline(never)]\n");
+    }
     cpi_content.push_str(&format!(
         "    fn {call_fn}<'a>(\n\
          \x20       &self,\n\
@@ -208,14 +241,15 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     ));
     let (force_writable, force_signer) =
         remaining.map_or((false, false), |list| (list.writable, list.signer));
-    if let Some(list) = remaining.and_then(|list| list.remaining.as_ref()) {
-        cpi_content.push_str(&format!(
-            "        if remaining_accounts.len() > {} {{\n\
-             \x20           return Err(crate::sdk_core_cpi::NaclacError::TooManyExtraAccounts.into());\n\
-             \x20       }}\n",
-            list.max
-        ));
-    }
+    let too_long = match list_max {
+        Some(max) => format!("remaining_accounts.len() > {max}"),
+        None => "!remaining_accounts.is_empty()".to_string(),
+    };
+    cpi_content.push_str(&format!(
+        "        if {too_long} {{\n\
+         \x20           return Err(crate::sdk_core_cpi::NaclacError::TooManyExtraAccounts.into());\n\
+         \x20       }}\n"
+    ));
     let force = |code: &str| {
         let mut code = code.to_string();
         for (flag, forced) in [("is_writable", force_writable), ("is_signer", force_signer)] {
@@ -456,17 +490,37 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     // Pinocchio CPI
     impl_body.push_str("        #[cfg(feature = \"pinocchio\")]\n        {\n");
     impl_body.push_str(&pinocchio_data_code);
-    impl_body.push_str("            let mut metas_arr = [const { core::mem::MaybeUninit::<crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount>::uninit() }; 32];\n");
-    impl_body.push_str("            let mut idx = 0;\n");
+    let handle_exprs = declared_handle_exprs(&declared);
+    let slots = match list_max {
+        Some(max) => {
+            let above_declared = if count == 0 {
+                String::new()
+            } else {
+                format!(" - {count}")
+            };
+            impl_body.push_str(&format!(
+                "            const SLOTS: usize = crate::sdk_core_cpi::cpi::cpi_account_slots({count}, {max});\n\
+                 \x20           if remaining_accounts.len() > SLOTS{above_declared} {{\n\
+                 \x20               return Err(crate::sdk_core_cpi::NaclacError::TooManyCpiAccounts.into());\n\
+                 \x20           }}\n"
+            ));
+            "SLOTS".to_string()
+        }
+        None => count.to_string(),
+    };
+    let sends_accounts = count > 0 || list_max.is_some();
+    if sends_accounts {
+        impl_body.push_str(&format!("            let mut metas_arr = [const {{ core::mem::MaybeUninit::<crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount>::uninit() }}; {slots}];\n"));
+        impl_body.push_str("            let mut idx = 0;\n");
+    }
     if has_optional_accounts {
         impl_body.push_str("            let __cpi_self_handle: crate::sdk_core_cpi::CpiHandle = crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(self);\n");
     }
     for meta in &pinocchio_metas {
         impl_body.push_str(&format!("{}\n", meta));
     }
-    impl_body.push_str(&force(
+    let pinocchio_remaining_metas = force(
         "            for (acc, is_writable, is_signer) in remaining_accounts {\n\
-         \x20               if idx >= 32 { break; }\n\
          \x20               let meta = if *is_writable {\n\
          \x20                   if *is_signer {\n\
          \x20                       crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount::writable_signer(acc.view.address())\n\
@@ -482,66 +536,55 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
          \x20               };\n\
          \x20               metas_arr[idx].write(meta);\n\
          \x20               idx += 1;\n\
-         \x20           }\n"
-    ));
+         \x20           }\n",
+    );
+    if list_max.is_some() {
+        impl_body.push_str(&pinocchio_remaining_metas);
+    }
+    if sends_accounts {
+        impl_body.push_str("            let account_metas = unsafe { core::slice::from_raw_parts(metas_arr.as_ptr() as *const crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount, idx) };\n");
+    } else {
+        impl_body.push_str("            let account_metas: &[crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount] = &[];\n");
+    }
     impl_body.push_str(
-        "            let account_metas = unsafe { core::slice::from_raw_parts(metas_arr.as_ptr() as *const crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount, idx) };\n\
-         \x20           let program_id_address = self.address();\n\
+        "            let program_id_address = self.address();\n\
          \x20           let instruction = crate::sdk_core_cpi::pinocchio::instruction::InstructionView {\n\
          \x20               program_id: program_id_address.as_address(),\n\
          \x20               accounts: account_metas,\n\
          \x20               data: ix_data,\n\
          \x20           };\n"
     );
-    impl_body.push_str("            let mut handles_arr = [const { core::mem::MaybeUninit::<crate::sdk_core_cpi::CpiHandle>::uninit() }; 32];\n");
-    impl_body.push_str("            let mut h_idx = 0;\n");
-    for acc in &declared {
-        let acc_snake = heck::AsSnakeCase(&acc.name).to_string();
-        let is_writable = acc.writable;
-        if acc.optional.unwrap_or(false) {
-            // Must stay positionally aligned with the metas array above: a
-            // slot written there (real or sentinel) always needs a matching
-            // handle here, so a `None` still writes one — the target
-            // program's own handle (`self`), matching the sentinel address.
-            if is_writable {
-                impl_body.push_str(&format!(
-                    "            handles_arr[h_idx].write(accounts.{}.map(crate::sdk_core_cpi::CpiHandle::from).unwrap_or_else(|| crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(self)));\n",
-                    acc_snake
-                ));
-            } else {
-                impl_body.push_str(&format!(
-                    "            handles_arr[h_idx].write(accounts.{}.unwrap_or_else(|| crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(self)));\n",
-                    acc_snake
-                ));
-            }
-            impl_body.push_str("            h_idx += 1;\n");
-        } else {
-            if is_writable {
-                impl_body.push_str(&format!(
-                    "            handles_arr[h_idx].write(crate::sdk_core_cpi::CpiHandle::from(accounts.{}));\n",
-                    acc_snake
-                ));
-            } else {
-                impl_body.push_str(&format!(
-                    "            handles_arr[h_idx].write(accounts.{});\n",
-                    acc_snake
-                ));
-            }
-            impl_body.push_str("            h_idx += 1;\n");
-        }
+    if sends_accounts {
+        impl_body.push_str(&format!("            let mut handles_arr = [const {{ core::mem::MaybeUninit::<crate::sdk_core_cpi::CpiHandle>::uninit() }}; {slots}];\n"));
+        impl_body.push_str("            let mut h_idx = 0;\n");
     }
-    impl_body.push_str(
-        "            for (acc, _, _) in remaining_accounts {\n\
-         \x20               if h_idx >= 32 { break; }\n\
-         \x20               handles_arr[h_idx].write(crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(acc));\n\
-         \x20               h_idx += 1;\n\
-         \x20           }\n"
-    );
-    impl_body.push_str("            let account_handles = unsafe { core::slice::from_raw_parts(handles_arr.as_ptr() as *const crate::sdk_core_cpi::CpiHandle, h_idx) };\n");
-    impl_body.push_str(
-        "            crate::sdk_core_cpi::cpi::invoke_signed_pinocchio_paired(&instruction, account_handles, signer_seeds)\n\
-         \x20       }\n"
-    );
+    // One handle per meta above, in the same order.
+    for handle in &handle_exprs {
+        impl_body.push_str(&format!(
+            "            handles_arr[h_idx].write({handle});\n"
+        ));
+        impl_body.push_str("            h_idx += 1;\n");
+    }
+    if list_max.is_some() {
+        impl_body.push_str(
+            "            for (acc, _, _) in remaining_accounts {\n\
+             \x20               handles_arr[h_idx].write(crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(acc));\n\
+             \x20               h_idx += 1;\n\
+             \x20           }\n",
+        );
+    }
+    if sends_accounts {
+        impl_body.push_str("            let account_handles = unsafe { core::slice::from_raw_parts(handles_arr.as_ptr() as *const crate::sdk_core_cpi::CpiHandle, h_idx) };\n");
+    } else {
+        impl_body.push_str(
+            "            let account_handles: &[crate::sdk_core_cpi::CpiHandle] = &[];\n",
+        );
+    }
+    let bound = cpi_bound_expr(count, list_max.unwrap_or(0));
+    impl_body.push_str(&format!(
+        "            crate::sdk_core_cpi::cpi::invoke_signed_pinocchio_paired_with_bounds::<{{ {bound} }}>(&instruction, account_handles, signer_seeds)\n\
+         \x20       }}\n"
+    ));
 
     // Solana CPI
     impl_body.push_str("        #[cfg(feature = \"solana\")]\n        {\n");
@@ -571,25 +614,29 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
             method, address_expr, is_signer
         ));
     }
+    let mutable = if list_max.is_some() { "mut " } else { "" };
     if all_metas.is_empty() {
-        impl_body
-            .push_str("            let mut account_metas = crate::sdk_core_cpi::Vec::new();\n");
+        impl_body.push_str(&format!(
+            "            let {mutable}account_metas = crate::sdk_core_cpi::Vec::new();\n"
+        ));
     } else {
         impl_body.push_str(&format!(
-            "            let mut account_metas = crate::sdk_core_cpi::vec![\n                {},\n            ];\n",
+            "            let {mutable}account_metas = crate::sdk_core_cpi::vec![\n                {},\n            ];\n",
             all_metas.join(",\n                ")
         ));
     }
-    impl_body.push_str(&force(
-        "            for (acc, is_writable, is_signer) in remaining_accounts {\n\
-         \x20               let meta = if *is_writable {\n\
-         \x20                   ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), *is_signer)\n\
-         \x20               } else {\n\
-         \x20                   ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), *is_signer)\n\
-         \x20               };\n\
-         \x20               account_metas.push(meta);\n\
-         \x20           }\n"
-    ));
+    if list_max.is_some() {
+        impl_body.push_str(&force(
+            "            for (acc, is_writable, is_signer) in remaining_accounts {\n\
+             \x20               let meta = if *is_writable {\n\
+             \x20                   ::naclac_lang::solana_instruction::AccountMeta::new(acc.address(), *is_signer)\n\
+             \x20               } else {\n\
+             \x20                   ::naclac_lang::solana_instruction::AccountMeta::new_readonly(acc.address(), *is_signer)\n\
+             \x20               };\n\
+             \x20               account_metas.push(meta);\n\
+             \x20           }\n",
+        ));
+    }
     impl_body.push_str(
         "            let instruction = ::naclac_lang::solana_instruction::Instruction {\n\
          \x20               program_id: self.address(),\n\
@@ -597,55 +644,20 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
          \x20               data: ix_data,\n\
          \x20           };\n",
     );
-    impl_body.push_str("            let mut handles_arr = [const { core::mem::MaybeUninit::<crate::sdk_core_cpi::CpiHandle>::uninit() }; 32];\n");
-    impl_body.push_str("            let mut h_idx = 0;\n");
-    for acc in &declared {
-        let acc_snake = heck::AsSnakeCase(&acc.name).to_string();
-        let is_writable = acc.writable;
-        if acc.optional.unwrap_or(false) {
-            // Must stay positionally aligned with the metas array above: a
-            // slot written there (real or sentinel) always needs a matching
-            // handle here, so a `None` still writes one — the target
-            // program's own handle (`self`), matching the sentinel address.
-            if is_writable {
-                impl_body.push_str(&format!(
-                    "            handles_arr[h_idx].write(accounts.{}.map(crate::sdk_core_cpi::CpiHandle::from).unwrap_or_else(|| crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(self)));\n",
-                    acc_snake
-                ));
-            } else {
-                impl_body.push_str(&format!(
-                    "            handles_arr[h_idx].write(accounts.{}.unwrap_or_else(|| crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(self)));\n",
-                    acc_snake
-                ));
-            }
-            impl_body.push_str("            h_idx += 1;\n");
-        } else {
-            if is_writable {
-                impl_body.push_str(&format!(
-                    "            handles_arr[h_idx].write(crate::sdk_core_cpi::CpiHandle::from(accounts.{}));\n",
-                    acc_snake
-                ));
-            } else {
-                impl_body.push_str(&format!(
-                    "            handles_arr[h_idx].write(accounts.{});\n",
-                    acc_snake
-                ));
-            }
-            impl_body.push_str("            h_idx += 1;\n");
-        }
+    let declared_handles = handle_exprs.join(", ");
+    if let Some(max) = list_max {
+        let bound = cpi_bound_expr(count, max);
+        impl_body.push_str(&format!(
+            "            let listed = remaining_accounts.iter().map(|(acc, _, _)| crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(acc));\n\
+             \x20           crate::sdk_core_cpi::cpi::invoke_signed_listed::<{{ {bound} }}>(&instruction, &[{declared_handles}], listed, signer_seeds)\n\
+             \x20       }}\n"
+        ));
+    } else {
+        impl_body.push_str(&format!(
+            "            crate::sdk_core_cpi::cpi::invoke_signed(&instruction, &[{declared_handles}], signer_seeds)\n\
+             \x20       }}\n"
+        ));
     }
-    impl_body.push_str(
-        "            for (acc, _, _) in remaining_accounts {\n\
-         \x20               if h_idx >= 32 { break; }\n\
-         \x20               handles_arr[h_idx].write(crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(acc));\n\
-         \x20               h_idx += 1;\n\
-         \x20           }\n"
-    );
-    impl_body.push_str("            let account_handles = unsafe { core::slice::from_raw_parts(handles_arr.as_ptr() as *const crate::sdk_core_cpi::CpiHandle, h_idx) };\n");
-    impl_body.push_str(
-        "            crate::sdk_core_cpi::cpi::invoke_signed(&instruction, account_handles, signer_seeds)\n\
-         \x20       }\n"
-    );
 
     cpi_content.push_str(&impl_body);
     cpi_content.push_str("    }\n\n");
@@ -682,9 +694,7 @@ fn fixed_size_signed_fn(
 ) -> String {
     const META: &str = "crate::sdk_core_cpi::pinocchio::instruction::InstructionAccount";
     let mut metas = Vec::new();
-    let mut handles = Vec::new();
     for (index, acc) in declared.iter().enumerate() {
-        let acc_snake = heck::AsSnakeCase(&acc.name).to_string();
         let method = match (acc.writable, acc.signer) {
             (true, true) => "writable_signer",
             (true, false) => "writable",
@@ -694,23 +704,17 @@ fn fixed_size_signed_fn(
         metas.push(format!(
             "{META}::{method}(handles[{index}].info.view.address())"
         ));
-        if acc.optional.unwrap_or(false) {
-            handles.push(if acc.writable {
-                format!("accounts.{acc_snake}.map(crate::sdk_core_cpi::CpiHandle::from).unwrap_or_else(|| crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(self))")
-            } else {
-                format!("accounts.{acc_snake}.unwrap_or_else(|| crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(self))")
-            });
-        } else {
-            handles.push(if acc.writable {
-                format!("crate::sdk_core_cpi::CpiHandle::from(accounts.{acc_snake})")
-            } else {
-                format!("accounts.{acc_snake}")
-            });
-        }
     }
+    let handles = declared_handle_exprs(declared);
     let count = declared.len();
+    let bound = cpi_bound_expr(count, 0);
+    let inline_never = if count > INLINABLE_ACCOUNTS {
+        "    #[inline(never)]\n"
+    } else {
+        ""
+    };
     format!(
-        "    fn {ix_snake}_signed<'a>(\n\
+        "{inline_never}    fn {ix_snake}_signed<'a>(\n\
          \x20       &self,\n\
          \x20       {params}\n\
          \x20   ) -> crate::sdk_core_cpi::Result<()> {{\n\
@@ -722,7 +726,7 @@ fn fixed_size_signed_fn(
          \x20           let handles: [crate::sdk_core_cpi::CpiHandle; {count}] = [{handles}];\n\
          \x20           let metas: [{META}; {count}] = [{metas}];\n\
          \x20           let instruction = crate::sdk_core_cpi::pinocchio::instruction::InstructionView {{ program_id: __cpi_self_handle.info.view.address(), accounts: &metas, data: ix_data }};\n\
-         \x20           crate::sdk_core_cpi::cpi::invoke_signed_pinocchio_paired(&instruction, &handles, signer_seeds)\n\
+         \x20           crate::sdk_core_cpi::cpi::invoke_signed_pinocchio_paired_with_bounds::<{{ {bound} }}>(&instruction, &handles, signer_seeds)\n\
          \x20       }}\n\
          \x20       #[cfg(feature = \"solana\")]\n\
          \x20       {{\n\
@@ -798,6 +802,46 @@ mod tests {
         assert!(code.contains("if *is_signer {"), "{code}");
         assert!(!code.contains("|| false"), "{code}");
         assert!(!code.contains("pub bets:"), "{code}");
+    }
+
+    #[test]
+    fn the_arrays_of_a_list_call_hold_the_declared_accounts_and_the_list() {
+        let code = generated_with_account_list(json!([
+            { "name": "payer", "signer": true },
+            { "name": "bets", "remaining": { "max": 70 } }
+        ]));
+        assert!(
+            code.contains("const SLOTS: usize = crate::sdk_core_cpi::cpi::cpi_account_slots(1, 70);"),
+            "{code}"
+        );
+        assert!(
+            code.contains("if remaining_accounts.len() > SLOTS - 1 {"),
+            "{code}"
+        );
+        assert_eq!(code.matches("uninit() }; SLOTS];").count(), 2, "{code}");
+        assert!(!code.contains("break;"), "{code}");
+        assert!(
+            code.contains("#[inline(never)]\n    fn batch_with_remaining_accounts"),
+            "{code}"
+        );
+        assert!(
+            code.contains(
+                "invoke_signed_listed::<{ crate::sdk_core_cpi::cpi::cpi_account_bound(1, 70) }>("
+            ),
+            "{code}"
+        );
+    }
+
+    #[test]
+    fn a_call_without_a_list_refuses_extra_accounts_and_sizes_its_arrays_exactly() {
+        let code = generated_with_accounts();
+        assert!(
+            code.contains("if !remaining_accounts.is_empty() {"),
+            "{code}"
+        );
+        assert!(!code.contains("in remaining_accounts {"), "{code}");
+        assert_eq!(code.matches("uninit() }; 4];").count(), 2, "{code}");
+        assert!(!code.contains("#[inline(never)]"), "{code}");
     }
 
     #[test]
@@ -971,7 +1015,12 @@ mod tests {
             "{block}"
         );
         assert_eq!(metas, handles, "{block}");
-        assert!(block.contains("invoke_signed_pinocchio_paired("), "{block}");
+        assert!(
+            block.contains(
+                "invoke_signed_pinocchio_paired_with_bounds::<{ crate::sdk_core_cpi::cpi::cpi_account_bound(4, 0) }>("
+            ),
+            "{block}"
+        );
         assert!(
             !block.contains("invoke_signed_pinocchio_handles("),
             "{block}"
@@ -1035,7 +1084,7 @@ mod tests {
         );
         assert!(body.contains("; 4] = ["), "{body}");
         assert!(
-            body.contains("invoke_signed_pinocchio_paired(&instruction, &handles, signer_seeds)"),
+            body.contains("cpi_account_bound(4, 0) }>(&instruction, &handles, signer_seeds)"),
             "{body}"
         );
         let pinocchio_part = &body[..body.find("#[cfg(feature = \"solana\")]").expect("solana")];

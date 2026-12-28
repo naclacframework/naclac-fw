@@ -23,7 +23,7 @@ pub use {
     account_meta::AccountMeta,
     data_buffer::CpiDataBuffer,
     heap_buffer::CpiHeapBuffer,
-    limits::{cpi_account_count_fits, MAX_CPI_ACCOUNTS},
+    limits::{cpi_account_bound, cpi_account_count_fits, cpi_account_slots, MAX_CPI_ACCOUNTS},
     signer::{CpiSigner, SignerSeeds},
 };
 
@@ -34,13 +34,15 @@ pub use heap_buffer::{wincode_cpi_data, wincode_cpi_data_with_tail};
 pub use self::pinocchio::{
     invoke_pinocchio, invoke_pinocchio_unchecked, invoke_signed_pinocchio,
     invoke_signed_pinocchio_handles, invoke_signed_pinocchio_handles_unchecked,
+    invoke_signed_pinocchio_handles_with_bounds, invoke_signed_pinocchio_listed,
     invoke_signed_pinocchio_paired, invoke_signed_pinocchio_paired_array,
-    invoke_signed_pinocchio_paired_array_builtin, invoke_signed_pinocchio_unchecked,
+    invoke_signed_pinocchio_paired_array_builtin, invoke_signed_pinocchio_paired_with_bounds,
+    invoke_signed_pinocchio_unchecked,
 };
 
 #[cfg(not(feature = "pinocchio"))]
 pub use solana::{
-    invoke, invoke_signed, invoke_signed_paired, invoke_signed_paired_slice,
+    invoke, invoke_signed, invoke_signed_listed, invoke_signed_paired, invoke_signed_paired_slice,
     invoke_signed_unchecked, invoke_unchecked, CpiAccount, MAX_PAIRED_ACCOUNTS,
 };
 

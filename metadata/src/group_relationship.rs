@@ -34,8 +34,8 @@
 //! existing `naclac-core` trait method) already does without consuming the
 //! `CpiHandleMut`. On
 //! `pinocchio` the account list is capped at `MAX_CPI_ACCOUNTS` (the
-//! framework's own existing CPI-account-array bound) and built as a
-//! stack array — see `invoke_group_relationship_pinocchio`.
+//! framework's own existing CPI-account bound) — see
+//! `invoke_group_relationship_pinocchio`.
 
 use crate::prelude::*;
 
@@ -55,9 +55,9 @@ pub struct GroupRelationshipAccounts<'a> {
 /// discriminator and whether `pubkey_arg_data` (the redundant
 /// cross-validation list some of the six carry) is written. `items` is
 /// capped at `MAX_CPI_ACCOUNTS - 4` (the fixed accounts) — no real
-/// protocol maximum exists, but that's the real ceiling this crate's own
-/// zero-heap CPI array can hold either way.
+/// protocol maximum exists, but that's the ceiling of one pinocchio CPI.
 #[cfg(feature = "pinocchio")]
+#[inline(never)]
 fn invoke_group_relationship_pinocchio(
     program: CpiHandle<'_>,
     accounts: GroupRelationshipAccounts<'_>,
@@ -86,49 +86,20 @@ fn invoke_group_relationship_pinocchio(
     let authority_is_some = accounts.authority.is_some();
     let authority_handle = accounts.authority.unwrap_or(program);
 
-    // Fixed-capacity, zero-heap account arrays — see `execute.rs`'s
-    // `execute_signed` for the same pattern and why the placeholder fill
-    // value is never actually read.
-    let mut ix_accounts: [::pinocchio::instruction::InstructionAccount<'_>; MAX_CPI_ACCOUNTS] =
-        core::array::from_fn(|_| {
-            ::pinocchio::instruction::InstructionAccount::readonly(program.info.view.address())
-        });
-    ix_accounts[0] =
-        ::pinocchio::instruction::InstructionAccount::writable(group_handle.info.view.address());
-    ix_accounts[1] = ::pinocchio::instruction::InstructionAccount::writable_signer(
-        payer_handle.info.view.address(),
-    );
-    ix_accounts[2] = if authority_is_some {
-        ::pinocchio::instruction::InstructionAccount::readonly_signer(
-            authority_handle.info.view.address(),
-        )
-    } else {
-        ::pinocchio::instruction::InstructionAccount::readonly(authority_handle.info.view.address())
-    };
-    ix_accounts[3] = ::pinocchio::instruction::InstructionAccount::readonly(
-        accounts.system_program.info.view.address(),
-    );
-    for (i, item) in items.iter().enumerate() {
-        ix_accounts[FIXED_ACCOUNTS + i] =
-            ::pinocchio::instruction::InstructionAccount::writable(item.info.view.address());
-    }
-    let total = FIXED_ACCOUNTS + items.len();
-
-    let instruction = ::pinocchio::instruction::InstructionView {
-        program_id: program.info.view.address(),
-        accounts: &ix_accounts[..total],
-        data: data.as_slice(),
-    };
-
-    let mut handles = [program; MAX_CPI_ACCOUNTS];
-    handles[0] = group_handle;
-    handles[1] = payer_handle;
-    handles[2] = authority_handle;
-    handles[3] = accounts.system_program;
-    for (i, item) in items.iter().enumerate() {
-        handles[FIXED_ACCOUNTS + i] = item.as_handle();
-    }
-    crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles[..total], signer_seeds)
+    // Each handle with whether it is sent writable and as a signer.
+    let fixed: [(CpiHandle<'_>, bool, bool); FIXED_ACCOUNTS] = [
+        (group_handle, true, false),
+        (payer_handle, true, true),
+        (authority_handle, false, authority_is_some),
+        (accounts.system_program, false, false),
+    ];
+    let writable_items = items.iter().map(|item| (item.as_handle(), true, false));
+    crate::cpi::invoke_signed_pinocchio_listed(
+        &program,
+        fixed.into_iter().chain(writable_items),
+        data.as_slice(),
+        signer_seeds,
+    )
 }
 
 /// `solana`-only: builds the raw `Instruction` shared by all six functions

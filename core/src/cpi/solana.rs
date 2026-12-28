@@ -26,6 +26,39 @@ pub fn invoke_signed(
     unsafe { invoke_signed_unchecked(instruction, account_handles, signers) }
 }
 
+/// [`invoke_signed`] with `declared` followed by `listed`. The handles are on the stack when
+/// they number at most `SLOTS`, and on the heap otherwise.
+#[inline(never)]
+pub fn invoke_signed_listed<'a, const SLOTS: usize>(
+    instruction: &solana_instruction::Instruction,
+    declared: &[crate::prelude::CpiHandle<'a>],
+    listed: impl ExactSizeIterator<Item = crate::prelude::CpiHandle<'a>>,
+    signers: &[CpiSigner<'_, '_>],
+) -> crate::prelude::Result<()> {
+    let count = declared.len().saturating_add(listed.len());
+    let handles = declared.iter().copied().chain(listed);
+    if count > SLOTS {
+        let handles: crate::prelude::Vec<_> = handles.collect();
+        return invoke_signed(instruction, &handles, signers);
+    }
+
+    let mut slots =
+        [const { core::mem::MaybeUninit::<crate::prelude::CpiHandle<'a>>::uninit() }; SLOTS];
+    let mut written = 0;
+    slots.iter_mut().zip(handles).for_each(|(slot, handle)| {
+        slot.write(handle);
+        written += 1;
+    });
+    // SAFETY: the closure above wrote the first `written` slots.
+    let handles = unsafe {
+        core::slice::from_raw_parts(
+            slots.as_ptr() as *const crate::prelude::CpiHandle<'a>,
+            written,
+        )
+    };
+    invoke_signed(instruction, handles, signers)
+}
+
 /// [`invoke`] without the borrow checks.
 ///
 /// # Safety

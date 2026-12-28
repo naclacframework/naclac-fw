@@ -22,4 +22,8 @@ pub mod cpi_callee {
     pub fn record_tail(ctx: Context<RecordTail>, tag: u64, payload: &[u8]) -> Result {
         record_tail::record_tail(ctx, tag, payload)
     }
+
+    pub fn record_list(ctx: Context<RecordList>) -> Result {
+        record_list::record_list(ctx)
+    }
 }

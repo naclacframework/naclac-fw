@@ -15,16 +15,20 @@ use {
         mem::size_of,
         slice::{from_raw_parts, from_raw_parts_mut},
     },
-    solana_account_info::{AccountInfo, MAX_PERMITTED_DATA_INCREASE},
+    solana_account_info::AccountInfo,
     solana_address::Address,
 };
 
 #[cfg(not(feature = "account-walk"))]
-use {crate::cursor::list_start, core::num::NonZeroUsize};
+use crate::cursor::list_start;
 
 #[cfg(feature = "account-walk")]
 use crate::cursor::NON_DUP_MARKER;
 
+#[cfg(any(feature = "account-walk", kani, test))]
+use solana_account_info::MAX_PERMITTED_DATA_INCREASE;
+
+#[cfg(any(feature = "account-walk", kani, test))]
 const BPF_ALIGN_OF_U128: usize = 8;
 
 /// Where each part of a non-duplicate record starts.
@@ -40,21 +44,11 @@ const DATA: usize = DATA_LEN + size_of::<u64>();
 
 /// The bytes a non-duplicate record with `data_len` bytes of data takes: its header, the data, the
 /// room to grow and the rent epoch, up to the next aligned record.
+#[cfg(any(feature = "account-walk", kani))]
 #[inline(always)]
 fn record_len(data_len: usize) -> usize {
     let unpadded = (DATA + MAX_PERMITTED_DATA_INCREASE + size_of::<u64>()).wrapping_add(data_len);
     unpadded.wrapping_add(unpadded.wrapping_neg() & (BPF_ALIGN_OF_U128 - 1))
-}
-
-/// The start of the record after `record`.
-///
-/// # Safety
-///
-/// `record` must be a non-duplicate record in an 8-byte-aligned input buffer.
-#[inline(always)]
-unsafe fn next_record(record: *mut u8) -> *mut u8 {
-    let data_len = *(record.add(DATA_LEN) as *const u64) as usize;
-    record.add(record_len(data_len))
 }
 
 /// Reads one account, and keeps its original data length for the reallocation limit checks.
@@ -78,28 +72,8 @@ unsafe fn read_account<'a>(record: *mut u8) -> AccountInfo<'a> {
     )
 }
 
-/// Writes the account of a repeat, sharing the lamports and data of the one in slot `earlier`, and
-/// records the pair.
-///
-/// # Safety
-///
-/// Every slot of `accounts` before `slot` must be written, `slot` must be in its allocation, and
-/// `earlier` must be below `slot`.
-#[inline(always)]
-unsafe fn write_repeat(
-    accounts: *mut AccountInfo<'_>,
-    slot: usize,
-    earlier: u8,
-    duplicates: &mut Option<DuplicateSlots>,
-) {
-    let original = (*accounts.add(earlier as usize)).clone();
-    accounts.add(slot).write(original);
-    duplicates
-        .get_or_insert_with(DuplicateSlots::default)
-        .record(slot as u8, earlier);
-}
-
 /// Drops the repeats of the program id, which stand for absent optional accounts.
+#[cfg(feature = "account-walk")]
 #[inline(always)]
 fn forget_program_repeats(
     duplicates: &mut Option<DuplicateSlots>,
@@ -127,7 +101,7 @@ pub type Deserialized<'a> = (
 );
 
 /// Parses the accounts, instruction data and program id, returning `None` if the account count
-/// exceeds [`MAX_ACCOUNT_ENTRIES`] or a duplicate marker does not name an earlier slot. Excludes
+/// exceeds [`MAX_ACCOUNT_ENTRIES`] or a repeat's entry does not match an earlier one. Excludes
 /// program-id sentinel repeats.
 ///
 /// The accounts are found through the runtime's list (SIMD-0449). A repeat's entry is the address
@@ -161,20 +135,21 @@ pub unsafe fn deserialize<'a>(input: *mut u8, ix_data: *const u8) -> Option<Dese
             // SAFETY: `account` is the slot of `entry`, below the capacity and unwritten.
             account.write(read_account(record));
             last = record;
-            entry = entry.add(1);
-            account = account.add(1);
         } else {
-            let first = entry.offset_from(list) as usize;
+            let slot = entry.offset_from(list) as usize;
             let slots = accounts.as_mut_ptr();
-            // SAFETY: slots `0..first` are written, and slot 0 is never a repeat.
-            let next = write_repeats(list, slots, first, num_accounts, &mut duplicates)?;
-            entry = list.add(next.get());
-            account = slots.add(next.get());
+            // SAFETY: slots `0..slot` are written, and slot 0 is never a repeat.
+            if !write_repeat(list, slots, slot, program_id, &mut duplicates) {
+                // Leaked, so that no drop code is linked: the exit discards all memory.
+                core::mem::forget(accounts);
+                return None;
+            }
         }
+        entry = entry.add(1);
+        account = account.add(1);
     }
     // SAFETY: all `num_accounts` slots were written above.
     accounts.set_len(num_accounts);
-    forget_program_repeats(&mut duplicates, &accounts, program_id);
 
     Some((
         program_id,
@@ -184,37 +159,41 @@ pub unsafe fn deserialize<'a>(input: *mut u8, ix_data: *const u8) -> Option<Dese
     ))
 }
 
-/// Writes the run of repeats that starts at slot `first`, and returns the slot after it, or `None`
-/// where a marker does not name an earlier slot. The records of a run follow the record of the
-/// account before it, eight bytes each, and each starts with its earlier slot.
+/// Writes the account of the repeat in `slot`, sharing the lamports and data of its first
+/// occurrence, and records the pair unless the account is the program id, which stands for an
+/// absent optional account. Returns `false` where no earlier entry matches.
 ///
 /// # Safety
 ///
-/// `list` must hold `count` entries, `accounts` must have room for as many with slots `0..first`
-/// written, and slot `first` must be a repeat and slot `first - 1` a first occurrence.
+/// `list` must hold an entry for `slot` and every slot before it, and `accounts` must have room
+/// for as many, with slots `0..slot` written.
 #[cfg(not(feature = "account-walk"))]
 #[cold]
 #[inline(never)]
-unsafe fn write_repeats(
+unsafe fn write_repeat(
     list: *const *mut u8,
     accounts: *mut AccountInfo<'_>,
-    first: usize,
-    count: usize,
+    slot: usize,
+    program_id: &Address,
     duplicates: &mut Option<DuplicateSlots>,
-) -> Option<NonZeroUsize> {
-    let last = *list.add(first).sub(1);
-    let mut marker = next_record(last);
-    let mut slot = first;
-    while slot < count && (*list.add(slot)).addr() <= last.addr() {
-        let earlier = *marker;
-        if earlier as usize >= slot {
-            return None;
-        }
-        write_repeat(accounts, slot, earlier, duplicates);
-        marker = marker.add(size_of::<u64>());
-        slot = slot.wrapping_add(1);
+) -> bool {
+    let record = *list.add(slot);
+    let mut earlier = 0usize;
+    // Ends at `slot` at the latest, whose entry is `record`.
+    while *list.add(earlier) != record {
+        earlier = earlier.wrapping_add(1);
     }
-    NonZeroUsize::new(slot)
+    if earlier == slot {
+        return false;
+    }
+    let original = (*accounts.add(earlier)).clone();
+    if original.key != program_id {
+        duplicates
+            .get_or_insert_with(DuplicateSlots::default)
+            .record(slot as u8, earlier as u8);
+    }
+    accounts.add(slot).write(original);
+    true
 }
 
 /// Parses the accounts, instruction data and program id, returning `None` if the account count
@@ -243,13 +222,20 @@ pub unsafe fn deserialize<'a>(input: *mut u8, _ix_data: *const u8) -> Option<Des
         if marker == NON_DUP_MARKER {
             // SAFETY: `slot < num_accounts <= capacity`, and it is unwritten.
             slots.add(slot).write(read_account(record));
-            record = next_record(record);
+            let data_len = *(record.add(DATA_LEN) as *const u64) as usize;
+            record = record.add(record_len(data_len));
         } else {
             if marker as usize >= slot {
+                // Leaked, so that no drop code is linked: the exit discards all memory.
+                core::mem::forget(accounts);
                 return None;
             }
             // SAFETY: slots `0..slot` are written, and `marker` is one of them.
-            write_repeat(slots, slot, marker, &mut duplicates);
+            let original = (*slots.add(marker as usize)).clone();
+            slots.add(slot).write(original);
+            duplicates
+                .get_or_insert_with(DuplicateSlots::default)
+                .record(slot as u8, marker);
             record = record.add(size_of::<u64>());
         }
     }

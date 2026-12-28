@@ -11,7 +11,7 @@ use {
             Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Pod, Result, Zeroable,
         },
         token::{
-            invoke::{send_counted, CheckedAmount, Role},
+            invoke::{send_with_tail, CheckedAmount},
             transfer_checked_data, TRANSFER_CHECKED_ROLES,
         },
     },
@@ -121,26 +121,11 @@ fn transfer_checked_with_hook_signed(
         accounts.to.into(),
         accounts.authority,
     ];
-    let mut metas = [(accounts.mint, Role::Readonly); MAX_CPI_ACCOUNTS];
-    let (base, extra) = metas.split_at_mut(4);
-    for (slot, account) in base
-        .iter_mut()
-        .zip(transfer.into_iter().zip(TRANSFER_CHECKED_ROLES))
-    {
-        *slot = account;
-    }
-    for (slot, account) in extra.iter_mut().zip(accounts.extra_accounts) {
-        let role = if account.can_write() {
-            Role::Writable
-        } else {
-            Role::Readonly
-        };
-        *slot = (*account, role);
-    }
-    send_counted(
+    send_with_tail(
         program,
-        &metas,
-        4 + accounts.extra_accounts.len(),
+        transfer,
+        TRANSFER_CHECKED_ROLES,
+        accounts.extra_accounts,
         &transfer_checked_data(CheckedAmount { amount, decimals }),
         signer_seeds,
     )

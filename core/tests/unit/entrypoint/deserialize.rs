@@ -330,6 +330,21 @@ fn a_repeat_is_read_behind_records_of_every_data_length() {
     }
 }
 
+#[cfg(not(feature = "account-walk"))]
+#[test]
+fn a_repeat_must_match_an_earlier_entry() {
+    let records = [
+        account(1, true, true, 1, b""),
+        account(2, true, true, 1, b""),
+    ];
+    let mut input = serialize(&records, &[], 0);
+    assert!(input.parse().is_some());
+    // The account count, which is before every record.
+    input.records[1] = 0;
+    assert!(input.parse().is_none());
+}
+
+#[cfg(feature = "account-walk")]
 #[test]
 fn a_second_record_repeats_only_the_first_account() {
     let records = [account(1, true, true, 1, b""), Record::Duplicate(0)];

@@ -169,88 +169,24 @@ pub fn execute_signed(
             return Err(NaclacError::TooManyCpiAccounts.into());
         }
 
-        // Fixed-capacity, zero-heap account arrays: every slot starts as a
-        // harmless placeholder (`program`'s own handle/address — the same
-        // "unused optional slot" convention used everywhere else in this
-        // crate), then the first `FIXED_ACCOUNTS + remaining_accounts.len()`
-        // slots are overwritten with real values before the array is sliced
-        // down to exactly that length, so no placeholder is ever read.
-        let mut ix_accounts: [::pinocchio::instruction::InstructionAccount<'_>; MAX_CPI_ACCOUNTS] =
-            core::array::from_fn(|_| {
-                ::pinocchio::instruction::InstructionAccount::readonly(program.info.view.address())
-            });
-        ix_accounts[0] = ::pinocchio::instruction::InstructionAccount::writable(
-            asset_handle.info.view.address(),
-        );
-        ix_accounts[1] = if collection_is_some {
-            ::pinocchio::instruction::InstructionAccount::writable(
-                collection_handle.info.view.address(),
-            )
-        } else {
-            ::pinocchio::instruction::InstructionAccount::readonly(
-                collection_handle.info.view.address(),
-            )
-        };
-        ix_accounts[2] = ::pinocchio::instruction::InstructionAccount::readonly(
-            accounts.asset_signer.info.view.address(),
-        );
-        ix_accounts[3] = if payer_is_signer {
-            ::pinocchio::instruction::InstructionAccount::writable_signer(
-                payer_handle.info.view.address(),
-            )
-        } else {
-            ::pinocchio::instruction::InstructionAccount::writable(payer_handle.info.view.address())
-        };
-        ix_accounts[4] = if authority_is_some {
-            ::pinocchio::instruction::InstructionAccount::readonly_signer(
-                authority_handle.info.view.address(),
-            )
-        } else {
-            ::pinocchio::instruction::InstructionAccount::readonly(
-                authority_handle.info.view.address(),
-            )
-        };
-        ix_accounts[5] = ::pinocchio::instruction::InstructionAccount::readonly(
-            accounts.system_program.info.view.address(),
-        );
-        ix_accounts[6] = ::pinocchio::instruction::InstructionAccount::readonly(
-            accounts.target_program.info.view.address(),
-        );
-        for (i, a) in remaining_accounts.iter().enumerate() {
-            ix_accounts[FIXED_ACCOUNTS + i] = match (a.is_writable, a.is_signer) {
-                (true, true) => ::pinocchio::instruction::InstructionAccount::writable_signer(
-                    a.handle.info.view.address(),
-                ),
-                (true, false) => ::pinocchio::instruction::InstructionAccount::writable(
-                    a.handle.info.view.address(),
-                ),
-                (false, true) => ::pinocchio::instruction::InstructionAccount::readonly_signer(
-                    a.handle.info.view.address(),
-                ),
-                (false, false) => ::pinocchio::instruction::InstructionAccount::readonly(
-                    a.handle.info.view.address(),
-                ),
-            };
-        }
-        let total = FIXED_ACCOUNTS + remaining_accounts.len();
-
-        let instruction = ::pinocchio::instruction::InstructionView {
-            program_id: program.info.view.address(),
-            accounts: &ix_accounts[..total],
-            data: &data,
-        };
-
-        let mut handles = [program; MAX_CPI_ACCOUNTS];
-        handles[0] = asset_handle;
-        handles[1] = collection_handle;
-        handles[2] = accounts.asset_signer;
-        handles[3] = payer_handle;
-        handles[4] = authority_handle;
-        handles[5] = accounts.system_program;
-        handles[6] = accounts.target_program;
-        for (i, a) in remaining_accounts.iter().enumerate() {
-            handles[FIXED_ACCOUNTS + i] = a.handle;
-        }
-        crate::cpi::invoke_signed_pinocchio_handles(&instruction, &handles[..total], signer_seeds)
+        // Each handle with whether it is sent writable and as a signer.
+        let fixed: [(CpiHandle<'_>, bool, bool); FIXED_ACCOUNTS] = [
+            (asset_handle, true, false),
+            (collection_handle, collection_is_some, false),
+            (accounts.asset_signer, false, false),
+            (payer_handle, true, payer_is_signer),
+            (authority_handle, false, authority_is_some),
+            (accounts.system_program, false, false),
+            (accounts.target_program, false, false),
+        ];
+        let remaining = remaining_accounts
+            .iter()
+            .map(|a| (a.handle, a.is_writable, a.is_signer));
+        crate::cpi::invoke_signed_pinocchio_listed(
+            &program,
+            fixed.into_iter().chain(remaining),
+            &data,
+            signer_seeds,
+        )
     }
 }

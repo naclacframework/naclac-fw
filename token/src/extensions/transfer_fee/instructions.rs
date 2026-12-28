@@ -11,7 +11,7 @@ use {
     },
 };
 
-/// Max source accounts per harvest/withdraw batch (keeps total accounts under the 32-account cap).
+/// Max source accounts per harvest/withdraw batch.
 pub const MAX_TRANSFER_FEE_SOURCE_ACCOUNTS: usize = 16;
 
 /// Params for `transfer_checked_with_fee(_signed)`. `fee` must match

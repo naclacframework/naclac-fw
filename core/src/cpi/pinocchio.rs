@@ -23,7 +23,22 @@ pub fn invoke_signed_pinocchio_handles(
     account_handles: &[crate::prelude::CpiHandle<'_>],
     signers: &[CpiSigner<'_, '_>],
 ) -> crate::prelude::Result<()> {
-    invoke_signed_indexed::<true>(instruction, account_handles, signers)
+    invoke_signed_indexed::<true, { crate::prelude::MAX_CPI_ACCOUNTS }>(
+        instruction,
+        account_handles,
+        signers,
+    )
+}
+
+/// [`invoke_signed_pinocchio_handles`] reserving stack room for `SLOTS` accounts instead of
+/// `MAX_CPI_ACCOUNTS`; a call with more fails.
+#[inline(never)]
+pub fn invoke_signed_pinocchio_handles_with_bounds<const SLOTS: usize>(
+    instruction: &::pinocchio::instruction::InstructionView,
+    account_handles: &[crate::prelude::CpiHandle<'_>],
+    signers: &[CpiSigner<'_, '_>],
+) -> crate::prelude::Result<()> {
+    invoke_signed_indexed::<true, SLOTS>(instruction, account_handles, signers)
 }
 
 /// Borrow-checked CPI skipping address matching; caller must ensure
@@ -34,19 +49,97 @@ pub fn invoke_signed_pinocchio_paired(
     account_handles: &[crate::prelude::CpiHandle<'_>],
     signers: &[CpiSigner<'_, '_>],
 ) -> crate::prelude::Result<()> {
-    invoke_signed_indexed::<false>(instruction, account_handles, signers)
+    invoke_signed_indexed::<false, { crate::prelude::MAX_CPI_ACCOUNTS }>(
+        instruction,
+        account_handles,
+        signers,
+    )
 }
 
-/// Borrow-checked CPI passing `account_handles[i]` as `instruction.accounts[i]`. With
-/// `MATCH_ADDRESSES` it fails with `InvalidArgument` where their addresses differ.
-#[inline(always)]
-fn invoke_signed_indexed<const MATCH_ADDRESSES: bool>(
+/// [`invoke_signed_pinocchio_paired`] reserving stack room for `SLOTS` accounts instead of
+/// `MAX_CPI_ACCOUNTS`; a call with more fails.
+#[inline(never)]
+pub fn invoke_signed_pinocchio_paired_with_bounds<const SLOTS: usize>(
     instruction: &::pinocchio::instruction::InstructionView,
     account_handles: &[crate::prelude::CpiHandle<'_>],
     signers: &[CpiSigner<'_, '_>],
 ) -> crate::prelude::Result<()> {
+    invoke_signed_indexed::<false, SLOTS>(instruction, account_handles, signers)
+}
+
+/// Borrow-checked CPI to `program` for a list whose length is known only at run time:
+/// `accounts` gives each handle with whether it is sent writable and as a signer. It fails
+/// past `MAX_CPI_ACCOUNTS`, and writes only the entries it sends.
+#[inline(never)]
+pub fn invoke_signed_pinocchio_listed<'a>(
+    program: &crate::prelude::CpiHandle<'_>,
+    accounts: impl Iterator<Item = (crate::prelude::CpiHandle<'a>, bool, bool)> + Clone,
+    data: &[u8],
+    signers: &[CpiSigner<'_, '_>],
+) -> crate::prelude::Result<()> {
+    let mut handles =
+        [const { core::mem::MaybeUninit::<crate::prelude::CpiHandle<'a>>::uninit() };
+            crate::prelude::MAX_CPI_ACCOUNTS];
+    let mut count = 0;
+    for (handle, _, _) in accounts.clone() {
+        let Some(slot) = handles.get_mut(count) else {
+            return Err(crate::prelude::NaclacError::TooManyCpiAccounts.into());
+        };
+        slot.write(handle);
+        count += 1;
+    }
+    // SAFETY: the loop above wrote the first `count` slots.
+    let handles = unsafe {
+        core::slice::from_raw_parts(
+            handles.as_ptr() as *const crate::prelude::CpiHandle<'a>,
+            count,
+        )
+    };
+
+    let mut metas =
+        [const { core::mem::MaybeUninit::<::pinocchio::instruction::InstructionAccount>::uninit() };
+            crate::prelude::MAX_CPI_ACCOUNTS];
+    let mut written = 0;
+    metas
+        .iter_mut()
+        .zip(handles)
+        .zip(accounts)
+        .for_each(|((slot, handle), (_, is_writable, is_signer))| {
+            slot.write(::pinocchio::instruction::InstructionAccount::new(
+                handle.info.view.address(),
+                is_writable,
+                is_signer,
+            ));
+            written += 1;
+        });
+    // SAFETY: the closure above wrote the first `written` slots.
+    let metas = unsafe {
+        core::slice::from_raw_parts(
+            metas.as_ptr() as *const ::pinocchio::instruction::InstructionAccount,
+            written,
+        )
+    };
+
+    let instruction = ::pinocchio::instruction::InstructionView {
+        program_id: program.info.view.address(),
+        accounts: metas,
+        data,
+    };
+    invoke_signed_pinocchio_paired(&instruction, handles, signers)
+}
+
+/// Borrow-checked CPI passing `account_handles[i]` as `instruction.accounts[i]`. With
+/// `MATCH_ADDRESSES` it fails with `InvalidArgument` where their addresses differ. Its array
+/// of `SLOTS` accounts is in the frame of the never-inlined function it is inlined into.
+#[inline(always)]
+fn invoke_signed_indexed<const MATCH_ADDRESSES: bool, const SLOTS: usize>(
+    instruction: &::pinocchio::instruction::InstructionView,
+    account_handles: &[crate::prelude::CpiHandle<'_>],
+    signers: &[CpiSigner<'_, '_>],
+) -> crate::prelude::Result<()> {
+    const { assert!(SLOTS <= crate::prelude::MAX_CPI_ACCOUNTS) };
     let accounts_len = instruction.accounts.len();
-    if accounts_len > crate::prelude::MAX_CPI_ACCOUNTS {
+    if accounts_len > SLOTS {
         return Err(crate::prelude::NaclacError::TooManyCpiAccounts.into());
     }
     if account_handles.len() < accounts_len {
@@ -54,8 +147,7 @@ fn invoke_signed_indexed<const MATCH_ADDRESSES: bool>(
     }
 
     let mut cpi_accounts_arr =
-        [const { core::mem::MaybeUninit::<::pinocchio::cpi::CpiAccount>::uninit() };
-            crate::prelude::MAX_CPI_ACCOUNTS];
+        [const { core::mem::MaybeUninit::<::pinocchio::cpi::CpiAccount>::uninit() }; SLOTS];
     let handles = &account_handles[..accounts_len];
     let slots = &mut cpi_accounts_arr[..accounts_len];
     for ((meta, handle), slot) in instruction
@@ -96,6 +188,7 @@ fn invoke_signed_indexed<const MATCH_ADDRESSES: bool>(
 }
 
 /// Fixed-size [`invoke_signed_pinocchio_paired`]; `accounts[i]` must match `handles[i]`.
+/// Takes at most 32 accounts, as it is inlined; use the slice form for more.
 #[inline(always)]
 pub fn invoke_signed_pinocchio_paired_array<const N: usize>(
     program: &crate::prelude::CpiHandle<'_>,
@@ -123,7 +216,7 @@ pub fn invoke_signed_pinocchio_paired_array_builtin<const N: usize>(
     data: &[u8],
     signers: &[CpiSigner<'_, '_>],
 ) -> crate::prelude::Result<()> {
-    const { assert!(N <= crate::prelude::MAX_CPI_ACCOUNTS) };
+    const { assert!(N <= super::limits::MAX_INLINE_CPI_ACCOUNTS) };
 
     let instruction = ::pinocchio::instruction::InstructionView {
         program_id,
@@ -225,6 +318,7 @@ pub unsafe fn invoke_signed_pinocchio_handles_unchecked(
 }
 
 /// Checked CPI from raw `AccountView`s instead of `CpiHandle`s.
+#[inline(never)]
 pub fn invoke_signed_pinocchio(
     instruction: &::pinocchio::instruction::InstructionView,
     unchecked_accounts: &[::pinocchio::AccountView],
@@ -243,6 +337,7 @@ pub fn invoke_signed_pinocchio(
 ///
 /// No writable account of the call may have its data borrowed while it runs: nothing here
 /// checks it.
+#[inline(never)]
 pub unsafe fn invoke_signed_pinocchio_unchecked(
     instruction: &::pinocchio::instruction::InstructionView,
     unchecked_accounts: &[::pinocchio::AccountView],

@@ -30,4 +30,8 @@ pub mod cpi_caller {
     pub fn call_record_tail(ctx: Context<CallRecordTail>, tag: u64, payload: &[u8]) -> Result {
         call_record_tail::call_record_tail(ctx, tag, payload)
     }
+
+    pub fn call_record_list(ctx: Context<CallRecordList>) -> Result {
+        call_record_list::call_record_list(ctx)
+    }
 }
