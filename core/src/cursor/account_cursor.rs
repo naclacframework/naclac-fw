@@ -45,10 +45,90 @@ unsafe fn next_record(account: *mut RuntimeAccount) -> *mut u8 {
 /// `program_id` must point at the 32-byte program id in the loader's input buffer.
 #[inline(always)]
 pub unsafe fn account_list(program_id: *const u8) -> *const AccountView {
-    const PAST_ID: usize = size_of::<crate::prelude::Address>() + BPF_ALIGN_OF_U128 - 1;
-    // Rounding the address itself costs fewer compute units than offsetting the pointer.
-    let address = program_id.expose_provenance().wrapping_add(PAST_ID) & !(BPF_ALIGN_OF_U128 - 1);
-    core::ptr::with_exposed_provenance(address)
+    super::list_start(program_id) as *const AccountView
+}
+
+/// The account list an instruction's cursor reads: the one the runtime passes, or, with the
+/// `account-walk` feature, one built here from the records. `SLOTS` is the most account entries
+/// any instruction of the program accepts.
+pub struct AccountList<const SLOTS: usize> {
+    #[cfg(feature = "account-walk")]
+    records: [core::mem::MaybeUninit<AccountView>; SLOTS],
+}
+
+impl<const SLOTS: usize> AccountList<SLOTS> {
+    #[inline(always)]
+    pub fn empty() -> Self {
+        Self {
+            #[cfg(feature = "account-walk")]
+            records: [core::mem::MaybeUninit::uninit(); SLOTS],
+        }
+    }
+
+    /// The instruction's list. A walked list holds the first `SLOTS` accounts only: an
+    /// instruction refuses a larger count before it reads any entry. It fails with
+    /// `AccountBorrowFailed` where a duplicate marker names no earlier account.
+    ///
+    /// # Safety
+    ///
+    /// `input`, `num_accounts` and `program_id` must be the running instruction's own, as the
+    /// loader placed them, with no account borrowed or resized yet. The list must not be read
+    /// after `self` is gone.
+    #[inline(always)]
+    pub unsafe fn get(
+        &mut self,
+        input: *mut u8,
+        num_accounts: usize,
+        program_id: *const u8,
+    ) -> Result<*const AccountView, crate::prelude::ProgramError> {
+        #[cfg(not(feature = "account-walk"))]
+        {
+            let _ = (input, num_accounts);
+            Ok(account_list(program_id))
+        }
+        #[cfg(feature = "account-walk")]
+        {
+            let _ = program_id;
+            let records = self.records.as_mut_ptr() as *mut AccountView;
+            walk_records(
+                input.add(size_of::<u64>()),
+                num_accounts.min(SLOTS),
+                records,
+            )?;
+            Ok(records)
+        }
+    }
+}
+
+/// Writes the list the runtime would pass for `count` records from `record` on: each account's
+/// record, a duplicate's being that of the account its marker names.
+///
+/// # Safety
+///
+/// `record` must be the first record of the loader's buffer, holding at least `count`, none of
+/// them borrowed or resized, and `list` must have room for `count` entries.
+#[cfg(feature = "account-walk")]
+unsafe fn walk_records(
+    mut record: *mut u8,
+    count: usize,
+    list: *mut AccountView,
+) -> Result<(), crate::prelude::ProgramError> {
+    for slot in 0..count {
+        let marker = *record;
+        let view = if marker == NON_DUP_MARKER {
+            let account = record as *mut RuntimeAccount;
+            record = next_record(account);
+            AccountView::new_unchecked(account)
+        } else {
+            if marker as usize >= slot {
+                return Err(crate::error::NaclacError::AccountBorrowFailed.err(slot));
+            }
+            record = record.add(size_of::<u64>());
+            *list.add(marker as usize)
+        };
+        list.add(slot).write(view);
+    }
+    Ok(())
 }
 
 /// Cursor over the runtime's list of accounts.
@@ -60,8 +140,8 @@ pub unsafe fn account_list(program_id: *const u8) -> *const AccountView {
 ///
 /// # Safety
 ///
-/// Must be built from the [`account_list`] of the running instruction, before any account is
-/// borrowed or resized, and not outlive the invocation.
+/// Must be built from the running instruction's [`AccountList`], before any account is borrowed or
+/// resized, and not outlive the invocation.
 pub struct AccountCursor {
     accounts: *const AccountView,
     /// The record of the last first occurrence, which is the highest so far. Null before any.

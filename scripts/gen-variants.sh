@@ -41,6 +41,8 @@
 # in the suite directory. `declare_id!` in the copied source is a placeholder that
 # `naclac build` replaces with the program's own keypair address.
 #
+# NACLAC_SUITE_FEATURES=account-walk builds every program with that feature.
+#
 # runtime: pinocchio | solana        layout: bytemuck | borsh | wincode
 # (borsh is available on the solana runtime only)
 
@@ -166,6 +168,13 @@ for i in "${!names[@]}"; do
       default_features_off=", default-features = false"
       ;;
     *) echo "gen-variants: $name: unknown runtime '$runtime'" >&2; exit 1 ;;
+  esac
+
+  feature_lines+=$'\n'"account-walk = [\"naclac-lang/account-walk\"]"
+  case ${NACLAC_SUITE_FEATURES:-} in
+    "") ;;
+    account-walk) default_list+=", \"account-walk\"" ;;
+    *) echo "gen-variants: NACLAC_SUITE_FEATURES takes only account-walk" >&2; exit 1 ;;
   esac
 
   lang_dep_features=""

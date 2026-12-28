@@ -1,7 +1,5 @@
-//! On a cluster that does not pass the runtime's account list (SIMD-0449), a pinocchio program
-//! must fail before it reads any account.
-
-#![cfg(not(feature = "solana"))]
+//! A cluster that does not pass the runtime's account list (SIMD-0449): a program fails before it
+//! reads any account, unless it was built with `account-walk`.
 
 use {
     litesvm::LiteSVM,
@@ -30,8 +28,8 @@ fn turn_the_account_list_off(provider: &NaclacProvider) {
     *svm = configured;
 }
 
-#[test]
-fn a_program_fails_on_a_cluster_without_the_account_list() {
+/// Creates one vault with the list and a second one after turning the list off.
+fn create_a_vault_without_the_list() -> Result<NaclacTransactionMetadata, NaclacClientError> {
     let payer = load_node_wallet().expect("Failed to load local Solana keypair");
     let provider = NaclacProvider::new("litesvm", payer).expect("Failed to construct NaclacProvider");
     let (vault_a, _) = get_vault_a_pda(&PROGRAM_ID);
@@ -48,17 +46,28 @@ fn a_program_fails_on_a_cluster_without_the_account_list() {
     .expect("init_vault_b should succeed with the account list");
 
     turn_the_account_list_off(&provider);
-    let result = build_init_vault_a(
+    build_init_vault_a(
         &provider,
         PROGRAM_ID,
         InitVaultAAccounts { payer, vault_a, system_program },
     )
-    .send_and_confirm();
-    match result {
+    .send_and_confirm()
+}
+
+#[cfg(not(feature = "account-walk"))]
+#[test]
+fn a_program_fails_on_a_cluster_without_the_account_list() {
+    match create_a_vault_without_the_list() {
         Err(NaclacClientError::TransactionFailed {
             instruction_err: InstructionError::ProgramFailedToComplete,
             ..
         }) => {}
         other => panic!("expected the program to abort, got {other:?}"),
     }
+}
+
+#[cfg(feature = "account-walk")]
+#[test]
+fn an_account_walk_program_runs_on_a_cluster_without_the_account_list() {
+    create_a_vault_without_the_list().expect("the program should walk the accounts itself");
 }

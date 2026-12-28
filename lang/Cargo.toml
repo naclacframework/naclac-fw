@@ -25,6 +25,9 @@ pinocchio = ["naclac-core/pinocchio", "naclac-token?/pinocchio", "naclac-metadat
 # Account-data layout (exactly one; `borsh` is `solana` only).
 bytemuck = ["naclac-core/bytemuck", "naclac-token?/bytemuck"]
 
+# For chains that do not pass the account list (SIMD-0449): the program builds the list itself.
+account-walk = ["naclac-core/account-walk"]
+
 # Includes both SPL Token and Associated Token Account support.
 token = ["dep:naclac-token"]
 

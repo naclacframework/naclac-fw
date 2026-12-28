@@ -2,7 +2,7 @@
 //! It covers one record only: the loop over all of them, with its `Vec`, is too large to model, and
 //! the unit tests try every duplicate marker there instead.
 
-use super::*;
+use {super::*, crate::cursor::NON_DUP_MARKER};
 
 const MAX_DATA: usize = 16;
 
@@ -22,8 +22,8 @@ struct Record {
 }
 
 /// Whatever a record holds, each part of the account is read from its own place, the original
-/// length is kept for the growth limit, and the next record starts at the next aligned offset
-/// past the room to grow and the rent epoch.
+/// length is kept for the growth limit, and the record ends at the next aligned offset past the
+/// room to grow and the rent epoch.
 #[kani::proof]
 fn prove_a_record_is_read_as_the_loader_wrote_it() {
     let data_len: usize = kani::any();
@@ -41,8 +41,8 @@ fn prove_a_record_is_read_as_the_loader_wrote_it() {
         data: [0; MAX_DATA],
     };
     let start = &mut record as *mut Record as *mut u8;
-    // SAFETY: the offset is the one after the marker of an 8-byte-aligned record.
-    let (account, next) = unsafe { deserialize_unchecked_account(start, size_of::<u8>()) };
+    // SAFETY: `start` is a non-duplicate record, 8-byte aligned, with its data behind it.
+    let account = unsafe { read_account(start) };
 
     assert!(account.is_signer == record.is_signer);
     assert!(account.is_writable == record.is_writable);
@@ -56,6 +56,6 @@ fn prove_a_record_is_read_as_the_loader_wrote_it() {
 
     let header = size_of::<Record>() - MAX_DATA;
     let unpadded = header + data_len + MAX_PERMITTED_DATA_INCREASE + size_of::<u64>();
-    assert!(next == unpadded.next_multiple_of(BPF_ALIGN_OF_U128));
+    assert!(record_len(data_len) == unpadded.next_multiple_of(BPF_ALIGN_OF_U128));
     core::mem::forget(account);
 }

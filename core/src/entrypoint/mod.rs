@@ -19,9 +19,9 @@ pub const SUCCESS: u64 = 0;
 macro_rules! naclac_solana_entrypoint {
     ($process_instruction:ident) => {
         #[no_mangle]
-        pub unsafe extern "C" fn entrypoint(input: *mut u8) -> u64 {
+        pub unsafe extern "C" fn entrypoint(input: *mut u8, ix_data: *const u8) -> u64 {
             let Some((program_id, accounts, instruction_data, duplicates)) =
-                (unsafe { $crate::entrypoint::deserialize(input) })
+                (unsafe { $crate::entrypoint::deserialize(input, ix_data) })
             else {
                 return $crate::prelude::ProgramError::InvalidAccountData.into();
             };

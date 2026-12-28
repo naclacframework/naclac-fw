@@ -70,6 +70,8 @@ pinocchio = [
     "dep:solana-define-syscall",
 ]
 debug-mode = ["naclac-derive/debug-mode"]
+# For chains that do not pass the account list (SIMD-0449): the program builds the list itself.
+account-walk = []
 idl-build = ["dep:naclac-idl", "naclac-pod?/idl-build"]
 
 [dev-dependencies]

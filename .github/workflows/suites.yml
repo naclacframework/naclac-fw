@@ -25,7 +25,7 @@ jobs:
     name: plan
     runs-on: ubuntu-latest
     outputs:
-      suites: ${{ steps.pick.outputs.suites }}
+      matrix: ${{ steps.pick.outputs.matrix }}
       full: ${{ steps.pick.outputs.full }}
     steps:
       - id: pick
@@ -51,12 +51,18 @@ jobs:
             picked="${picked:+$picked,}\"$name\""
           done
           if [ -n "$picked" ]; then
-            echo "suites=[$picked]" >> "$GITHUB_OUTPUT"
+            suites="[$picked]"
             echo "full=false" >> "$GITHUB_OUTPUT"
           else
-            echo "suites=$all" >> "$GITHUB_OUTPUT"
+            suites="$all"
             echo "full=true" >> "$GITHUB_OUTPUT"
           fi
+          # These also run with every program built with `account-walk`.
+          walk='["account-groups","dup-mut","optional-accounts","realloc","remaining-accounts"]'
+          matrix=$(jq -cn --argjson suites "$suites" --argjson walk "$walk" \
+            '{include: ([$suites[] | {suite: ., features: ""}]
+              + [$suites[] | select(. as $s | $walk | index($s)) | {suite: ., features: "account-walk"}])}')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   cli:
     name: naclac cli
@@ -74,15 +80,14 @@ jobs:
           if-no-files-found: error
 
   suite:
-    name: suite (${{ matrix.suite }})
+    name: suite (${{ matrix.suite }}${{ matrix.features && format(', {0}', matrix.features) || '' }})
     needs: [plan, cli]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       max-parallel: 6
-      matrix:
-        suite: ${{ fromJSON(needs.plan.outputs.suites) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - name: Free runner disk
         run: |
@@ -96,7 +101,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: tests/${{ matrix.suite }}
-          shared-key: suite-${{ matrix.suite }}
+          shared-key: suite-${{ matrix.suite }}${{ matrix.features }}
           save-if: ${{ github.ref_name == 'main' || github.ref_name == 'pending' }}
 
       - name: Cache Solana toolchain
@@ -131,6 +136,8 @@ jobs:
           echo "${{ runner.temp }}/bin" >> "$GITHUB_PATH"
 
       - name: Run suite
+        env:
+          NACLAC_SUITE_FEATURES: ${{ matrix.features }}
         run: bash scripts/test-all.sh ${{ matrix.suite }}
 
       - name: Keep the enums TypeScript output for the client tests
@@ -142,7 +149,7 @@ jobs:
           retention-days: 1
 
       - name: Keep this suite's IDLs and clients
-        if: always()
+        if: ${{ always() && !matrix.features }}
         uses: actions/upload-artifact@v7
         with:
           name: artifacts-${{ matrix.suite }}
@@ -163,7 +170,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: log-${{ matrix.suite }}
+          name: log-${{ matrix.suite }}${{ matrix.features }}
           path: test-output-*.log
           retention-days: 7
 
@@ -171,7 +178,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: programs-${{ matrix.suite }}
+          name: programs-${{ matrix.suite }}${{ matrix.features }}
           path: tests/${{ matrix.suite }}/artifacts/deploy/*.so
           retention-days: 7
           if-no-files-found: warn

@@ -13,11 +13,12 @@ custom-heap = []
 custom-panic = []
 debug-mode = []
 idl-build = ["naclac-lang/idl-build"]
-default = ["bytemuck", "custom-panic"]
+default = ["bytemuck"]
 bytemuck = ["naclac-lang/bytemuck"]
 
 [dependencies]
-naclac-lang = { version = "0.1.0", path = "../../../../lang", features = ["token"] }
+# The program runs in MagicBlock's rollup, so it cannot rely on the account list (SIMD-0449).
+naclac-lang = { version = "0.1.0", path = "../../../../lang", features = ["token", "account-walk"] }
 ephemeral-rollups-pinocchio = "=0.20.1"
 
 [dev-dependencies]

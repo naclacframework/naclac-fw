@@ -416,6 +416,26 @@ fn prove_the_slow_path_checks_both_repeats_of_one_walk() {
     }
 }
 
+/// The walked list equals the one the runtime writes, whichever account each repeat names.
+#[cfg(feature = "account-walk")]
+#[kani::proof]
+#[kani::unwind(6)]
+fn prove_the_walked_list_is_the_runtimes() {
+    let repeats = Repeats::any();
+    let mut loaded = Loaded::any(repeats);
+    let expected = loaded.list(repeats);
+    let mut walked = [MaybeUninit::<AccountView>::uninit(); 4];
+    let records = &mut loaded as *mut Loaded as *mut u8;
+    let list = walked.as_mut_ptr() as *mut AccountView;
+    // SAFETY: `loaded` holds four records as the loader lays them out, and `walked` has room.
+    assert!(unsafe { walk_records(records, 4, list) }.is_ok());
+    for slot in 0..4 {
+        // SAFETY: the walk wrote all four entries.
+        let entry = unsafe { walked[slot].assume_init() };
+        assert!(entry.account_ptr() == expected[slot].account_ptr());
+    }
+}
+
 /// A repeat whose record names no earlier slot is an error at its own slot.
 #[kani::proof]
 #[kani::unwind(34)]

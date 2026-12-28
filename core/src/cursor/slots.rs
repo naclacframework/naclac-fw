@@ -29,6 +29,19 @@ pub const fn lookup_slots_with(declared: usize, slots: usize) -> usize {
     declared.saturating_add(slots)
 }
 
+/// Largest entry in `slots`, or `0` if empty.
+pub const fn max_lookup_slots(slots: &[usize]) -> usize {
+    let mut max = 0;
+    let mut index = 0;
+    while index < slots.len() {
+        if slots[index] > max {
+            max = slots[index];
+        }
+        index += 1;
+    }
+    max
+}
+
 /// Error for counts outside `declared..=LOOKUP_SLOTS`.
 #[cold]
 #[inline(never)]

@@ -96,9 +96,20 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
                     &*(ix_data_ptr.add(len) as *const naclac_lang::prelude::Address),
                 )
             };
-            // SAFETY: the program id is where the loader placed it.
-            let accounts = unsafe { naclac_lang::prelude::account_list(ix_data_ptr.add(len)) };
-            __naclac_dispatch_to_u64(program_id, input, accounts, num_accounts, instruction_data)
+            let mut __account_list =
+                naclac_lang::prelude::AccountList::<{ #mod_name::__NACLAC_LOOKUP_SLOTS }>::empty();
+            // SAFETY: these are the loader's own pointers, nothing is borrowed yet, and the list
+            // is read only while `__account_list` is in scope.
+            match unsafe { __account_list.get(input, num_accounts, ix_data_ptr.add(len)) } {
+                Ok(accounts) => __naclac_dispatch_to_u64(
+                    program_id,
+                    input,
+                    accounts,
+                    num_accounts,
+                    instruction_data,
+                ),
+                Err(error) => naclac_lang::prelude::program_result_to_u64(Err(error)),
+            }
         }
 
         #[cfg(all(not(feature = "no-entrypoint"), not(feature = "solana")))]
@@ -186,7 +197,12 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
                 unsafe { core::slice::from_raw_parts(ix_data_ptr, len) };
             let program_id: &'static naclac_lang::prelude::Address =
                 unsafe { &*(ix_data_ptr.add(len) as *const naclac_lang::prelude::Address) };
-            let accounts = unsafe { naclac_lang::prelude::account_list(ix_data_ptr.add(len)) };
+            let mut __account_list =
+                naclac_lang::prelude::AccountList::<{ #mod_name::__NACLAC_LOOKUP_SLOTS }>::empty();
+            // SAFETY: the caller passes the loader's own pointers, and the list is read only
+            // while `__account_list` is in scope.
+            let accounts =
+                unsafe { __account_list.get(input, num_accounts, ix_data_ptr.add(len)) }?;
             process_instruction_inner(program_id, input, accounts, num_accounts, instruction_data)
         }
 

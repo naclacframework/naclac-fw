@@ -25,6 +25,8 @@ jobs:
           - solana,wincode
           - pinocchio,bytemuck
           - pinocchio,wincode
+          - solana,bytemuck,account-walk
+          - pinocchio,bytemuck,account-walk
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@nightly

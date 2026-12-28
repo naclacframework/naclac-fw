@@ -11,6 +11,7 @@
 # only those programs. `[trace]` also records LiteSVM's register trace of every
 # program invocation the harness makes and uploads it as `<program>-trace`.
 # `[baseline: 63dfe843]` compares with that commit in place of the previous push.
+# `[walk]` builds the naclac programs of this commit with `account-walk`.
 # `[symbols]` also uploads each naclac program with its debug information, as
 # `<program>-naclac[-baseline]-symbols`, so every instruction can be traced to its
 # source line. It fails if their instructions differ from those of the measured
@@ -31,6 +32,10 @@ on:
         default: ""
       trace:
         description: Upload the register traces
+        type: boolean
+        default: false
+      walk:
+        description: Build the naclac programs with account-walk
         type: boolean
         default: false
       symbols:
@@ -68,6 +73,7 @@ jobs:
       builds: ${{ steps.pick.outputs.builds }}
       trace: ${{ steps.pick.outputs.trace }}
       symbols: ${{ steps.pick.outputs.symbols }}
+      walk: ${{ steps.pick.outputs.walk }}
       baseline: ${{ steps.pick.outputs.baseline }}
     steps:
       - id: pick
@@ -77,6 +83,7 @@ jobs:
           INPUT: ${{ inputs.program }}
           TRACE: ${{ inputs.trace }}
           SYMBOLS: ${{ inputs.symbols }}
+          WALK: ${{ inputs.walk }}
           BASELINE: ${{ inputs.baseline }}
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
@@ -134,11 +141,13 @@ jobs:
 
           trace = os.environ["TRACE"] == "true" or "[trace]" in message
           symbols = os.environ["SYMBOLS"] == "true" or "[symbols]" in message
+          walk = os.environ["WALK"] == "true" or "[walk]" in message
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"programs={json.dumps(picked)}\n")
               output.write(f"builds={json.dumps(builds)}\n")
               output.write(f"trace={'true' if trace else 'false'}\n")
               output.write(f"symbols={'true' if symbols else 'false'}\n")
+              output.write(f"walk={'true' if walk else 'false'}\n")
               output.write(f"baseline={baseline}\n")
 
   build:
@@ -174,6 +183,17 @@ jobs:
           grep -rlE 'naclac-fw", branch = "pending"' --include=Cargo.toml "$DIR" \
             | xargs sed -i "s|naclac-fw\", branch = \"pending\"|naclac-fw\", rev = \"$REF\"|"
           rm -f "$DIR/Cargo.lock"
+
+      - name: Build the framework with account-walk
+        if: ${{ needs.plan.outputs.walk == 'true' && matrix.framework == 'naclac' && !matrix.ref }}
+        env:
+          DIR: bench/${{ matrix.program }}/${{ matrix.framework }}
+        run: |
+          manifests=$(grep -rlE '^naclac-lang = \{' --include=Cargo.toml "$DIR")
+          for manifest in $manifests; do
+            sed -i -E '/^naclac-lang = \{/{s/features = \[/features = ["account-walk", /;t;s/ \}$/, features = ["account-walk"] }/}' "$manifest"
+            grep '^naclac-lang = ' "$manifest" | grep -F 'account-walk'
+          done
 
       - name: Clippy the programs
         if: ${{ !matrix.ref }}

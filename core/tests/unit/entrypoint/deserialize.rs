@@ -2,6 +2,7 @@
 
 use {
     super::*,
+    crate::cursor::NON_DUP_MARKER,
     alloc::{rc::Rc, vec},
 };
 
@@ -30,12 +31,45 @@ fn account(key: u8, signer: bool, writable: bool, lamports: u64, data: &'static 
     }
 }
 
-fn serialize(records: &[Record], instruction_data: &[u8], program_id: u8) -> Vec<u64> {
+/// The loader's buffer for some records, with room behind it for the runtime's list.
+struct Input {
+    words: Vec<u64>,
+    /// The offset of each slot's record; a repeat's is that of the record it names.
+    records: Vec<usize>,
+    list: usize,
+    ix_data: usize,
+}
+
+impl Input {
+    /// The entrypoint's two pointers, with the list filled in for this buffer.
+    fn pointers(&mut self) -> (*mut u8, *const u8) {
+        let base = self.words.as_mut_ptr() as *mut u8;
+        for (slot, &record) in self.records.iter().enumerate() {
+            // SAFETY: the list and every record are inside `words`.
+            unsafe {
+                let entry = base.add(self.list + slot * size_of::<u64>());
+                entry.cast::<*mut u8>().write(base.add(record));
+            }
+        }
+        // SAFETY: the instruction data is inside `words`.
+        (base, unsafe { base.add(self.ix_data) })
+    }
+
+    fn parse(&mut self) -> Option<Deserialized<'_>> {
+        let (input, ix_data) = self.pointers();
+        // SAFETY: `words` is laid out as the loader's buffer.
+        unsafe { deserialize(input, ix_data) }
+    }
+}
+
+fn serialize(records: &[Record], instruction_data: &[u8], program_id: u8) -> Input {
     let mut buf: Vec<u8> = Vec::new();
+    let mut offsets: Vec<usize> = Vec::new();
     buf.extend_from_slice(&(records.len() as u64).to_le_bytes());
     for record in records {
         match record {
             Record::Duplicate(index) => {
+                offsets.push(offsets.get(*index as usize).copied().unwrap_or(8));
                 buf.push(*index);
                 buf.extend_from_slice(&[0u8; 7]);
             }
@@ -48,6 +82,7 @@ fn serialize(records: &[Record], instruction_data: &[u8], program_id: u8) -> Vec
                 lamports,
                 data,
             } => {
+                offsets.push(buf.len());
                 buf.push(NON_DUP_MARKER);
                 buf.push(*signer as u8);
                 buf.push(*writable as u8);
@@ -67,15 +102,24 @@ fn serialize(records: &[Record], instruction_data: &[u8], program_id: u8) -> Vec
         }
     }
     buf.extend_from_slice(&(instruction_data.len() as u64).to_le_bytes());
+    let ix_data = buf.len();
     buf.extend_from_slice(instruction_data);
     buf.extend_from_slice(&[program_id; 32]);
+    buf.resize(buf.len().next_multiple_of(BPF_ALIGN_OF_U128), 0);
+    let list = buf.len();
+    buf.resize(list + records.len() * size_of::<u64>(), 0);
 
     let mut words = vec![0u64; buf.len().div_ceil(8)];
     // SAFETY: `words` holds at least `buf.len()` bytes and cannot overlap `buf`.
     unsafe {
         core::ptr::copy_nonoverlapping(buf.as_ptr(), words.as_mut_ptr() as *mut u8, buf.len());
     }
-    words
+    Input {
+        words,
+        records: offsets,
+        list,
+        ix_data,
+    }
 }
 
 type Summary = (Vec<u8>, Vec<u8>, bool, bool, bool, u64, Vec<u8>);
@@ -102,10 +146,10 @@ fn matches_the_stock_deserializer_including_duplicates() {
         Record::Duplicate(1),
     ];
     let mut ours_input = serialize(&records, &[1, 2, 3, 4, 5], 0x77);
-    let mut stock_input = ours_input.clone();
+    let mut stock_input = ours_input.words.clone();
+    let before_the_list = ours_input.list / size_of::<u64>();
 
-    let (our_program, our_accounts, our_data, _) =
-        unsafe { deserialize(ours_input.as_mut_ptr() as *mut u8) }.unwrap();
+    let (our_program, our_accounts, our_data, _) = ours_input.parse().unwrap();
     let (stock_program, stock_accounts, stock_data) =
         unsafe { solana_program_entrypoint::deserialize(stock_input.as_mut_ptr() as *mut u8) };
 
@@ -120,14 +164,14 @@ fn matches_the_stock_deserializer_including_duplicates() {
         &our_accounts[0].lamports
     ));
     assert!(Rc::ptr_eq(&our_accounts[4].data, &our_accounts[1].data));
-    assert!(ours_input == stock_input);
+    drop(our_accounts);
+    assert!(ours_input.words[..before_the_list] == stock_input[..before_the_list]);
 }
 
 #[test]
 fn parses_an_empty_account_list() {
     let mut input = serialize(&[], &[9], 0x11);
-    let (program, accounts, data, duplicates) =
-        unsafe { deserialize(input.as_mut_ptr() as *mut u8) }.unwrap();
+    let (program, accounts, data, duplicates) = input.parse().unwrap();
     assert!(accounts.is_empty());
     assert!(data == [9]);
     assert!(program.to_bytes() == [0x11u8; 32]);
@@ -143,8 +187,7 @@ fn slot_mask(slots: &[usize]) -> [u64; 4] {
 /// Returns `(involved, repeating)` slot indices reported by `deserialize` for `records`.
 fn reported(records: &[Record], program_id: u8) -> (Vec<usize>, Vec<usize>) {
     let mut input = serialize(records, &[], program_id);
-    let (_, accounts, _, duplicates) =
-        unsafe { deserialize(input.as_mut_ptr() as *mut u8) }.unwrap();
+    let (_, accounts, _, duplicates) = input.parse().unwrap();
     let Some(duplicates) = duplicates else {
         return (Vec::new(), Vec::new());
     };
@@ -252,8 +295,7 @@ fn the_report_equals_the_pairwise_pointer_comparison() {
             })
             .collect();
         let mut input = serialize(&records, &[], 0x77);
-        let (program_id, accounts, _, _) =
-            unsafe { deserialize(input.as_mut_ptr() as *mut u8) }.unwrap();
+        let (program_id, accounts, _, _) = input.parse().unwrap();
         assert!(reported(&records, 0x77) == by_pointer_comparison(&accounts, program_id));
     }
 }
@@ -264,21 +306,27 @@ fn accepts_the_maximum_account_count_and_rejects_one_more() {
         .map(|_| account(1, false, false, 0, b""))
         .collect();
     let mut input = serialize(&records, &[], 0);
-    let (_, accounts, _, _) = unsafe { deserialize(input.as_mut_ptr() as *mut u8) }.unwrap();
+    let (_, accounts, _, _) = input.parse().unwrap();
     assert!(accounts.len() == MAX_ACCOUNT_ENTRIES);
 
-    let mut over_limit = vec![(MAX_ACCOUNT_ENTRIES as u64) + 1];
-    assert!(unsafe { deserialize(over_limit.as_mut_ptr() as *mut u8) }.is_none());
-    let mut huge = vec![u64::MAX];
-    assert!(unsafe { deserialize(huge.as_mut_ptr() as *mut u8) }.is_none());
+    for count in [(MAX_ACCOUNT_ENTRIES as u64) + 1, u64::MAX] {
+        let mut input = vec![count];
+        let input = input.as_mut_ptr() as *mut u8;
+        // SAFETY: a refused count is the only thing read.
+        assert!(unsafe { deserialize(input, core::ptr::null()) }.is_none());
+    }
 }
 
 #[test]
-fn a_first_record_is_never_a_duplicate() {
-    for marker in 0..NON_DUP_MARKER {
-        let mut input = vec![1u64, marker as u64];
-        // SAFETY: a refused marker is the last thing read, and the buffer holds it.
-        assert!(unsafe { deserialize(input.as_mut_ptr() as *mut u8) }.is_none());
+fn a_repeat_is_read_behind_records_of_every_data_length() {
+    for data in [&b""[..], b"a", b"abcdefg", b"abcdefgh", b"abcdefghi"] {
+        let records = [
+            account(1, false, false, 0, b""),
+            account(2, false, false, 0, data),
+            Record::Duplicate(0),
+            Record::Duplicate(1),
+        ];
+        assert!(reported(&records, 0x77) == (vec![0, 1, 2, 3], vec![2, 3]));
     }
 }
 
@@ -286,12 +334,10 @@ fn a_first_record_is_never_a_duplicate() {
 fn a_second_record_repeats_only_the_first_account() {
     let records = [account(1, true, true, 1, b""), Record::Duplicate(0)];
     let mut input = serialize(&records, &[], 0);
-    // Behind the duplicate are the instruction data length and the program id.
-    let duplicate = input.len() - 6;
+    // Behind the duplicate's eight bytes is the instruction data length.
+    let duplicate = (input.ix_data - 2 * size_of::<u64>()) / size_of::<u64>();
     for marker in 0..NON_DUP_MARKER {
-        input[duplicate] = marker as u64;
-        // SAFETY: `input` is laid out as the loader's buffer for two accounts.
-        let parsed = unsafe { deserialize(input.as_mut_ptr() as *mut u8) };
-        assert!(parsed.is_some() == (marker == 0));
+        input.words[duplicate] = marker as u64;
+        assert!(input.parse().is_some() == (marker == 0));
     }
 }

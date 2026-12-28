@@ -29,17 +29,21 @@
 mod account_cursor;
 mod duplicates;
 mod header;
+#[cfg(any(feature = "pinocchio", not(feature = "account-walk")))]
+mod list;
 mod masks;
 mod slots;
 
 #[cfg(feature = "pinocchio")]
-pub use account_cursor::{account_list, parse_ix_context, skip_accounts, AccountCursor};
+pub use account_cursor::{account_list, parse_ix_context, skip_accounts, AccountCursor, AccountList};
+#[cfg(any(feature = "pinocchio", not(feature = "account-walk")))]
+pub(crate) use list::list_start;
 pub use {
     duplicates::DuplicateSlots,
     header::account_header_check,
     masks::{mask_contains, mut_mask_set_bit, AccountBitvec},
     slots::{
-        account_count_error, default_lookup_slots, lookup_slots_with, MAX_ACCOUNT_ENTRIES,
-        NON_DUP_MARKER,
+        account_count_error, default_lookup_slots, lookup_slots_with, max_lookup_slots,
+        MAX_ACCOUNT_ENTRIES, NON_DUP_MARKER,
     },
 };
