@@ -176,6 +176,14 @@ pub mod token {
         create_mint2022_with_transfer_hook::create_mint2022_with_transfer_hook(ctx, args)
     }
 
+    pub fn exercise_transfer_checked_with_hook(
+        ctx: Context<ExerciseTransferCheckedWithHook>,
+        amount: u64,
+        decimals: u8,
+    ) -> Result {
+        exercise_transfer_checked_with_hook::exercise_transfer_checked_with_hook(ctx, amount, decimals)
+    }
+
     pub fn check_account_fields(
         ctx: Context<CheckAccountFields>,
         args: CheckAccountFieldsArgs,

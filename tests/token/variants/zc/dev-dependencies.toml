@@ -1,0 +1,3 @@
+solana-message = "^4"
+spl-transfer-hook-interface = "2.1.0"
+spl-tlv-account-resolution = "0.11.1"

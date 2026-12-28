@@ -55,26 +55,17 @@ pub mod prelude {
         NonTransferable, NonTransferableAccount, NonTransferableCpi, PausableAccount,
         PausableConfig, PausableCpi, PermanentDelegate, PermanentDelegateCpi,
         PermissionedBurnCheckedParams, PermissionedBurnConfig, PermissionedBurnCpi, ReallocateCpi,
-        ScaledUiAmountConfig, ScaledUiAmountCpi, Token2022Program, TokenGroupCpi,
-        TokenGroupMemberInitializeAccounts, TokenInterfaceAccountExtensions, TokenMetadataCpi,
-        TokenMetadataInitializeParams, TransferCheckedWithFeeParams, TransferFeeAmount,
-        TransferFeeConfig, TransferFeeCpi, TransferHook, TransferHookAccount, TransferHookCpi,
-        INFORMATIONAL_MINT_EXTENSIONS, MAX_TRANSFER_FEE_SOURCE_ACCOUNTS,
+        ScaledUiAmountConfig, ScaledUiAmountCpi, Token2022Program, TokenGroup, TokenGroupCpi,
+        TokenGroupMember, TokenGroupMemberInitializeAccounts, TokenInterfaceAccountExtensions,
+        TokenMetadataCpi, TokenMetadataInitializeParams, TransferCheckedWithFeeParams,
+        TransferCheckedWithHookAccounts, TransferFeeAmount, TransferFeeConfig, TransferFeeCpi,
+        TransferHook, TransferHookAccount, TransferHookCpi, INFORMATIONAL_MINT_EXTENSIONS,
+        MAX_TRANSFER_FEE_SOURCE_ACCOUNTS, MAX_TRANSFER_HOOK_EXTRA_ACCOUNTS,
         TOKEN_METADATA_EXTENSION_TYPE,
     };
 
-    #[cfg(all(feature = "solana", not(feature = "pinocchio")))]
-    pub use crate::extensions::TransferCheckedWithHookAccounts;
-
-    #[cfg(any(feature = "solana", feature = "pinocchio"))]
-    pub use crate::{spl_token_group_interface, spl_token_metadata_interface};
     pub use naclac_core::prelude::*;
 
     #[cfg(any(feature = "solana", feature = "pinocchio"))]
     pub use ::bytemuck::{Pod, Zeroable};
 }
-
-#[cfg(any(feature = "solana", feature = "pinocchio"))]
-pub extern crate spl_token_group_interface;
-#[cfg(any(feature = "solana", feature = "pinocchio"))]
-pub extern crate spl_token_metadata_interface;

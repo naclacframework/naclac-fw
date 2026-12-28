@@ -1,22 +1,34 @@
-//! CPI wrappers for `spl-token-metadata-interface` (`Initialize`, `UpdateField`, `RemoveKey`,
-//! `UpdateAuthority`, `Emit`). `UpdateField` and `RemoveKey` resize the metadata account in
-//! place without a payer, so it must be pre-funded for rent exemption at its maximum size.
+//! The token metadata interface CPIs Token-2022 serves (`Initialize`, `UpdateField`,
+//! `RemoveKey`, `UpdateAuthority`, `Emit`), with the data encoded here. `UpdateField` and
+//! `RemoveKey` resize the metadata account in place without a payer, so it must be pre-funded
+//! for rent exemption at its maximum size.
 
-pub use spl_token_metadata_interface::state::Field;
 use {
     super::{
         instruction::{optional_address, send_as, AUTHORIZED},
         Token2022Program,
     },
     crate::{
-        prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result, String},
+        prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result, String, Vec},
         token::invoke::Role,
     },
-    spl_discriminator::SplDiscriminate,
-    spl_token_metadata_interface::instruction::{
-        Emit, Initialize, RemoveKey, UpdateAuthority, UpdateField,
-    },
 };
+
+/// A metadata field to update: a base field, or the additional field with this key.
+#[derive(Clone, Debug, PartialEq, Eq, borsh::BorshSerialize, borsh::BorshDeserialize)]
+pub enum Field {
+    Name,
+    Symbol,
+    Uri,
+    Key(String),
+}
+
+/// The first 8 bytes of the SHA-256 of `spl_token_metadata_interface:` and the instruction name.
+const INITIALIZE: [u8; 8] = [210, 225, 30, 162, 88, 184, 77, 141];
+const UPDATE_FIELD: [u8; 8] = [221, 233, 49, 45, 181, 202, 220, 200];
+const REMOVE_KEY: [u8; 8] = [234, 18, 32, 56, 89, 141, 37, 181];
+const UPDATE_AUTHORITY: [u8; 8] = [215, 228, 166, 228, 84, 100, 86, 123];
+const EMIT: [u8; 8] = [250, 166, 180, 250, 13, 12, 184, 70];
 
 /// The roles of `[metadata, update authority, mint, mint authority]`.
 pub(crate) const TOKEN_METADATA_ROLES: [Role; 4] = [
@@ -29,24 +41,54 @@ pub(crate) const TOKEN_METADATA_ROLES: [Role; 4] = [
 /// The roles of `[metadata]` for `Emit`.
 pub(crate) const TOKEN_METADATA_EMIT_ROLES: [Role; 1] = [Role::Readonly];
 
-/// Borsh-serializes `data` with its `SPL_DISCRIMINATOR_SLICE` without `TokenMetadataInstruction`'s
-/// `.unwrap()`, avoiding `core::fmt` in on-chain binaries. Used for the instructions that carry
-/// strings, whose length has no bound.
-pub(crate) fn pack_metadata_instruction<T>(data: &T) -> crate::prelude::Vec<u8>
-where
-    T: borsh::BorshSerialize + SplDiscriminate,
-{
-    let mut buf = crate::prelude::Vec::from(T::SPL_DISCRIMINATOR_SLICE);
-    buf.extend_from_slice(
-        &borsh::to_vec(data).unwrap_or_else(|_| panic!("failed to serialize instruction data")),
-    );
-    buf
+/// Appends `text` as Borsh writes a string: its length as a `u32`, then its bytes.
+fn push_string(data: &mut Vec<u8>, text: &str) {
+    data.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    data.extend_from_slice(text.as_bytes());
+}
+
+/// `Initialize`: the name, the symbol and the URI.
+pub(crate) fn token_metadata_setup_data(name: &str, symbol: &str, uri: &str) -> Vec<u8> {
+    let mut data = Vec::with_capacity(8 + 12 + name.len() + symbol.len() + uri.len());
+    data.extend_from_slice(&INITIALIZE);
+    push_string(&mut data, name);
+    push_string(&mut data, symbol);
+    push_string(&mut data, uri);
+    data
+}
+
+/// `UpdateField`: the field's number, its key if it is an additional one, then the value.
+pub(crate) fn token_metadata_field_data(field: &Field, value: &str) -> Vec<u8> {
+    let (number, key) = match field {
+        Field::Name => (0, None),
+        Field::Symbol => (1, None),
+        Field::Uri => (2, None),
+        Field::Key(key) => (3, Some(key)),
+    };
+    let key_len = key.map_or(0, |key| 4 + key.len());
+    let mut data = Vec::with_capacity(8 + 1 + key_len + 4 + value.len());
+    data.extend_from_slice(&UPDATE_FIELD);
+    data.push(number);
+    if let Some(key) = key {
+        push_string(&mut data, key);
+    }
+    push_string(&mut data, value);
+    data
+}
+
+/// `RemoveKey`: whether a missing key is allowed, then the key.
+pub(crate) fn token_metadata_key_data(idempotent: bool, key: &str) -> Vec<u8> {
+    let mut data = Vec::with_capacity(8 + 1 + 4 + key.len());
+    data.extend_from_slice(&REMOVE_KEY);
+    data.push(u8::from(idempotent));
+    push_string(&mut data, key);
+    data
 }
 
 /// `UpdateAuthority`: the new authority, all zeros for `None`.
 pub(crate) fn token_metadata_authority_data(new_authority: Option<&Address>) -> Result<[u8; 40]> {
     let mut data = [0u8; 40];
-    data[..8].copy_from_slice(UpdateAuthority::SPL_DISCRIMINATOR_SLICE);
+    data[..8].copy_from_slice(&UPDATE_AUTHORITY);
     data[8..40].copy_from_slice(&optional_address(new_authority)?);
     Ok(data)
 }
@@ -54,7 +96,7 @@ pub(crate) fn token_metadata_authority_data(new_authority: Option<&Address>) -> 
 /// `Emit`: each bound as `0`, or `1` and the value, with the number of bytes used.
 pub(crate) fn token_metadata_emit_data(start: Option<u64>, end: Option<u64>) -> ([u8; 26], usize) {
     let mut data = [0u8; 26];
-    data[..8].copy_from_slice(Emit::SPL_DISCRIMINATOR_SLICE);
+    data[..8].copy_from_slice(&EMIT);
     let mut len = 8;
     for bound in [start, end] {
         if let Some(value) = bound {
@@ -85,7 +127,7 @@ fn initialize_token_metadata_signed(
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
     let TokenMetadataInitializeParams { name, symbol, uri } = params;
-    let data = pack_metadata_instruction(&Initialize { name, symbol, uri });
+    let data = token_metadata_setup_data(&name, &symbol, &uri);
     send_as(
         program,
         [metadata.into(), update_authority, mint, mint_authority],
@@ -104,7 +146,7 @@ fn update_token_metadata_field_signed(
     value: String,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let data = pack_metadata_instruction(&UpdateField { field, value });
+    let data = token_metadata_field_data(&field, &value);
     send_as(
         program,
         [metadata.into(), update_authority],
@@ -123,7 +165,7 @@ fn remove_token_metadata_key_signed(
     idempotent: bool,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let data = pack_metadata_instruction(&RemoveKey { idempotent, key });
+    let data = token_metadata_key_data(idempotent, &key);
     send_as(
         program,
         [metadata.into(), update_authority],

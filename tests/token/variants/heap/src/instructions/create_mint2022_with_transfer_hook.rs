@@ -4,8 +4,7 @@ use crate::constants::SEED_MINT;
 
 /// Creates a Token-2022 mint with the `TransferHook` extension initialized
 /// (`token/src/extensions/transfer_hook.rs`), the hook-gated mint that
-/// `exercise_transfer_checked_with_hook` transfers against on the solana
-/// runtime.
+/// `exercise_transfer_checked_with_hook` transfers against.
 #[instruction_args]
 pub struct CreateMint2022WithTransferHookArgs {
     pub id: u64,

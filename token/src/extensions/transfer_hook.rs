@@ -1,25 +1,24 @@
-//! `TransferHook` (mint) and `TransferHookAccount` (token-account) extensions and their CPIs
-//! (`transfer_checked_with_hook` is `solana`-backend only).
+//! `TransferHook` (mint) and `TransferHookAccount` (token-account) extensions and their CPIs.
 
-#[cfg(not(feature = "pinocchio"))]
-use {
-    super::tlv::get_extension,
-    crate::{
-        prelude::{vec, NaclacError, Vec},
-        token::{invoke::CheckedAmount, transfer_checked_data, TRANSFER_CHECKED_ROLES},
-        wrappers::ToAddress,
-    },
-};
 use {
     super::{
         instruction::{pointer_setup_data, pointer_update_data, send_as, AUTHORIZED, SETUP},
         read_optional_address, Extension, Token2022Program,
     },
-    crate::prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Pod, Result, Zeroable},
+    crate::{
+        cpi::MAX_CPI_ACCOUNTS,
+        prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Pod, Result, Zeroable},
+        token::{
+            invoke::{send_counted, CheckedAmount, Role},
+            transfer_checked_data, TRANSFER_CHECKED_ROLES,
+        },
+    },
 };
 
+/// The most `extra_accounts` `transfer_checked_with_hook` takes, after the transfer's four.
+pub const MAX_TRANSFER_HOOK_EXTRA_ACCOUNTS: usize = MAX_CPI_ACCOUNTS - 4;
+
 /// Raw 64-byte `TransferHook` mint extension (`authority`, `program_id`).
-/// Reading this does not resolve extra hook accounts; use `transfer_checked_with_hook` for CPIs.
 #[repr(transparent)]
 #[derive(Copy, Clone)]
 pub struct TransferHook(pub [u8; 64]);
@@ -89,11 +88,10 @@ fn transfer_hook_update_signed(
     )
 }
 
-/// Accounts for `transfer_checked_with_hook(_signed)` (`solana` backend only;
-/// `spl-transfer-hook-interface` requires `solana_account_info::AccountInfo`).
-/// `extra_accounts` must include the mint's hook program, its `ExtraAccountMetaList` PDA and
-/// the accounts that list names.
-#[cfg(not(feature = "pinocchio"))]
+/// Accounts for `transfer_checked_with_hook(_signed)`. `extra_accounts` must include the
+/// mint's hook program, its `ExtraAccountMetaList` PDA and the accounts that list names.
+/// Token-2022 picks the hook's accounts out of these. Each is passed with the writability it
+/// has in the transaction, and never as a signer.
 pub struct TransferCheckedWithHookAccounts<'a, 'b> {
     pub from: CpiHandleMut<'b>,
     pub mint: CpiHandle<'b>,
@@ -102,17 +100,6 @@ pub struct TransferCheckedWithHookAccounts<'a, 'b> {
     pub extra_accounts: &'a [CpiHandle<'b>],
 }
 
-/// The hook program of the mint whose data is `mint`, `None` if the mint has no hook.
-#[cfg(not(feature = "pinocchio"))]
-pub(crate) fn mint_hook_program(mint: &[u8]) -> core::result::Result<Option<Address>, NaclacError> {
-    match get_extension::<TransferHook>(mint, 82) {
-        Ok(hook) => Ok(hook.program_id()),
-        Err(NaclacError::ConstraintAccountIsNone) => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
-#[cfg(not(feature = "pinocchio"))]
 #[inline(never)]
 fn transfer_checked_with_hook_signed(
     program: CpiHandle<'_>,
@@ -121,56 +108,38 @@ fn transfer_checked_with_hook_signed(
     decimals: u8,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    // SAFETY: only the bytes are read, and nothing keeps the slice past this statement.
-    let hook_program = mint_hook_program(unsafe { accounts.mint.info.read_data() }?)?;
-
-    let mut handles = vec![
-        accounts.from.as_handle(),
+    if accounts.extra_accounts.len() > MAX_TRANSFER_HOOK_EXTRA_ACCOUNTS {
+        return Err(NaclacError::TooManyExtraAccounts.into());
+    }
+    let transfer: [CpiHandle<'_>; 4] = [
+        accounts.from.into(),
         accounts.mint,
-        accounts.to.as_handle(),
+        accounts.to.into(),
         accounts.authority,
     ];
-    let mut instruction = solana_instruction::Instruction {
-        program_id: program.address(),
-        accounts: handles
-            .iter()
-            .zip(TRANSFER_CHECKED_ROLES)
-            .map(|(handle, role)| {
-                let (is_signer, is_writable) = role.flags();
-                solana_instruction::AccountMeta {
-                    pubkey: handle.address(),
-                    is_signer,
-                    is_writable,
-                }
-            })
-            .collect(),
-        data: transfer_checked_data(CheckedAmount { amount, decimals }).into(),
-    };
-    handles.extend_from_slice(accounts.extra_accounts);
-
-    if let Some(hook_program) = hook_program {
-        // SAFETY: the infos live only for this call, while the handles keep the accounts
-        // borrowed.
-        let infos: Vec<_> = handles
-            .iter()
-            .map(|handle| unsafe { handle.to_readable_info() })
-            .collect();
-        let (transfer_infos, additional_infos) = infos.split_at(4);
-
-        ::spl_transfer_hook_interface::onchain::add_extra_accounts_for_execute_cpi(
-            &mut instruction,
-            &mut Vec::new(),
-            &hook_program,
-            transfer_infos[0].clone(),
-            transfer_infos[1].clone(),
-            transfer_infos[2].clone(),
-            transfer_infos[3].clone(),
-            amount,
-            additional_infos,
-        )?;
+    let mut metas = [(accounts.mint, Role::Readonly); MAX_CPI_ACCOUNTS];
+    let (base, extra) = metas.split_at_mut(4);
+    for (slot, account) in base
+        .iter_mut()
+        .zip(transfer.into_iter().zip(TRANSFER_CHECKED_ROLES))
+    {
+        *slot = account;
     }
-
-    crate::cpi::invoke_signed(&instruction, &handles, signer_seeds)
+    for (slot, account) in extra.iter_mut().zip(accounts.extra_accounts) {
+        let role = if account.info.is_writable() {
+            Role::Writable
+        } else {
+            Role::Readonly
+        };
+        *slot = (*account, role);
+    }
+    send_counted(
+        program,
+        &metas,
+        4 + accounts.extra_accounts.len(),
+        &transfer_checked_data(CheckedAmount { amount, decimals }),
+        signer_seeds,
+    )
 }
 
 pub trait TransferHookCpi: Token2022Program {
@@ -210,9 +179,8 @@ pub trait TransferHookCpi: Token2022Program {
         )
     }
 
-    /// `transfer_checked` that forwards the accounts the mint's hook needs. The hook program
-    /// is read from the mint; a mint without one gets a plain `transfer_checked`.
-    #[cfg(not(feature = "pinocchio"))]
+    /// `transfer_checked` that also passes `extra_accounts`, for a mint whose transfer hook
+    /// needs them.
     fn transfer_checked_with_hook(
         &self,
         accounts: TransferCheckedWithHookAccounts<'_, '_>,
@@ -222,7 +190,6 @@ pub trait TransferHookCpi: Token2022Program {
         self.transfer_checked_with_hook_signed(accounts, amount, decimals, &[])
     }
 
-    #[cfg(not(feature = "pinocchio"))]
     fn transfer_checked_with_hook_signed(
         &self,
         accounts: TransferCheckedWithHookAccounts<'_, '_>,

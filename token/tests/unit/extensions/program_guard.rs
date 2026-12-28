@@ -500,16 +500,28 @@ fn every_signed_method_runs() {
     assert!(results.iter().all(|result| *result == Ok(())));
 }
 
-#[cfg(not(feature = "pinocchio"))]
-#[test]
-fn the_hook_transfer_rejects_another_program() {
+fn hook_transfer(extra_accounts: &[CpiHandle<'static>], program: Address) -> Result<()> {
     let accounts = TransferCheckedWithHookAccounts {
         from: writable(info(1)),
         mint: readonly(info(2)),
         to: writable(info(3)),
         authority: readonly(info(4)),
-        extra_accounts: &[],
+        extra_accounts,
     };
-    let result = interface(TOKEN_PROGRAM_ID).transfer_checked_with_hook(accounts, 1, 6);
+    interface(program).transfer_checked_with_hook(accounts, 1, 6)
+}
+
+#[test]
+fn the_hook_transfer_rejects_another_program() {
+    let result = hook_transfer(&[], TOKEN_PROGRAM_ID);
     assert!(result == Err(NaclacError::ProgramIdMismatch.into()));
+}
+
+#[test]
+fn the_hook_transfer_takes_a_bounded_list_of_extra_accounts() {
+    let extra = [readonly(info(5)); MAX_TRANSFER_HOOK_EXTRA_ACCOUNTS + 1];
+    let at_the_limit = &extra[..MAX_TRANSFER_HOOK_EXTRA_ACCOUNTS];
+    assert!(hook_transfer(at_the_limit, TOKEN_2022_PROGRAM_ID) == Ok(()));
+    let over = hook_transfer(&extra, TOKEN_2022_PROGRAM_ID);
+    assert!(over == Err(NaclacError::TooManyExtraAccounts.into()));
 }

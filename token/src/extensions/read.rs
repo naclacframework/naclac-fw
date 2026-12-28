@@ -4,7 +4,7 @@
 use {
     super::{
         tlv::{find_entry, get_extension},
-        Extension, GroupMemberPointer, GroupPointer, MetadataPointer,
+        Extension, GroupMemberPointer, GroupPointer, MetadataPointer, TokenGroup, TokenGroupMember,
     },
     crate::{
         prelude::{
@@ -48,9 +48,9 @@ pub const INFORMATIONAL_MINT_EXTENSIONS: &[u16] = &[
     <MetadataPointer as Extension>::TYPE,
     TOKEN_METADATA_EXTENSION_TYPE,
     <GroupPointer as Extension>::TYPE,
-    <crate::spl_token_group_interface::state::TokenGroup as Extension>::TYPE,
+    <TokenGroup as Extension>::TYPE,
     <GroupMemberPointer as Extension>::TYPE,
-    <crate::spl_token_group_interface::state::TokenGroupMember as Extension>::TYPE,
+    <TokenGroupMember as Extension>::TYPE,
 ];
 
 /// Returns the first TLV entry type not in `allowed`, or `Err` on a malformed region.

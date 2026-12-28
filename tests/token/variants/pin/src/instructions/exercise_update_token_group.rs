@@ -7,10 +7,6 @@ use crate::constants::SEED_MINT_AUTHORITY;
 /// signed by the mint's own PDA authority (set as `TokenGroup`'s
 /// `update_authority` at creation). Reads the group back afterward via
 /// `get_extension` to confirm both CPIs actually changed on-chain state.
-/// Under the pinocchio backend, naclac's own `Address` is a distinct
-/// newtype from the real `solana_address::Address`
-/// (`spl_token_group_interface::state::TokenGroup`'s own field type) —
-/// `new_authority` goes through `Address::as_address()` before comparing.
 #[derive(Accounts)]
 pub struct ExerciseUpdateTokenGroup {
     #[account(seeds = [SEED_MINT_AUTHORITY], bump)]
@@ -50,12 +46,11 @@ pub fn exercise_update_token_group(
             signer,
         )?;
 
-    let group: spl_token_group_interface::state::TokenGroup = ctx.accounts.mint.get_extension()?;
-    if u64::from(group.max_size) != new_max_size {
+    let group: TokenGroup = ctx.accounts.mint.get_extension()?;
+    if group.max_size() != new_max_size {
         return Err(NaclacError::ConstraintAddress.into());
     }
-    let stored_authority: Option<PinocchioAddress> = group.update_authority.into();
-    if stored_authority != Some(*new_authority.as_address()) {
+    if group.update_authority() != Some(new_authority) {
         return Err(NaclacError::ConstraintAddress.into());
     }
 

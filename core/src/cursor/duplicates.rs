@@ -23,13 +23,11 @@ impl DuplicateSlots {
     /// Records a repeat in `duplicates`, which stays `None` until the first one.
     #[inline]
     pub fn record_in(duplicates: &mut Option<Self>, later: u8, earlier: u8) {
-        match duplicates {
-            Some(recorded) => recorded.record(later, earlier),
-            None => {
-                let mut first = Self::default();
-                first.record(later, earlier);
-                *duplicates = Some(first);
-            }
+        if duplicates.is_none() {
+            *duplicates = Some(Self::default());
+        }
+        if let Some(recorded) = duplicates {
+            recorded.record(later, earlier);
         }
     }
 

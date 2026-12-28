@@ -2,15 +2,9 @@ use naclac_lang::prelude::*;
 use crate::state::MintAuthority;
 use crate::constants::SEED_MINT_AUTHORITY;
 
-/// Real end-to-end proof of `transfer_checked_with_hook`
-/// (`token/src/extensions/transfer_hook.rs`) — not just that
-/// `initialize_transfer_hook`/`transfer_hook_update` are readable, but that
-/// a real transfer against a hook-gated mint actually resolves the hook's
-/// extra accounts and CPIs into the real hook program. `hook_program` plus
-/// the hook's `ExtraAccountMetaList` PDA (passed in `hook_accounts`, the
-/// documented mechanism in `client-rs/src/builder.rs` for exactly this
-/// "token-2022 extensions" case) are combined into the `extra_accounts`
-/// list `transfer_checked_with_hook_signed` requires.
+/// Transfers on a hook-gated mint with `transfer_checked_with_hook_signed`. `extra_accounts`
+/// is `hook_program` followed by `hook_accounts`: the accounts the hook's
+/// `ExtraAccountMetaList` names, and that list's PDA.
 #[derive(Accounts)]
 pub struct ExerciseTransferCheckedWithHook {
     #[account(seeds = [SEED_MINT_AUTHORITY], bump)]
@@ -24,18 +18,14 @@ pub struct ExerciseTransferCheckedWithHook {
     #[account(mut)]
     pub destination: InterfaceAccount<TokenAccount>,
 
-    /// SAFETY: only used as an address (the hook program to CPI into) and
-    /// passed through to `transfer_checked_with_hook_signed`, which itself
-    /// resolves and validates the hook's required accounts against real
-    /// Token-2022/`spl-transfer-hook-interface` rules; its data is never
-    /// read or deserialized here.
+    /// SAFETY: only passed through to the transfer; Token-2022 invokes the hook program the
+    /// mint names, and its data is never read here.
     pub hook_program: UncheckedAccount,
 
     pub token_program: Program<Token2022>,
 
-    /// SAFETY: the hook's extra accounts, only passed through to
-    /// `transfer_checked_with_hook_signed`, which resolves and validates them
-    /// against the hook's `ExtraAccountMetaList`; never read here.
+    /// SAFETY: only passed through to the transfer; Token-2022 checks them against the hook's
+    /// `ExtraAccountMetaList`, and they are never read here.
     pub hook_accounts: Remaining<UncheckedAccount>,
 }
 

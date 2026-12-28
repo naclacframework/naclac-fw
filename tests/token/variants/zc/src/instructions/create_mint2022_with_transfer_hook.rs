@@ -1,0 +1,82 @@
+use naclac_lang::prelude::*;
+use crate::state::MintAuthority;
+use crate::constants::SEED_MINT;
+
+/// Creates a Token-2022 mint with the `TransferHook` extension initialized
+/// (`token/src/extensions/transfer_hook.rs`), the hook-gated mint that
+/// `exercise_transfer_checked_with_hook` transfers against.
+#[instruction_args]
+pub struct CreateMint2022WithTransferHookArgs {
+    pub id: u64,
+    pub decimals: u8,
+    pub hook_program_id: Address,
+}
+
+#[derive(Accounts)]
+#[instruction(args: CreateMint2022WithTransferHookArgs)]
+pub struct CreateMint2022WithTransferHook {
+    #[account(mut)]
+    pub payer: Signer,
+
+    /// SAFETY: allocated and initialized entirely by hand in the handler
+    /// body below (`create_account_signed` then two CPIs) — there is no
+    /// naclac `Discriminator` to check since this is a raw SPL `Mint` +
+    /// `TransferHook` extension layout, not a naclac account.
+    #[account(mut)]
+    pub mint: UncheckedAccount,
+
+    pub mint_authority: Account<MintAuthority>,
+
+    pub token_program: Program<Token2022>,
+    pub system_program: Program<System>,
+}
+
+/// Base 82 bytes + 83 bytes zero padding + 1-byte `AccountType` marker +
+/// 4-byte TLV header + 64-byte `TransferHook` value.
+const MINT_WITH_TRANSFER_HOOK_SPACE: u64 = 82 + 83 + 1 + 4 + 64;
+
+pub fn create_mint2022_with_transfer_hook(
+    ctx: Context<CreateMint2022WithTransferHook>,
+    args: CreateMint2022WithTransferHookArgs,
+) -> Result {
+    let mint_authority_address = ctx.accounts.mint_authority.address();
+    let id_bytes = args.id.to_le_bytes();
+    let (mint_pda, mint_bump) = find_program_address(&[SEED_MINT, &id_bytes], ctx.program_id)?;
+    if ctx.accounts.mint.address() != mint_pda {
+        return Err(NaclacError::ConstraintSeeds
+            .err(CreateMint2022WithTransferHook::MINT_INDEX));
+    }
+    let mint_bump_seed = [mint_bump];
+    let mint_seeds = naclac_lang::prelude::SignerSeeds::new([SEED_MINT, &id_bytes, &mint_bump_seed]);
+    let mint_signer = &[mint_seeds.signer()];
+
+    let rent = Rent::get()?;
+    let lamports = rent.minimum_balance(MINT_WITH_TRANSFER_HOOK_SPACE as usize);
+
+    system_program::create_account_signed(
+        ctx.accounts.payer.to_cpi_handle_mut(),
+        ctx.accounts.mint.to_cpi_handle_mut(),
+        ctx.accounts.system_program.to_cpi_handle(),
+        lamports,
+        MINT_WITH_TRANSFER_HOOK_SPACE,
+        &ctx.accounts.token_program.address(),
+        mint_signer,
+    )?;
+
+    ctx.accounts.token_program.initialize_transfer_hook(
+        ctx.accounts.mint.to_cpi_handle_mut(),
+        Some(&mint_authority_address),
+        Some(&args.hook_program_id),
+    )?;
+
+    ctx.accounts.token_program.initialize_mint(
+        InitializeMintAccounts {
+            mint: &mut ctx.accounts.mint,
+        },
+        args.decimals,
+        &mint_authority_address,
+        None,
+    )?;
+
+    Ok(())
+}

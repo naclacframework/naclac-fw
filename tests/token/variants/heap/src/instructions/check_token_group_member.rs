@@ -14,10 +14,9 @@ pub fn check_token_group_member(
     expected_mint: Address,
     expected_group: Address,
 ) -> Result {
-    let member: spl_token_group_interface::state::TokenGroupMember =
-        ctx.accounts.member_mint.get_extension()?;
+    let member: TokenGroupMember = ctx.accounts.member_mint.get_extension()?;
 
-    if member.mint != expected_mint || member.group != expected_group {
+    if member.mint() != expected_mint || member.group() != expected_group {
         return Err(NaclacError::ConstraintAddress.into());
     }
 

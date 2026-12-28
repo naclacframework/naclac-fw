@@ -55,6 +55,7 @@ use token_client::{
         build_exercise_update_scaled_ui_amount_multiplier,
         build_exercise_transfer_fee_cpis,
         build_exercise_transfer_hook_update, build_freeze_vault_account,
+        build_exercise_transfer_checked_with_hook, ExerciseTransferCheckedWithHookAccounts,
         build_init_mint_authority, build_mint_to_vault, build_mint_to_vault2022,
         build_revoke_vault_delegate, build_set_mint_authority, build_set_token_account_owner,
         build_thaw_vault_account,
@@ -5015,4 +5016,180 @@ fn unwrap_and_withdraw_excess_lamports_move_the_sol_out() {
     assert_eq!(lamports(&wrapped.address()), rent);
     assert_eq!(lamports(&vault.address()), rent);
     assert_eq!(read_token_account_amount(&provider, &wrapped.address()), 0);
+}
+
+fn load_hook_program(provider: &NaclacProvider, program_id: &Address) {
+    let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let so_path =
+        naclac_client::workspace_deploy_dir(&workspace_root).join("test_transfer_hook.so");
+
+    provider
+        .add_program(program_id, so_path.to_str().unwrap())
+        .expect("Failed to load test_transfer_hook program binary");
+}
+
+/// `transfer_checked_with_hook` against real Token-2022 and a deployed hook program
+/// (`tests/token/programs/test_transfer_hook`): the transfer needs the account the hook
+/// declares, and the hook's log line shows that it ran.
+#[test]
+fn transfer_checked_with_hook_invokes_the_real_hook_program() {
+    let provider = setup();
+    let (mint_authority_pda, _bump) = get_mint_authority_pda(&PROGRAM_ID);
+    build_init_mint_authority(
+        &provider,
+        PROGRAM_ID,
+        InitMintAuthorityAccounts {
+            payer: provider.payer.address(),
+            mint_authority: mint_authority_pda,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("init_mint_authority should succeed");
+
+    let hook_program_id = Keypair::new().address();
+    load_hook_program(&provider, &hook_program_id);
+
+    let id: u64 = 400;
+    let (mint_pda, _) =
+        Address::find_program_address(&[b"mint", &id.to_le_bytes()], &PROGRAM_ID);
+
+    build_create_mint2022_with_transfer_hook(
+        &provider,
+        PROGRAM_ID,
+        CreateMint2022WithTransferHookArgs {
+            id,
+            decimals: 6,
+            hook_program_id,
+        },
+        CreateMint2022WithTransferHookAccounts {
+            payer: provider.payer.address(),
+            mint: mint_pda,
+            mint_authority: mint_authority_pda,
+            token_program: TOKEN_2022_PROGRAM_ID,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("create_mint2022_with_transfer_hook should succeed");
+
+    let validate_state_pda =
+        spl_transfer_hook_interface::get_extra_account_metas_address(&mint_pda, &hook_program_id);
+
+    // The hook program fails unless this extra account reaches it as writable. Its
+    // "authority" below only has to sign, and is unrelated to `TransferHook.authority`.
+    let noted = Keypair::new().address();
+    let noted_meta =
+        spl_tlv_account_resolution::account::ExtraAccountMeta::new_with_pubkey(&noted, false, true)
+            .expect("a fixed-address extra account");
+    let hook_init_authority = Keypair::new();
+    transfer_sol(&provider, &hook_init_authority.address(), 10_000_000)
+        .expect("funding hook_init_authority should succeed");
+    let mut init_metas_ix = spl_transfer_hook_interface::instruction::initialize_extra_account_meta_list(
+        &hook_program_id,
+        &validate_state_pda,
+        &mint_pda,
+        &hook_init_authority.address(),
+        &[noted_meta],
+    );
+    // The interface spec only requires this account as `[s]` (a signer),
+    // but this test's hook program also uses it as the `CreateAccount` fee
+    // payer for the `ExtraAccountMetaList` PDA, which requires it `[w]` too
+    // — the library builder doesn't know that implementation choice, so
+    // the writable flag is added here.
+    init_metas_ix.accounts[2].is_writable = true;
+    let payer_pubkey = provider.payer.pubkey();
+    let recent_blockhash = provider.get_latest_blockhash().expect("blockhash");
+    let v0_msg = solana_message::v0::Message::try_compile(
+        &payer_pubkey,
+        &[init_metas_ix],
+        &[],
+        recent_blockhash,
+    )
+    .expect("failed to compile v0 message for InitializeExtraAccountMetaList");
+    let versioned_message = solana_message::VersionedMessage::V0(v0_msg);
+    let tx = VersionedTransaction::try_new(
+        versioned_message,
+        &[&*provider.payer, &hook_init_authority],
+    )
+    .expect("failed to sign InitializeExtraAccountMetaList transaction");
+    provider
+        .send_transaction(&tx, None)
+        .expect("InitializeExtraAccountMetaList should succeed against the real hook program");
+
+    // `TransferHookAccount` (1-byte value) is auto-attached to every token
+    // account of a `TransferHook` mint: 165 + 1 (AccountType) + 4 (TLV
+    // header) + 1 = 171.
+    const VAULT_WITH_TRANSFER_HOOK_ACCOUNT_SPACE: usize = 165 + 1 + 4 + 1;
+    let source = Keypair::new();
+    utils::create_token_account_with_program_and_space(
+        &provider,
+        &source,
+        &mint_pda,
+        &mint_authority_pda,
+        &TOKEN_2022_PROGRAM_ID,
+        VAULT_WITH_TRANSFER_HOOK_ACCOUNT_SPACE,
+    )
+    .expect("source vault creation should succeed");
+    let destination = Keypair::new();
+    utils::create_token_account_with_program_and_space(
+        &provider,
+        &destination,
+        &mint_pda,
+        &mint_authority_pda,
+        &TOKEN_2022_PROGRAM_ID,
+        VAULT_WITH_TRANSFER_HOOK_ACCOUNT_SPACE,
+    )
+    .expect("destination vault creation should succeed");
+
+    build_mint_to_vault2022(
+        &provider,
+        PROGRAM_ID,
+        1_000_000,
+        MintToVault2022Accounts {
+            mint: mint_pda,
+            mint_authority: mint_authority_pda,
+            vault: source.address(),
+            token_program: TOKEN_2022_PROGRAM_ID,
+        },
+    )
+    .send_and_confirm()
+    .expect("mint_to_vault2022 should succeed");
+
+    let transfer = |hook_accounts: Vec<AccountMeta>| {
+        build_exercise_transfer_checked_with_hook(
+            &provider,
+            PROGRAM_ID,
+            400_000,
+            6,
+            ExerciseTransferCheckedWithHookAccounts {
+                mint_authority: mint_authority_pda,
+                mint: mint_pda,
+                source: source.address(),
+                destination: destination.address(),
+                hook_program: hook_program_id,
+                token_program: TOKEN_2022_PROGRAM_ID,
+                hook_accounts,
+            },
+        )
+        .send_and_confirm()
+    };
+
+    let validation = AccountMeta::new_readonly(validate_state_pda, false);
+    assert!(
+        transfer(vec![validation.clone()]).is_err(),
+        "Token-2022 must refuse the transfer without the account the hook declares"
+    );
+
+    let result = transfer(vec![AccountMeta::new(noted, false), validation]).expect(
+        "exercise_transfer_checked_with_hook should succeed end-to-end against real \
+         Token-2022 and the real hook program",
+    );
+
+    assert!(
+        result.logs.iter().any(|line| line.contains("test_transfer_hook: Execute amount=400000")),
+        "the real hook program's own log line must appear in the transaction logs, proving \
+         Token-2022 actually CPI'd into it during the transfer — logs were: {:?}",
+        result.logs
+    );
 }

@@ -46,12 +46,11 @@ pub fn exercise_update_token_group(
             signer,
         )?;
 
-    let group: spl_token_group_interface::state::TokenGroup = ctx.accounts.mint.get_extension()?;
-    if u64::from(group.max_size) != new_max_size {
+    let group: TokenGroup = ctx.accounts.mint.get_extension()?;
+    if group.max_size() != new_max_size {
         return Err(NaclacError::ConstraintAddress.into());
     }
-    let stored_authority: Option<Address> = group.update_authority.into();
-    if stored_authority != Some(new_authority) {
+    if group.update_authority() != Some(new_authority) {
         return Err(NaclacError::ConstraintAddress.into());
     }
 

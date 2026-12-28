@@ -6,11 +6,11 @@
 //! against `initialize_transfer_hook`/`transfer_hook_update`'s own
 //! readability.
 //!
-//! `Execute` is a no-op that only logs, and `InitializeExtraAccountMetaList`
-//! always writes an empty extra-accounts list — sufficient to prove the
-//! full CPI chain (transfer → naclac helper → Token-2022 → this hook
-//! program) actually reaches and runs the hook, without needing this
-//! program to implement any real transfer-gating logic of its own.
+//! `Execute` requires every extra account to arrive writable, then only
+//! logs; `InitializeExtraAccountMetaList` writes the list it is given. That
+//! proves the CPI chain (transfer → naclac helper → Token-2022 → this hook
+//! program) reaches the hook with its declared accounts, without this program
+//! implementing any transfer-gating logic of its own.
 
 use solana_account_info::{next_account_info, AccountInfo};
 use solana_address::Address;
@@ -34,6 +34,9 @@ fn process_instruction(
 ) -> ProgramResult {
     match TransferHookInstruction::unpack(instruction_data)? {
         TransferHookInstruction::Execute { amount } => {
+            if accounts.iter().skip(5).any(|account| !account.is_writable) {
+                return Err(ProgramError::InvalidAccountData);
+            }
             msg!("test_transfer_hook: Execute amount={}", amount);
             Ok(())
         }

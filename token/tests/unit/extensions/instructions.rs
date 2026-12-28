@@ -28,8 +28,9 @@ use {
                 token_group_setup_data, TOKEN_GROUP_MEMBER_ROLES, TOKEN_GROUP_ROLES,
             },
             token_metadata::{
-                pack_metadata_instruction, token_metadata_authority_data, token_metadata_emit_data,
-                TOKEN_METADATA_EMIT_ROLES, TOKEN_METADATA_ROLES,
+                token_metadata_authority_data, token_metadata_emit_data, token_metadata_field_data,
+                token_metadata_key_data, token_metadata_setup_data, TOKEN_METADATA_EMIT_ROLES,
+                TOKEN_METADATA_ROLES,
             },
             transfer_fee::{
                 set_transfer_fee_data, transfer_checked_with_fee_data, transfer_fee_setup_data,
@@ -54,9 +55,7 @@ use {
         ID as TOKEN_2022_ID,
     },
     spl_token_group_interface::instruction as group,
-    spl_token_metadata_interface::instruction::{
-        self as metadata, Initialize, RemoveKey, UpdateField,
-    },
+    spl_token_metadata_interface::{instruction as metadata, state::Field as OfficialField},
 };
 
 /// Asserts `official` carries `data` and takes its accounts in `roles`.
@@ -458,11 +457,7 @@ fn the_metadata_instructions_match() {
     let account = [1; 32].into();
     let mint = [2; 32].into();
     let authority = [3; 32].into();
-    let ours = pack_metadata_instruction(&Initialize {
-        name: "name".into(),
-        symbol: "SYM".into(),
-        uri: "uri".into(),
-    });
+    let ours = token_metadata_setup_data("name", "SYM", "uri");
     assert_matches(
         metadata::initialize(
             &program,
@@ -477,25 +472,29 @@ fn the_metadata_instructions_match() {
         &ours,
         &TOKEN_METADATA_ROLES,
     );
-    let ours = pack_metadata_instruction(&UpdateField {
-        field: Field::Key("extra".into()),
-        value: "value".into(),
-    });
-    let field = Field::Key("extra".into());
-    assert_matches(
-        metadata::update_field(&program, &account, &authority, field, "value".into()),
-        &ours,
-        &AUTHORIZED,
-    );
-    let ours = pack_metadata_instruction(&RemoveKey {
-        idempotent: true,
-        key: "extra".into(),
-    });
-    assert_matches(
-        metadata::remove_key(&program, &account, &authority, "extra".into(), true),
-        &ours,
-        &AUTHORIZED,
-    );
+    for (field, official_field) in [
+        (Field::Name, OfficialField::Name),
+        (Field::Symbol, OfficialField::Symbol),
+        (Field::Uri, OfficialField::Uri),
+        (Field::Key("extra".into()), OfficialField::Key("extra".into())),
+    ] {
+        let ours = token_metadata_field_data(&field, "value");
+        let value = "value".into();
+        assert_matches(
+            metadata::update_field(&program, &account, &authority, official_field, value),
+            &ours,
+            &AUTHORIZED,
+        );
+    }
+    for idempotent in [false, true] {
+        let ours = token_metadata_key_data(idempotent, "extra");
+        let key = "extra".into();
+        assert_matches(
+            metadata::remove_key(&program, &account, &authority, key, idempotent),
+            &ours,
+            &AUTHORIZED,
+        );
+    }
     let Ok(ours) = token_metadata_authority_data(Some(&key(4))) else {
         panic!("no zero address");
     };

@@ -100,10 +100,16 @@ pub(super) fn read_u16(bytes: &[u8], offset: usize) -> u16 {
             .unwrap_or_else(|_| panic!("slice length mismatch")),
     )
 }
-pub(super) fn read_optional_address(bytes: &[u8], offset: usize) -> Option<Address> {
-    let raw: [u8; 32] = bytes[offset..offset + 32]
+fn address_bytes(bytes: &[u8], offset: usize) -> [u8; 32] {
+    bytes[offset..offset + 32]
         .try_into()
-        .unwrap_or_else(|_| panic!("slice length mismatch"));
+        .unwrap_or_else(|_| panic!("slice length mismatch"))
+}
+pub(super) fn read_address(bytes: &[u8], offset: usize) -> Address {
+    Address::new_from_array(address_bytes(bytes, offset))
+}
+pub(super) fn read_optional_address(bytes: &[u8], offset: usize) -> Option<Address> {
+    let raw = address_bytes(bytes, offset);
     if raw == [0u8; 32] {
         None
     } else {

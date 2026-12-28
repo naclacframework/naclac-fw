@@ -133,6 +133,21 @@ pub mod token_zc {
         transfer_tokens2022::transfer_tokens2022(ctx, amount)
     }
 
+    pub fn create_mint2022_with_transfer_hook(
+        ctx: Context<CreateMint2022WithTransferHook>,
+        args: CreateMint2022WithTransferHookArgs,
+    ) -> Result {
+        create_mint2022_with_transfer_hook::create_mint2022_with_transfer_hook(ctx, args)
+    }
+
+    pub fn exercise_transfer_checked_with_hook(
+        ctx: Context<ExerciseTransferCheckedWithHook>,
+        amount: u64,
+        decimals: u8,
+    ) -> Result {
+        exercise_transfer_checked_with_hook::exercise_transfer_checked_with_hook(ctx, amount, decimals)
+    }
+
     pub fn exercise_checked_calls(ctx: Context<ExerciseCheckedCalls>, decimals: u8) -> Result {
         exercise_checked_calls::exercise_checked_calls(ctx, decimals)
     }

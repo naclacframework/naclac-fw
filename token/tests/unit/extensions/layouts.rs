@@ -6,7 +6,7 @@ use {
     bytemuck::Pod,
     core::mem::offset_of,
     spl_token_2022_interface::extension::{self as official, Extension as OfficialExtension},
-    spl_token_group_interface::state::{TokenGroup, TokenGroupMember},
+    spl_token_group_interface::state as official_group,
 };
 
 type OfficialDefaultState = official::default_account_state::DefaultAccountState;
@@ -52,9 +52,9 @@ fn every_extension_has_the_official_type_kind_and_length() {
     matches_official::<TransferHookAccount, official::transfer_hook::TransferHookAccount>();
     matches_official::<MetadataPointer, official::metadata_pointer::MetadataPointer>();
     matches_official::<GroupPointer, official::group_pointer::GroupPointer>();
-    matches_official::<TokenGroup, TokenGroup>();
+    matches_official::<TokenGroup, official_group::TokenGroup>();
     matches_official::<GroupMemberPointer, official::group_member_pointer::GroupMemberPointer>();
-    matches_official::<TokenGroupMember, TokenGroupMember>();
+    matches_official::<TokenGroupMember, official_group::TokenGroupMember>();
     matches_official::<ScaledUiAmountConfig, official::scaled_ui_amount::ScaledUiAmountConfig>();
     matches_official::<PausableConfig, official::pausable::PausableConfig>();
     matches_official::<PausableAccount, official::pausable::PausableAccount>();
@@ -148,6 +148,28 @@ fn the_two_address_extensions_read_from_the_official_offsets() {
     let member = GroupMemberPointer(data);
     assert!(raw(member.authority()) == address(offset_of!(Member, authority)));
     assert!(raw(member.member_address()) == address(offset_of!(Member, member_address)));
+}
+
+#[test]
+fn the_group_fields_read_from_the_official_offsets() {
+    type Group = official_group::TokenGroup;
+    type Member = official_group::TokenGroupMember;
+
+    let data = pattern::<80>();
+    let ours = TokenGroup(data);
+    let authority = offset_of!(Group, update_authority);
+    assert!(raw(ours.update_authority()) == Some(at(&data, authority)));
+    assert!(ours.mint().to_bytes() == at(&data, offset_of!(Group, mint)));
+    assert!(ours.size() == u64::from_le_bytes(at(&data, offset_of!(Group, size))));
+    assert!(ours.max_size() == u64::from_le_bytes(at(&data, offset_of!(Group, max_size))));
+    assert!(TokenGroup([0; 80]).update_authority().is_none());
+
+    let data = pattern::<72>();
+    let ours = TokenGroupMember(data);
+    assert!(ours.mint().to_bytes() == at(&data, offset_of!(Member, mint)));
+    assert!(ours.group().to_bytes() == at(&data, offset_of!(Member, group)));
+    let number = offset_of!(Member, member_number);
+    assert!(ours.member_number() == u64::from_le_bytes(at(&data, number)));
 }
 
 #[test]
