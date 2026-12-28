@@ -297,7 +297,8 @@ impl AccountCursor {
     /// up to and including `slot` must be a repeat.
     #[inline(always)]
     unsafe fn repeat_marker(last: *mut RuntimeAccount, last_slot: usize, slot: usize) -> u8 {
-        *next_record(last).add((slot - last_slot - 1) * size_of::<u64>())
+        let repeats_before = slot.wrapping_sub(last_slot).wrapping_sub(1);
+        *next_record(last).add(repeats_before.wrapping_mul(size_of::<u64>()))
     }
 
     /// Walks `consumed..num_accounts` after the fast chain misses or leaves trailing accounts,
@@ -335,7 +336,7 @@ impl AccountCursor {
                     None => {
                         let mut first_slot = 0;
                         while (*self.accounts.add(first_slot)).account_ptr() != last.cast_const() {
-                            first_slot += 1;
+                            first_slot = first_slot.wrapping_add(1);
                         }
                         last_slot = Some(first_slot);
                         first_slot
@@ -353,7 +354,7 @@ impl AccountCursor {
                 let view = AccountView::new_unchecked(account);
                 self.check_declared_flags(&view, slot, expected, mask, optional)?;
             }
-            slot += 1;
+            slot = slot.wrapping_add(1);
         }
         match &duplicates {
             Some(duplicates) => duplicates.check(mut_mask, unique_mask),

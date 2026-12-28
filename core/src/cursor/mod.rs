@@ -35,7 +35,9 @@ mod masks;
 mod slots;
 
 #[cfg(feature = "pinocchio")]
-pub use account_cursor::{account_list, parse_ix_context, skip_accounts, AccountCursor, AccountList};
+pub use account_cursor::{
+    account_list, parse_ix_context, skip_accounts, AccountCursor, AccountList,
+};
 #[cfg(any(feature = "pinocchio", not(feature = "account-walk")))]
 pub(crate) use list::list_start;
 pub use {
