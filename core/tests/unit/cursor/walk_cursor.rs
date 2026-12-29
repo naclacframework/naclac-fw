@@ -184,6 +184,6 @@ fn every_view_points_at_its_record() {
     for (view, word) in input.views.iter().zip(words) {
         // SAFETY: the walk wrote every view, and `word` is inside the records.
         let (view, record) = unsafe { (view.assume_init(), start.add(word)) };
-        assert!(view.account_ptr() as *const u64 == record as *const u64);
+        assert!(core::ptr::eq(view.account_ptr() as *const u64, record));
     }
 }

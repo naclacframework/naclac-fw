@@ -5,9 +5,7 @@ use {
     super::*,
     crate::{
         cursor::{
-            account_header_check,
-            records::ROOM_TO_GROW,
-            MAX_ACCOUNT_ENTRIES, NON_DUP_MARKER,
+            account_header_check, records::ROOM_TO_GROW, MAX_ACCOUNT_ENTRIES, NON_DUP_MARKER,
         },
         error::NaclacError,
         prelude::Address,
@@ -442,13 +440,6 @@ fn prove_the_slow_path_checks_every_required_flag() {
     // SAFETY: the list has one entry, and nothing is borrowed.
     let cursor = unsafe { AccountCursor::new(list.as_ptr(), &PROGRAM_ID) };
     let (expected, mask) = required.header_check();
-    let result = check_declared_flags(
-        &list[0],
-        cursor.program_id,
-        slot,
-        expected,
-        mask,
-        optional,
-    );
+    let result = check_declared_flags(&list[0], cursor.program_id, slot, expected, mask, optional);
     assert!(result.is_ok() == allowed);
 }

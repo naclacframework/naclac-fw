@@ -457,8 +457,7 @@ fn the_metadata_instructions_match() {
     let account = [1; 32].into();
     let mint = [2; 32].into();
     let authority = [3; 32].into();
-    let Ok(ours) =
-        with_token_metadata_setup_data("name", "SYM", "uri", |data| Ok(data.to_vec()))
+    let Ok(ours) = with_token_metadata_setup_data("name", "SYM", "uri", |data| Ok(data.to_vec()))
     else {
         panic!("the data was not built");
     };
@@ -494,8 +493,7 @@ fn the_metadata_instructions_match() {
         );
     }
     for idempotent in [false, true] {
-        let Ok(ours) =
-            with_token_metadata_key_data(idempotent, "extra", |data| Ok(data.to_vec()))
+        let Ok(ours) = with_token_metadata_key_data(idempotent, "extra", |data| Ok(data.to_vec()))
         else {
             panic!("the data was not built");
         };

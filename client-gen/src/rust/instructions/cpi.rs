@@ -56,9 +56,7 @@ fn data_code(ix: &IdlInstruction, idl: &Idl, ix_camel: &str, disc_str: &str) -> 
 
     let fixed_sizes = encoded
         .iter()
-        .map(|arg| {
-            crate::rust::fixed_wire_size_expr(&arg.ty, &idl.defined_types, idl.is_zero_copy)
-        })
+        .map(|arg| crate::rust::fixed_wire_size_expr(&arg.ty, &idl.defined_types, idl.is_zero_copy))
         .collect::<Option<Vec<_>>>()
         .filter(|_| tail.is_none());
 
@@ -477,6 +475,7 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     // Each declared account is one entry, in declared order; an absent optional account is the
     // target program.
     let mut entries_code = String::new();
+    let handle_exprs = declared_handle_exprs(&declared);
     let declared_entries: Vec<String> = declared
         .iter()
         .zip(&handle_exprs)
@@ -571,7 +570,6 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
 
     // Solana CPI
     impl_body.push_str("        #[cfg(feature = \"solana\")]\n        {\n");
-    impl_body.push_str("            use crate::sdk_core_cpi::ToAddress;\n");
     if has_optional_accounts {
         impl_body.push_str("            let __cpi_self_handle: crate::sdk_core_cpi::CpiHandle = crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(self);\n");
     }
@@ -743,7 +741,10 @@ mod tests {
             { "name": "bets", "remaining": { "max": 70 } }
         ]));
         const BOUND: &str = "<{ crate::sdk_core_cpi::cpi::cpi_account_bound(1, 70) }>(";
-        for invoke in ["invoke_signed_pinocchio_listed::", "invoke_signed_accounts::"] {
+        for invoke in [
+            "invoke_signed_pinocchio_listed::",
+            "invoke_signed_accounts::",
+        ] {
             assert!(code.contains(&format!("{invoke}{BOUND}")), "{code}");
         }
         assert!(!code.contains("MaybeUninit"), "{code}");
@@ -839,8 +840,7 @@ mod tests {
         assert!(!block.contains("Vec::new()"), "{block}");
     }
 
-    const STACK_THEN_HEAP: &str =
-        "with_data::<{ crate::sdk_core_cpi::cpi::STACK_DATA_LEN }, ()>(";
+    const STACK_THEN_HEAP: &str = "with_data::<{ crate::sdk_core_cpi::cpi::STACK_DATA_LEN }, ()>(";
 
     #[test]
     fn a_zc_string_arg_is_given_the_stack_room_of_run_time_data() {
@@ -850,9 +850,8 @@ mod tests {
         ]));
         assert!(block.contains(STACK_THEN_HEAP), "{block}");
         assert!(
-            block.contains(
-                "1 + (core::mem::size_of::<u64>()) + (4 + args.title.as_bytes().len()),"
-            ),
+            block
+                .contains("1 + (core::mem::size_of::<u64>()) + (4 + args.title.as_bytes().len()),"),
             "{block}"
         );
         assert!(!block.contains("Vec"), "{block}");

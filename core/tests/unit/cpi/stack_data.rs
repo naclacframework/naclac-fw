@@ -26,11 +26,7 @@ fn data_arrives_whole_on_the_stack_and_above_it() {
 #[test]
 fn writing_too_little_or_too_much_is_refused() {
     for (len, written) in [(4, 3), (4, 5), (12, 11), (12, 13)] {
-        let result = with_data::<8, _>(
-            len,
-            |writer| write_counting(writer, written),
-            |_| Ok(()),
-        );
+        let result = with_data::<8, _>(len, |writer| write_counting(writer, written), |_| Ok(()));
         assert!(result.is_err(), "{len} {written}");
     }
 }

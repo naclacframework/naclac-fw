@@ -104,18 +104,16 @@ pub fn invoke_signed_pinocchio_listed<'a, const SLOTS: usize>(
         core::mem::MaybeUninit::<::pinocchio::instruction::InstructionAccount>::uninit()
     }; SLOTS];
     let mut written = 0;
-    metas
-        .iter_mut()
-        .zip(handles)
-        .zip(accounts)
-        .for_each(|((slot, handle), (_, is_writable, is_signer))| {
+    metas.iter_mut().zip(handles).zip(accounts).for_each(
+        |((slot, handle), (_, is_writable, is_signer))| {
             slot.write(::pinocchio::instruction::InstructionAccount::new(
                 handle.info.view.address(),
                 is_writable,
                 is_signer,
             ));
             written += 1;
-        });
+        },
+    );
     // SAFETY: the closure above wrote the first `written` slots.
     let metas = unsafe {
         core::slice::from_raw_parts(

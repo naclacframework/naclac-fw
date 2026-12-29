@@ -362,13 +362,6 @@ fn prove_the_slow_path_checks_every_required_flag() {
     let view = lookup[0];
     let cursor = state.cursor(&mut lookup);
     let (expected, mask) = required.header_check();
-    let result = check_declared_flags(
-        &view,
-        cursor.program_id,
-        slot,
-        expected,
-        mask,
-        optional,
-    );
+    let result = check_declared_flags(&view, cursor.program_id, slot, expected, mask, optional);
     assert!(result.is_ok() == allowed);
 }

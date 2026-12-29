@@ -49,9 +49,9 @@ pub use self::pinocchio::{
 
 #[cfg(not(feature = "pinocchio"))]
 pub use solana::{
-    invoke, invoke_signed, invoke_signed_accounts, invoke_signed_paired, invoke_signed_paired_slice,
-    invoke_signed_parts, invoke_signed_unchecked, invoke_unchecked, CpiAccount,
-    MAX_PAIRED_ACCOUNTS,
+    invoke, invoke_signed, invoke_signed_accounts, invoke_signed_paired,
+    invoke_signed_paired_slice, invoke_signed_parts, invoke_signed_unchecked, invoke_unchecked,
+    CpiAccount, MAX_PAIRED_ACCOUNTS,
 };
 
 #[cfg(not(feature = "pinocchio"))]

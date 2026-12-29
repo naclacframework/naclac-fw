@@ -12,11 +12,7 @@
 //! `DataBuf` is for data carrying caller-supplied text, lists or bytes: it is on the stack up
 //! to [`STACK_DATA_LEN`] bytes and moves to the heap above it.
 
-use {
-    crate::prelude::Vec,
-    core::mem::MaybeUninit,
-    naclac_core::cpi::STACK_DATA_LEN,
-};
+use {crate::prelude::Vec, core::mem::MaybeUninit, naclac_core::cpi::STACK_DATA_LEN};
 
 /// What the shared `encode_*` helpers write into.
 pub(crate) trait ByteSink {
@@ -92,7 +88,8 @@ impl ByteSink for DataBuf {
                 self.stack.extend_from_slice(bytes);
                 return;
             }
-            self.heap.reserve(self.stack.len.saturating_add(bytes.len()));
+            self.heap
+                .reserve(self.stack.len.saturating_add(bytes.len()));
             self.heap.extend_from_slice(self.stack.as_slice());
         }
         self.heap.extend_from_slice(bytes);

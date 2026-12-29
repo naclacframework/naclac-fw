@@ -2,7 +2,7 @@
 //! the reserved length and on the heap otherwise.
 
 use crate::{
-    cpi::{with_data, wincode_len, wincode_stack_len},
+    cpi::{wincode_len, wincode_stack_len, with_data},
     prelude::wincode::SchemaWrite,
     wincode_config::Config,
 };
