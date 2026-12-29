@@ -100,7 +100,7 @@ pub fn transfer_asset_signed(
     #[cfg(not(feature = "pinocchio"))]
     {
         let data = [14u8, 0u8]; // TransferV1 discriminator + compression_proof: None
-        let accounts_meta = vec![
+        let accounts_meta = [
             solana_instruction::AccountMeta::new(accounts.asset.address(), false),
             match &accounts.collection {
                 Some(c) => solana_instruction::AccountMeta::new_readonly(c.address(), false),
@@ -121,12 +121,6 @@ pub fn transfer_asset_signed(
                 None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
             },
         ];
-        let ix = solana_instruction::Instruction {
-            program_id: crate::ID,
-            accounts: accounts_meta,
-            data: data.to_vec(),
-        };
-
         let cpi_accounts = [
             CpiHandle::from(accounts.asset),
             accounts.collection.unwrap_or(program),
@@ -137,7 +131,13 @@ pub fn transfer_asset_signed(
             accounts.log_wrapper.unwrap_or(program),
             program,
         ];
-        crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+        crate::cpi::invoke_signed_parts(
+            &crate::ID,
+            &accounts_meta,
+            data.as_slice(),
+            &cpi_accounts,
+            signer_seeds,
+        )
     }
 
     #[cfg(feature = "pinocchio")]
@@ -208,7 +208,7 @@ pub fn burn_asset_signed(
     #[cfg(not(feature = "pinocchio"))]
     {
         let data = [12u8, 0u8]; // BurnV1 discriminator + compression_proof: None
-        let accounts_meta = vec![
+        let accounts_meta = [
             solana_instruction::AccountMeta::new(accounts.asset.address(), false),
             match &accounts.collection {
                 Some(c) => solana_instruction::AccountMeta::new(c.address(), false),
@@ -228,12 +228,6 @@ pub fn burn_asset_signed(
                 None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
             },
         ];
-        let ix = solana_instruction::Instruction {
-            program_id: crate::ID,
-            accounts: accounts_meta,
-            data: data.to_vec(),
-        };
-
         let cpi_accounts = [
             CpiHandle::from(accounts.asset),
             accounts.collection.map(CpiHandle::from).unwrap_or(program),
@@ -243,7 +237,13 @@ pub fn burn_asset_signed(
             accounts.log_wrapper.unwrap_or(program),
             program,
         ];
-        crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+        crate::cpi::invoke_signed_parts(
+            &crate::ID,
+            &accounts_meta,
+            data.as_slice(),
+            &cpi_accounts,
+            signer_seeds,
+        )
     }
 
     #[cfg(feature = "pinocchio")]
@@ -321,7 +321,7 @@ pub fn update_asset_signed(
 ) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::new();
+        let mut data = crate::fixed_buf::DataBuf::new();
         data.push(30u8); // UpdateV2 discriminator
         match new_name {
             Some(s) => {
@@ -357,7 +357,7 @@ pub fn update_asset_signed(
             None => data.push(0u8),
         }
 
-        let accounts_meta = vec![
+        let accounts_meta = [
             solana_instruction::AccountMeta::new(accounts.asset.address(), false),
             match &accounts.collection {
                 Some(c) => solana_instruction::AccountMeta::new(c.address(), false),
@@ -378,12 +378,6 @@ pub fn update_asset_signed(
                 None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
             },
         ];
-        let ix = solana_instruction::Instruction {
-            program_id: crate::ID,
-            accounts: accounts_meta,
-            data,
-        };
-
         let cpi_accounts = [
             CpiHandle::from(accounts.asset),
             accounts.collection.map(CpiHandle::from).unwrap_or(program),
@@ -397,26 +391,18 @@ pub fn update_asset_signed(
             accounts.log_wrapper.unwrap_or(program),
             program,
         ];
-        crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+        crate::cpi::invoke_signed_parts(
+            &crate::ID,
+            &accounts_meta,
+            data.as_slice(),
+            &cpi_accounts,
+            signer_seeds,
+        )
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        if new_name.is_some_and(|s| s.len() > crate::asset::MAX_ASSET_NAME_LEN)
-            || new_uri.is_some_and(|s| s.len() > crate::asset::MAX_ASSET_URI_LEN)
-        {
-            return Err(NaclacError::InvalidInstructionData.err(0));
-        }
-        let mut data = crate::fixed_buf::FixedBuf::<
-            {
-                1 + 5
-                    + crate::asset::MAX_ASSET_NAME_LEN
-                    + 5
-                    + crate::asset::MAX_ASSET_URI_LEN
-                    + 1
-                    + 33
-            },
-        >::new();
+        let mut data = crate::fixed_buf::DataBuf::new();
         data.push(30u8); // UpdateV2 discriminator
         match new_name {
             Some(s) => {
@@ -535,7 +521,7 @@ pub fn update_collection_signed(
 ) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::new();
+        let mut data = crate::fixed_buf::DataBuf::new();
         data.push(16u8); // UpdateCollectionV1 discriminator
         match new_name {
             Some(s) => {
@@ -554,7 +540,7 @@ pub fn update_collection_signed(
             None => data.push(0u8),
         }
 
-        let accounts_meta = vec![
+        let accounts_meta = [
             solana_instruction::AccountMeta::new(accounts.collection.address(), false),
             solana_instruction::AccountMeta::new(accounts.payer.address(), true),
             match &accounts.authority {
@@ -571,12 +557,6 @@ pub fn update_collection_signed(
                 None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
             },
         ];
-        let ix = solana_instruction::Instruction {
-            program_id: crate::ID,
-            accounts: accounts_meta,
-            data,
-        };
-
         let cpi_accounts = [
             CpiHandle::from(accounts.collection),
             CpiHandle::from(accounts.payer),
@@ -586,24 +566,18 @@ pub fn update_collection_signed(
             accounts.log_wrapper.unwrap_or(program),
             program,
         ];
-        crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+        crate::cpi::invoke_signed_parts(
+            &crate::ID,
+            &accounts_meta,
+            data.as_slice(),
+            &cpi_accounts,
+            signer_seeds,
+        )
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        if new_name.is_some_and(|s| s.len() > crate::collection::MAX_COLLECTION_NAME_LEN)
-            || new_uri.is_some_and(|s| s.len() > crate::collection::MAX_COLLECTION_URI_LEN)
-        {
-            return Err(NaclacError::InvalidInstructionData.err(0));
-        }
-        let mut data = crate::fixed_buf::FixedBuf::<
-            {
-                1 + 5
-                    + crate::collection::MAX_COLLECTION_NAME_LEN
-                    + 5
-                    + crate::collection::MAX_COLLECTION_URI_LEN
-            },
-        >::new();
+        let mut data = crate::fixed_buf::DataBuf::new();
         data.push(16u8); // UpdateCollectionV1 discriminator
         match new_name {
             Some(s) => {
@@ -685,7 +659,7 @@ pub fn burn_collection_signed(
     #[cfg(not(feature = "pinocchio"))]
     {
         let data = [13u8, 0u8]; // BurnCollectionV1 discriminator + compression_proof: None
-        let accounts_meta = vec![
+        let accounts_meta = [
             solana_instruction::AccountMeta::new(accounts.collection.address(), false),
             solana_instruction::AccountMeta::new(accounts.payer.address(), true),
             match &accounts.authority {
@@ -697,12 +671,6 @@ pub fn burn_collection_signed(
                 None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
             },
         ];
-        let ix = solana_instruction::Instruction {
-            program_id: crate::ID,
-            accounts: accounts_meta,
-            data: data.to_vec(),
-        };
-
         let cpi_accounts = [
             CpiHandle::from(accounts.collection),
             CpiHandle::from(accounts.payer),
@@ -710,7 +678,13 @@ pub fn burn_collection_signed(
             accounts.log_wrapper.unwrap_or(program),
             program,
         ];
-        crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+        crate::cpi::invoke_signed_parts(
+            &crate::ID,
+            &accounts_meta,
+            data.as_slice(),
+            &cpi_accounts,
+            signer_seeds,
+        )
     }
 
     #[cfg(feature = "pinocchio")]

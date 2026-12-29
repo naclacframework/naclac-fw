@@ -19,17 +19,33 @@ pub fn emit_event<T: crate::borsh::BorshSerialize>(event: &T, discriminator: &[u
     borsh::emit(event, discriminator);
 }
 
-#[cfg(feature = "wincode")]
-pub fn emit_event<T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>>(
-    event: &T,
+/// Calls `send` with `tag`, `discriminator`, and Borsh-encoded `event` as one contiguous slice.
+#[cfg(feature = "borsh")]
+pub fn with_event_frame<T: crate::borsh::BorshSerialize, R>(
+    tag: &[u8],
     discriminator: &[u8],
-) {
-    wincode::emit(event, discriminator);
+    event: &T,
+    send: impl FnOnce(&[u8]) -> R,
+) -> R {
+    borsh::with_frame(tag, discriminator, event, send)
 }
 
-/// Calls `send` with `tag`, `discriminator`, and Wincode-encoded `event` as one contiguous slice.
 #[cfg(feature = "wincode")]
-pub fn with_event_frame<T, R>(
+pub use wincode::frame_len;
+
+/// Logs `discriminator` and Wincode-encoded `event`; `N` is the event's [`frame_len`].
+#[cfg(feature = "wincode")]
+pub fn emit_event<const N: usize, T>(event: &T, discriminator: &[u8])
+where
+    T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>,
+{
+    wincode::emit::<N, T>(event, discriminator);
+}
+
+/// Calls `send` with `tag`, `discriminator`, and Wincode-encoded `event` as one contiguous slice;
+/// `N` is the event's [`frame_len`].
+#[cfg(feature = "wincode")]
+pub fn with_event_frame<const N: usize, T, R>(
     tag: &[u8],
     discriminator: &[u8],
     event: &T,
@@ -38,5 +54,5 @@ pub fn with_event_frame<T, R>(
 where
     T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>,
 {
-    wincode::with_frame(tag, discriminator, event, send)
+    wincode::with_frame::<N, T, R>(tag, discriminator, event, send)
 }

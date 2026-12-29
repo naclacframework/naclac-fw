@@ -2,7 +2,7 @@
 //! and the `EventCpiPayload` trait every `#[event]` type implements for it.
 
 /// Implemented by `#[event]`: passes `tag ++ discriminator ++ encoded fields` to `send`,
-/// using the stack for fixed-size encodings and one heap buffer for dynamic ones.
+/// on the stack, or on the heap where it is too long for it.
 pub trait EventCpiPayload {
     fn with_cpi_payload<R>(&self, tag: &[u8], send: impl FnOnce(&[u8]) -> R) -> R;
 }

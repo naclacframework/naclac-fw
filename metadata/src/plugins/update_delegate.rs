@@ -15,14 +15,6 @@ use crate::{
     prelude::*,
 };
 
-/// Maximum `additional_delegates` entries `attach_update_delegate_signed`/
-/// `attach_collection_update_delegate_signed` accept on `pinocchio` — no
-/// real protocol maximum exists, so this is a fixed cap sized for a stack
-/// buffer rather than a heap `Vec` (same reasoning as
-/// `verified_creators::MAX_VERIFIED_CREATOR_SIGNATURES`).
-#[cfg(feature = "pinocchio")]
-pub const MAX_ADDITIONAL_DELEGATES: usize = 16;
-
 /// Attaches `UpdateDelegate` to an `Asset` via `add_plugin`.
 pub fn attach_update_delegate_signed(
     program: CpiHandle<'_>,
@@ -30,33 +22,22 @@ pub fn attach_update_delegate_signed(
     additional_delegates: &[Address],
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
+    let mut data = crate::fixed_buf::DataBuf::new();
+    data.push(2u8); // AddPluginV1 discriminator
+    data.push(plugin_type::UPDATE_DELEGATE);
+    data.extend_from_slice(&(additional_delegates.len() as u32).to_le_bytes());
+    for address in additional_delegates {
+        data.extend_from_slice(address.as_ref());
+    }
+    data.push(0u8); // init_authority: None
+
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::new();
-        data.push(2u8); // AddPluginV1 discriminator
-        data.push(plugin_type::UPDATE_DELEGATE);
-        data.extend_from_slice(&(additional_delegates.len() as u32).to_le_bytes());
-        for address in additional_delegates {
-            data.extend_from_slice(address.as_ref());
-        }
-        data.push(0u8); // init_authority: None
-        add_asset_plugin_signed(program, accounts, &data, signer_seeds)
+        add_asset_plugin_signed(program, accounts, data.as_slice(), signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        if additional_delegates.len() > MAX_ADDITIONAL_DELEGATES {
-            return Err(NaclacError::InvalidInstructionData.err(0));
-        }
-        let mut data =
-            crate::fixed_buf::FixedBuf::<{ 3 + 4 + MAX_ADDITIONAL_DELEGATES * 32 }>::new();
-        data.push(2u8); // AddPluginV1 discriminator
-        data.push(plugin_type::UPDATE_DELEGATE);
-        data.extend_from_slice(&(additional_delegates.len() as u32).to_le_bytes());
-        for address in additional_delegates {
-            data.extend_from_slice(address.as_ref());
-        }
-        data.push(0u8); // init_authority: None
         add_asset_plugin_signed_pinocchio(program, accounts, data.as_slice(), signer_seeds)
     }
 }
@@ -68,33 +49,22 @@ pub fn attach_collection_update_delegate_signed(
     additional_delegates: &[Address],
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
+    let mut data = crate::fixed_buf::DataBuf::new();
+    data.push(3u8); // AddCollectionPluginV1 discriminator
+    data.push(plugin_type::UPDATE_DELEGATE);
+    data.extend_from_slice(&(additional_delegates.len() as u32).to_le_bytes());
+    for address in additional_delegates {
+        data.extend_from_slice(address.as_ref());
+    }
+    data.push(0u8); // init_authority: None
+
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::new();
-        data.push(3u8); // AddCollectionPluginV1 discriminator
-        data.push(plugin_type::UPDATE_DELEGATE);
-        data.extend_from_slice(&(additional_delegates.len() as u32).to_le_bytes());
-        for address in additional_delegates {
-            data.extend_from_slice(address.as_ref());
-        }
-        data.push(0u8); // init_authority: None
-        add_collection_plugin_signed(program, accounts, &data, signer_seeds)
+        add_collection_plugin_signed(program, accounts, data.as_slice(), signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        if additional_delegates.len() > MAX_ADDITIONAL_DELEGATES {
-            return Err(NaclacError::InvalidInstructionData.err(0));
-        }
-        let mut data =
-            crate::fixed_buf::FixedBuf::<{ 3 + 4 + MAX_ADDITIONAL_DELEGATES * 32 }>::new();
-        data.push(3u8); // AddCollectionPluginV1 discriminator
-        data.push(plugin_type::UPDATE_DELEGATE);
-        data.extend_from_slice(&(additional_delegates.len() as u32).to_le_bytes());
-        for address in additional_delegates {
-            data.extend_from_slice(address.as_ref());
-        }
-        data.push(0u8); // init_authority: None
         add_collection_plugin_signed_pinocchio(program, accounts, data.as_slice(), signer_seeds)
     }
 }

@@ -68,27 +68,31 @@ pub fn invoke_signed_pinocchio_paired_with_bounds<const SLOTS: usize>(
 }
 
 /// Borrow-checked CPI to `program` for a list whose length is known only at run time:
-/// `accounts` gives each handle with whether it is sent writable and as a signer. It fails
-/// past `MAX_CPI_ACCOUNTS`, and writes only the entries it sends.
+/// `accounts` gives each handle with whether it is sent writable and as a signer. Up to
+/// `SLOTS` accounts are on the stack, and only the entries sent are written. A call with more
+/// is built on the heap with the `cpi-heap` feature, and fails without it.
 #[inline(never)]
-pub fn invoke_signed_pinocchio_listed<'a>(
+pub fn invoke_signed_pinocchio_listed<'a, const SLOTS: usize>(
     program: &crate::prelude::CpiHandle<'_>,
     accounts: impl Iterator<Item = (crate::prelude::CpiHandle<'a>, bool, bool)> + Clone,
     data: &[u8],
     signers: &[CpiSigner<'_, '_>],
 ) -> crate::prelude::Result<()> {
-    let mut handles =
-        [const { core::mem::MaybeUninit::<crate::prelude::CpiHandle<'a>>::uninit() };
-            crate::prelude::MAX_CPI_ACCOUNTS];
-    let mut count = 0;
-    for (handle, _, _) in accounts.clone() {
-        let Some(slot) = handles.get_mut(count) else {
-            return Err(crate::prelude::NaclacError::TooManyCpiAccounts.into());
-        };
-        slot.write(handle);
-        count += 1;
+    if accounts.clone().count() > SLOTS {
+        return invoke_listed_above_stack(program, accounts, data, signers);
     }
-    // SAFETY: the loop above wrote the first `count` slots.
+
+    let mut handles =
+        [const { core::mem::MaybeUninit::<crate::prelude::CpiHandle<'a>>::uninit() }; SLOTS];
+    let mut count = 0;
+    handles
+        .iter_mut()
+        .zip(accounts.clone())
+        .for_each(|(slot, (handle, _, _))| {
+            slot.write(handle);
+            count += 1;
+        });
+    // SAFETY: the closure above wrote the first `count` slots.
     let handles = unsafe {
         core::slice::from_raw_parts(
             handles.as_ptr() as *const crate::prelude::CpiHandle<'a>,
@@ -96,9 +100,9 @@ pub fn invoke_signed_pinocchio_listed<'a>(
         )
     };
 
-    let mut metas =
-        [const { core::mem::MaybeUninit::<::pinocchio::instruction::InstructionAccount>::uninit() };
-            crate::prelude::MAX_CPI_ACCOUNTS];
+    let mut metas = [const {
+        core::mem::MaybeUninit::<::pinocchio::instruction::InstructionAccount>::uninit()
+    }; SLOTS];
     let mut written = 0;
     metas
         .iter_mut()
@@ -125,7 +129,65 @@ pub fn invoke_signed_pinocchio_listed<'a>(
         accounts: metas,
         data,
     };
-    invoke_signed_pinocchio_paired(&instruction, handles, signers)
+    invoke_signed_pinocchio_paired_with_bounds::<SLOTS>(&instruction, handles, signers)
+}
+
+#[cfg(not(feature = "cpi-heap"))]
+fn invoke_listed_above_stack<'a>(
+    _program: &crate::prelude::CpiHandle<'_>,
+    _accounts: impl Iterator<Item = (crate::prelude::CpiHandle<'a>, bool, bool)>,
+    _data: &[u8],
+    _signers: &[CpiSigner<'_, '_>],
+) -> crate::prelude::Result<()> {
+    Err(crate::prelude::NaclacError::TooManyCpiAccounts.into())
+}
+
+#[cfg(feature = "cpi-heap")]
+#[inline(never)]
+fn invoke_listed_above_stack<'a>(
+    program: &crate::prelude::CpiHandle<'_>,
+    accounts: impl Iterator<Item = (crate::prelude::CpiHandle<'a>, bool, bool)> + Clone,
+    data: &[u8],
+    signers: &[CpiSigner<'_, '_>],
+) -> crate::prelude::Result<()> {
+    let count = accounts.clone().count();
+    let mut handles = crate::prelude::Vec::with_capacity(count);
+    for (handle, is_writable, _) in accounts.clone() {
+        if is_writable {
+            handle.check_writable()?;
+        }
+        handles.push(handle);
+    }
+    let mut metas = crate::prelude::Vec::with_capacity(count);
+    for (handle, (_, is_writable, is_signer)) in handles.iter().zip(accounts) {
+        metas.push(::pinocchio::instruction::InstructionAccount::new(
+            handle.info.view.address(),
+            is_writable,
+            is_signer,
+        ));
+    }
+    let mut cpi_accounts =
+        crate::prelude::Vec::<::pinocchio::cpi::CpiAccount>::with_capacity(handles.len());
+    for (slot, handle) in cpi_accounts.spare_capacity_mut().iter_mut().zip(&handles) {
+        ::pinocchio::cpi::CpiAccount::init_from_account_view(&handle.info.view, slot);
+    }
+    // SAFETY: the capacity is at least `handles.len()`, and the loop wrote that many.
+    unsafe { cpi_accounts.set_len(handles.len()) };
+
+    let instruction = ::pinocchio::instruction::InstructionView {
+        program_id: program.info.view.address(),
+        accounts: &metas,
+        data,
+    };
+    // SAFETY: every writable account was checked to be unborrowed above.
+    unsafe {
+        ::pinocchio::cpi::invoke_signed_unchecked(
+            &instruction,
+            &cpi_accounts,
+            CpiSigner::as_pinocchio(signers),
+        );
+    }
+    Ok(())
 }
 
 /// Borrow-checked CPI passing `account_handles[i]` as `instruction.accounts[i]`. With

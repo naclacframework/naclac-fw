@@ -1,41 +1,15 @@
-//! `AccountCursor`, which reads the runtime's list of account records, and the helpers that find
-//! that list, the instruction data and the program id.
+//! `AccountCursor` over the runtime's list of account records (SIMD-0449). The `account-walk`
+//! feature replaces this module with `walk_cursor`.
 
 use {
     super::{
         duplicates::DuplicateSlots,
-        header::{HEADER_EXECUTABLE, HEADER_NOT_DUP, HEADER_SIGNER, HEADER_WRITABLE},
-        slots::NON_DUP_MARKER,
+        header::HEADER_NOT_DUP,
+        records::{check_declared_flags, next_record},
     },
     core::mem::size_of,
-    pinocchio::account::{AccountView, RuntimeAccount, MAX_PERMITTED_DATA_INCREASE},
+    pinocchio::account::{AccountView, RuntimeAccount},
 };
-
-/// The room the runtime leaves behind each account's data. The proofs lay out records with less of
-/// it, because the solver's work grows with every byte; the unit tests use the real amount.
-const ROOM_TO_GROW: usize = if cfg!(kani) {
-    size_of::<u64>()
-} else {
-    MAX_PERMITTED_DATA_INCREASE
-};
-
-const STATIC_ACCOUNT_DATA: usize = size_of::<RuntimeAccount>() + ROOM_TO_GROW;
-
-const BPF_ALIGN_OF_U128: usize = 8;
-
-/// Returns the start of the record after the non-duplicate record `account`.
-///
-/// # Safety
-///
-/// `account` must be a non-duplicate record in the entrypoint input buffer.
-#[inline(always)]
-unsafe fn next_record(account: *mut RuntimeAccount) -> *mut u8 {
-    // `data_len` bytes follow the header, so the record size cannot overflow `usize`.
-    let data_len = (*account).data_len as usize;
-    let size = (size_of::<u64>() + STATIC_ACCOUNT_DATA).wrapping_add(data_len);
-    let ptr = (account as *mut u8).add(size);
-    ptr.add(ptr.addr().wrapping_neg() & (BPF_ALIGN_OF_U128 - 1))
-}
 
 /// The runtime's list of the instruction's accounts (SIMD-0449): one record address per account,
 /// in order, at the first 8-byte boundary after the program id.
@@ -44,91 +18,39 @@ unsafe fn next_record(account: *mut RuntimeAccount) -> *mut u8 {
 ///
 /// `program_id` must point at the 32-byte program id in the loader's input buffer.
 #[inline(always)]
-pub unsafe fn account_list(program_id: *const u8) -> *const AccountView {
+unsafe fn account_list(program_id: *const u8) -> *const AccountView {
     super::list_start(program_id) as *const AccountView
 }
 
-/// The account list an instruction's cursor reads: the one the runtime passes, or, with the
-/// `account-walk` feature, one built here from the records. `SLOTS` is the most account entries
-/// any instruction of the program accepts.
-pub struct AccountList<const SLOTS: usize> {
-    #[cfg(feature = "account-walk")]
-    records: [core::mem::MaybeUninit<AccountView>; SLOTS],
-}
+/// Where an instruction's cursor finds its accounts: the runtime's list.
+pub type AccountsRef = *const AccountView;
+
+/// What the entrypoint holds for an instruction's accounts. The runtime's list needs no storage;
+/// the `account-walk` cursor stores its accounts here, `SLOTS` of them at most.
+pub struct AccountList<const SLOTS: usize>;
 
 impl<const SLOTS: usize> AccountList<SLOTS> {
     #[inline(always)]
     pub fn empty() -> Self {
-        Self {
-            #[cfg(feature = "account-walk")]
-            records: [core::mem::MaybeUninit::uninit(); SLOTS],
-        }
+        Self
     }
 
-    /// The instruction's list. A walked list holds the first `SLOTS` accounts only: an
-    /// instruction refuses a larger count before it reads any entry. It fails with
-    /// `AccountBorrowFailed` where a duplicate marker names no earlier account.
+    /// The instruction's accounts.
     ///
     /// # Safety
     ///
     /// `input`, `num_accounts` and `program_id` must be the running instruction's own, as the
-    /// loader placed them, with no account borrowed or resized yet. The list must not be read
+    /// loader placed them, with no account borrowed or resized yet. The result must not be used
     /// after `self` is gone.
     #[inline(always)]
     pub unsafe fn get(
         &mut self,
-        input: *mut u8,
-        num_accounts: usize,
+        _input: *mut u8,
+        _num_accounts: usize,
         program_id: *const u8,
-    ) -> Result<*const AccountView, crate::prelude::ProgramError> {
-        #[cfg(not(feature = "account-walk"))]
-        {
-            let _ = (input, num_accounts);
-            Ok(account_list(program_id))
-        }
-        #[cfg(feature = "account-walk")]
-        {
-            let _ = program_id;
-            let records = self.records.as_mut_ptr() as *mut AccountView;
-            walk_records(
-                input.add(size_of::<u64>()),
-                num_accounts.min(SLOTS),
-                records,
-            )?;
-            Ok(records)
-        }
+    ) -> AccountsRef {
+        account_list(program_id)
     }
-}
-
-/// Writes the list the runtime would pass for `count` records from `record` on: each account's
-/// record, a duplicate's being that of the account its marker names.
-///
-/// # Safety
-///
-/// `record` must be the first record of the loader's buffer, holding at least `count`, none of
-/// them borrowed or resized, and `list` must have room for `count` entries.
-#[cfg(feature = "account-walk")]
-unsafe fn walk_records(
-    mut record: *mut u8,
-    count: usize,
-    list: *mut AccountView,
-) -> Result<(), crate::prelude::ProgramError> {
-    for slot in 0..count {
-        let marker = *record;
-        let view = if marker == NON_DUP_MARKER {
-            let account = record as *mut RuntimeAccount;
-            record = next_record(account);
-            AccountView::new_unchecked(account)
-        } else {
-            if marker as usize >= slot {
-                return Err(crate::error::NaclacError::AccountBorrowFailed.err(slot));
-            }
-            record = record.add(size_of::<u64>());
-            *list.add(marker as usize)
-        };
-        list.add(slot).write(view);
-    }
-    Ok(())
 }
 
 /// Cursor over the runtime's list of accounts.
@@ -152,14 +74,17 @@ pub struct AccountCursor {
 }
 
 impl AccountCursor {
+    /// The views of the instruction's accounts, one per account, once a walk has passed them.
+    #[inline(always)]
+    pub fn views(accounts: AccountsRef) -> *const AccountView {
+        accounts
+    }
+
     /// # Safety
     ///
     /// See type-level safety notes.
     #[inline(always)]
-    pub unsafe fn new(
-        accounts: *const AccountView,
-        program_id: &'static crate::prelude::Address,
-    ) -> Self {
+    pub unsafe fn new(accounts: AccountsRef, program_id: &'static crate::prelude::Address) -> Self {
         Self {
             accounts,
             last: core::ptr::null_mut(),
@@ -352,7 +277,7 @@ impl AccountCursor {
             }
             if let Some(&(expected, mask, optional)) = checks.get(slot) {
                 let view = AccountView::new_unchecked(account);
-                self.check_declared_flags(&view, slot, expected, mask, optional)?;
+                check_declared_flags(&view, self.program_id, slot, expected, mask, optional)?;
             }
             slot = slot.wrapping_add(1);
         }
@@ -361,93 +286,11 @@ impl AccountCursor {
             None => Ok(()),
         }
     }
-
-    #[inline(always)]
-    fn check_declared_flags(
-        &self,
-        view: &AccountView,
-        slot: usize,
-        expected: u32,
-        mask: u32,
-        optional: bool,
-    ) -> Result<(), crate::prelude::ProgramError> {
-        if optional && crate::prelude::Address::from_address_ref(view.address()) == self.program_id
-        {
-            return Ok(());
-        }
-        let mut actual = HEADER_NOT_DUP;
-        if view.is_signer() {
-            actual |= HEADER_SIGNER;
-        }
-        if view.is_writable() {
-            actual |= HEADER_WRITABLE;
-        }
-        if view.executable() {
-            actual |= HEADER_EXECUTABLE;
-        }
-        let missing = expected & !(actual & mask);
-        if missing & HEADER_SIGNER != 0 {
-            return Err(crate::error::NaclacError::ConstraintSigner.err(slot));
-        }
-        if missing & HEADER_WRITABLE != 0 {
-            return Err(crate::error::NaclacError::ConstraintMut.err(slot));
-        }
-        if missing & HEADER_EXECUTABLE != 0 {
-            return Err(crate::error::NaclacError::ConstraintExecutable.err(slot));
-        }
-        Ok(())
-    }
 }
 
 // SAFETY: Solana SBF is single-threaded, so the raw pointers never race across threads.
 unsafe impl Send for AccountCursor {}
 unsafe impl Sync for AccountCursor {}
-
-/// Returns a pointer to instruction data past all `num_accounts` records without building views.
-///
-/// # Safety
-///
-/// `input` must be the loader's raw input buffer and `num_accounts` must match `input[0..8]`. No
-/// account data may be borrowed: a borrow overwrites the duplicate marker this walk reads.
-#[inline(always)]
-pub unsafe fn skip_accounts(input: *mut u8, num_accounts: usize) -> *mut u8 {
-    let mut ptr = input.add(size_of::<u64>());
-
-    for i in 0..num_accounts {
-        let account = ptr as *mut RuntimeAccount;
-        ptr = if i == 0 || (*account).borrow_state == NON_DUP_MARKER {
-            next_record(account)
-        } else {
-            ptr.add(size_of::<u64>())
-        };
-    }
-
-    ptr
-}
-
-/// Returns `(program_id, ix_data)` located after the serialized accounts region.
-///
-/// # Safety
-///
-/// `input` must be the loader's buffer; `num_accounts` must equal `*(input as *const u64)`. No
-/// account data may be borrowed, as for [`skip_accounts`].
-#[inline(always)]
-pub unsafe fn parse_ix_context(
-    input: *mut u8,
-    num_accounts: usize,
-) -> (&'static pinocchio::Address, &'static [u8]) {
-    let mut ptr = skip_accounts(input, num_accounts);
-
-    let ix_data_len = *(ptr as *const u64) as usize;
-    ptr = ptr.add(size_of::<u64>());
-
-    let ix_data: &'static [u8] = core::slice::from_raw_parts(ptr, ix_data_len);
-    ptr = ptr.add(ix_data_len);
-
-    let program_id: &'static pinocchio::Address = &*(ptr as *const pinocchio::Address);
-
-    (program_id, ix_data)
-}
 
 #[cfg(test)]
 #[path = "../../tests/unit/cursor/account_cursor.rs"]

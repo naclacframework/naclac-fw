@@ -38,7 +38,7 @@ pub(crate) fn checked_end(offset: usize, len: usize) -> naclac_core::prelude::Re
         .ok_or_else(|| naclac_core::prelude::NaclacError::AccountDataTooSmall.err(0))
 }
 
-#[cfg(feature = "pinocchio")]
+#[cfg(any(feature = "solana", feature = "pinocchio"))]
 pub(crate) mod fixed_buf;
 
 #[cfg(any(feature = "solana", feature = "pinocchio"))]
@@ -100,7 +100,7 @@ pub mod prelude {
     #[cfg(any(feature = "solana", feature = "pinocchio"))]
     pub use crate::collection::*;
 
-    #[cfg(feature = "pinocchio")]
+    #[cfg(any(feature = "solana", feature = "pinocchio"))]
     pub(crate) use crate::fixed_buf::ByteSink;
 
     #[cfg(any(feature = "solana", feature = "pinocchio"))]

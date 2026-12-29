@@ -15,6 +15,8 @@
 # `client_features=` lists the `naclac-client` backend features the generated
 # programs' tests are built with, comma-separated (default `litesvm`; a suite
 # whose tests also talk to a network adds `rpc`).
+# `program_features.<name>=` lists the `naclac-lang` features one program also enables,
+# comma-separated.
 # Every generated manifest declares the `idl-build` feature the CLI generates
 # the IDL from by compiling the program.
 # `from.<family>=<dir>` makes a family reuse another source directory (`.` is the
@@ -58,6 +60,7 @@ description=""
 lang_features=""
 client_features="litesvm"
 declare -A family_client=()
+declare -A program_features=()
 declare -A family_module=()
 declare -A family_base=()
 declare -A family_from=()
@@ -85,6 +88,7 @@ while IFS= read -r line || [ -n "$line" ]; do
     description=*) description=${line#description=} ;;
     lang_features=*) lang_features=${line#lang_features=} ;;
     client_features=*) client_features=${line#client_features=} ;;
+    program_features.*=*) key=${line#program_features.}; program_features["${key%%=*}"]=${key#*=} ;;
     client=*) family_client[_]=${line#client=} ;;
     client.*=*) key=${line#client.}; family_client["${key%%=*}"]=${key#*=} ;;
     module=*) family_module[_]=${line#module=} ;;
@@ -177,8 +181,15 @@ for i in "${!names[@]}"; do
     *) echo "gen-variants: NACLAC_SUITE_FEATURES takes only account-walk" >&2; exit 1 ;;
   esac
 
+  program_feature_list=$lang_feature_list
+  if [ -n "${program_features[$name]:-}" ]; then
+    IFS=',' read -ra requested <<<"${program_features[$name]}"
+    for feature in "${requested[@]}"; do
+      program_feature_list+="${program_feature_list:+, }\"${feature// /}\""
+    done
+  fi
   lang_dep_features=""
-  [ -z "$lang_feature_list" ] || lang_dep_features=", features = [$lang_feature_list]"
+  [ -z "$program_feature_list" ] || lang_dep_features=", features = [$program_feature_list]"
   feature_lines+=$'\n'"idl-build = [\"naclac-lang/idl-build\"]"
 
   family=${families[$i]}

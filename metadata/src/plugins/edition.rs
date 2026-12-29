@@ -20,23 +20,19 @@ pub fn attach_edition_signed(
     number: u32,
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
+    let mut data = crate::fixed_buf::FixedBuf::<7>::new();
+    data.push(2u8); // AddPluginV1 discriminator
+    data.push(plugin_type::EDITION);
+    data.extend_from_slice(&number.to_le_bytes());
+    data.push(0u8); // init_authority: None
+
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::with_capacity(7);
-        data.push(2u8); // AddPluginV1 discriminator
-        data.push(plugin_type::EDITION);
-        data.extend_from_slice(&number.to_le_bytes());
-        data.push(0u8); // init_authority: None
-        add_asset_plugin_signed(program, accounts, &data, signer_seeds)
+        add_asset_plugin_signed(program, accounts, data.as_slice(), signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let mut data = crate::fixed_buf::FixedBuf::<7>::new();
-        data.push(2u8); // AddPluginV1 discriminator
-        data.push(plugin_type::EDITION);
-        data.extend_from_slice(&number.to_le_bytes());
-        data.push(0u8); // init_authority: None
         add_asset_plugin_signed_pinocchio(program, accounts, data.as_slice(), signer_seeds)
     }
 }

@@ -1,9 +1,11 @@
 //! Unit tests for `src/cursor/account_cursor.rs`.
 
 use {
-    super::{account_list, AccountCursor, STATIC_ACCOUNT_DATA},
+    super::{account_list, AccountCursor},
     crate::{
-        cursor::{account_header_check, mut_mask_set_bit, NON_DUP_MARKER},
+        cursor::{
+            account_header_check, mut_mask_set_bit, records::STATIC_ACCOUNT_DATA, NON_DUP_MARKER,
+        },
         error::NaclacError,
         prelude::{Address, ProgramError},
     },
@@ -11,9 +13,6 @@ use {
     core::mem::size_of,
     pinocchio::account::{AccountView, RuntimeAccount},
 };
-
-#[cfg(feature = "account-walk")]
-use super::{walk_records, AccountList};
 
 const RECORD_WORDS: usize = (size_of::<u64>() + STATIC_ACCOUNT_DATA) / size_of::<u64>();
 const _: () = assert!(RECORD_WORDS * size_of::<u64>() == size_of::<u64>() + STATIC_ACCOUNT_DATA);
@@ -268,49 +267,6 @@ fn a_marker_that_names_no_earlier_slot_is_an_error() {
     input.list[1] = input.list[0];
     let result = input.walk_slow(input.cursor(7), &[], &[]);
     assert!(result == Err(NaclacError::AccountBorrowFailed.err(1)));
-}
-
-#[cfg(feature = "account-walk")]
-#[test]
-fn the_walked_list_is_the_one_the_runtime_would_pass() {
-    let mut input = input(&MIXED);
-    let mut walked = [core::mem::MaybeUninit::<AccountView>::uninit(); MIXED.len()];
-    let records = input._records.as_mut_ptr() as *mut u8;
-    let list = walked.as_mut_ptr() as *mut AccountView;
-    // SAFETY: `records` holds a record for each slot, and `walked` has room for them.
-    assert!(unsafe { walk_records(records, MIXED.len(), list) }.is_ok());
-    for (walked, listed) in walked.iter().zip(&input.list) {
-        assert!(unsafe { walked.assume_init() }.account_ptr() == listed.account_ptr());
-    }
-}
-
-#[cfg(feature = "account-walk")]
-#[test]
-fn walking_refuses_a_marker_that_names_no_earlier_account() {
-    let mut input = input(&[ReadOnly, Repeat(0)]);
-    input._records[RECORD_WORDS] = 1;
-    let mut walked = [core::mem::MaybeUninit::<AccountView>::uninit(); 2];
-    let records = input._records.as_mut_ptr() as *mut u8;
-    let list = walked.as_mut_ptr() as *mut AccountView;
-    // SAFETY: `records` holds both records, and `walked` has room for them.
-    let result = unsafe { walk_records(records, 2, list) };
-    assert!(result == Err(NaclacError::AccountBorrowFailed.err(1)));
-}
-
-#[cfg(feature = "account-walk")]
-#[test]
-fn a_walked_list_stops_at_its_slot_count() {
-    let input = input(&[ReadOnly, ReadOnly]);
-    let mut buffer = vec![2u64];
-    buffer.extend_from_slice(&input._records);
-    let start = buffer.as_mut_ptr() as *mut u8;
-    let mut list = AccountList::<1>::empty();
-    // SAFETY: `buffer` is the loader's account count followed by that many records.
-    let entries = unsafe { list.get(start, 2, core::ptr::null()) };
-    let entries = entries.ok().unwrap();
-    // SAFETY: the list holds one entry.
-    let first = unsafe { *entries };
-    assert!(first.account_ptr() as *const u8 == unsafe { start.add(size_of::<u64>()) });
 }
 
 #[test]

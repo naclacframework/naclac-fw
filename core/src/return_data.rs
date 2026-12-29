@@ -70,6 +70,42 @@ impl<T: crate::borsh::BorshSerialize> NaclacReturnData for T {
         T::serialize(self, &mut buf).unwrap_or_else(|_| panic!("return data serialization failed"));
         buf
     }
+
+    fn with_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R {
+        send_borsh(&[], self, send)
+    }
+
+    fn with_some_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R {
+        send_borsh(&[1], self, send)
+    }
+}
+
+/// The most return data the runtime accepts.
+#[cfg(any(feature = "borsh", feature = "wincode"))]
+const RETURN_DATA_LIMIT: usize = 1024;
+
+#[cfg(any(feature = "borsh", feature = "wincode"))]
+#[cold]
+fn encode_failed() -> ! {
+    panic!("return data serialization failed")
+}
+
+/// Passes `prefix`, then the Borsh encoding of `value`, to `send`.
+#[cfg(feature = "borsh")]
+fn send_borsh<T, R>(prefix: &[u8], value: &T, send: impl FnOnce(&[u8]) -> R) -> R
+where
+    T: crate::borsh::BorshSerialize,
+{
+    let value_len = crate::cpi::borsh_len(value).unwrap_or_else(|_| encode_failed());
+    crate::cpi::with_data::<RETURN_DATA_LIMIT, R>(
+        prefix.len().saturating_add(value_len),
+        |writer| {
+            writer.extend_from_slice(prefix);
+            writer.write_borsh(value, value_len)
+        },
+        |data| Ok(send(data)),
+    )
+    .unwrap_or_else(|_| encode_failed())
 }
 
 #[cfg(feature = "wincode")]
@@ -78,10 +114,10 @@ impl<T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>> Nac
 {
     fn to_return_data(&self) -> Vec<u8> {
         let size = crate::wincode::config::serialized_size(self, crate::wincode_config::CONFIG)
-            .unwrap_or_else(|_| panic!("return data serialization failed"));
+            .unwrap_or_else(|_| encode_failed());
         let mut buf = Vec::with_capacity(size as usize);
         crate::wincode::config::serialize_into(&mut buf, self, crate::wincode_config::CONFIG)
-            .unwrap_or_else(|_| panic!("return data serialization failed"));
+            .unwrap_or_else(|_| encode_failed());
         buf
     }
 
@@ -100,12 +136,16 @@ fn send_wincode<T, R>(prefix: &[u8], value: &T, send: impl FnOnce(&[u8]) -> R) -
 where
     T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>,
 {
-    let data = crate::cpi::wincode_cpi_data(prefix, value)
-        .unwrap_or_else(|_| panic!("return data serialization failed"));
-    send(
-        data.bytes()
-            .unwrap_or_else(|_| panic!("return data serialization failed")),
+    let value_len = crate::cpi::wincode_len(value).unwrap_or_else(|_| encode_failed());
+    crate::cpi::with_data::<RETURN_DATA_LIMIT, R>(
+        prefix.len().saturating_add(value_len),
+        |writer| {
+            writer.extend_from_slice(prefix);
+            writer.write_wincode(value, value_len)
+        },
+        |data| Ok(send(data)),
     )
+    .unwrap_or_else(|_| encode_failed())
 }
 
 #[cfg(all(

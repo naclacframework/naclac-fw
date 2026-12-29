@@ -31,16 +31,13 @@ use crate::{external_plugin_registry::external_plugin_type, prelude::*};
 /// `ExternalPluginAdapterInitInfo::LinkedAppData`'s tag (1 byte) + a
 /// `PluginAuthorityArg`/`PluginAuthority` — same shape as
 /// `app_data::APP_DATA_KEY_ENCODED_LEN`.
-#[cfg(feature = "pinocchio")]
 const LINKED_APP_DATA_KEY_ENCODED_LEN: usize = 1 + MAX_PLUGIN_AUTHORITY_ENCODED_LEN;
 
 /// Max total instruction data for `attach_collection_linked_app_data_signed`
 /// — same shape/size as `app_data::ATTACH_APP_DATA_IX_LEN`.
-#[cfg(feature = "pinocchio")]
 const ATTACH_LINKED_APP_DATA_IX_LEN: usize = 1 + LINKED_APP_DATA_KEY_ENCODED_LEN + 1 + 2;
 
 /// Max total instruction data for `update_collection_linked_app_data_schema_signed`.
-#[cfg(feature = "pinocchio")]
 const UPDATE_LINKED_APP_DATA_IX_LEN: usize = 1 + LINKED_APP_DATA_KEY_ENCODED_LEN + 3;
 
 /// A fully-read `LinkedAppData` instance — header fields plus the actual
@@ -65,29 +62,14 @@ pub fn attach_collection_linked_app_data_signed(
     schema: ExternalPluginAdapterSchemaArg,
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = crate::prelude::Vec::new();
-        data.push(23u8); // AddCollectionExternalPluginAdapterV1 discriminator
-        data.push(4u8); // ExternalPluginAdapterInitInfo::LinkedAppData tag
-        encode_plugin_authority_owned(&mut data, data_authority);
-        data.push(0u8); // init_plugin_authority: None
-        data.push(1u8); // schema: Some(...)
-        data.push(schema_tag(schema));
-        add_collection_external_adapter_signed(program, accounts, &data, signer_seeds)
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let mut data = crate::fixed_buf::FixedBuf::<ATTACH_LINKED_APP_DATA_IX_LEN>::new();
-        data.push(23u8); // AddCollectionExternalPluginAdapterV1 discriminator
-        data.push(4u8); // ExternalPluginAdapterInitInfo::LinkedAppData tag
-        encode_plugin_authority(&mut data, data_authority);
-        data.push(0u8); // init_plugin_authority: None
-        data.push(1u8); // schema: Some(...)
-        data.push(schema_tag(schema));
-        add_collection_external_adapter_signed(program, accounts, data.as_slice(), signer_seeds)
-    }
+    let mut data = crate::fixed_buf::FixedBuf::<ATTACH_LINKED_APP_DATA_IX_LEN>::new();
+    data.push(23u8); // AddCollectionExternalPluginAdapterV1 discriminator
+    data.push(4u8); // ExternalPluginAdapterInitInfo::LinkedAppData tag
+    encode_plugin_authority(&mut data, data_authority);
+    data.push(0u8); // init_plugin_authority: None
+    data.push(1u8); // schema: Some(...)
+    data.push(schema_tag(schema));
+    add_collection_external_adapter_signed(program, accounts, data.as_slice(), signer_seeds)
 }
 
 /// Updates a `LinkedAppData` adapter's `schema` on a `Collection` via
@@ -100,29 +82,14 @@ pub fn update_collection_linked_app_data_schema_signed(
     new_schema: ExternalPluginAdapterSchemaArg,
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = crate::prelude::Vec::new();
-        data.push(27u8); // UpdateCollectionExternalPluginAdapterV1 discriminator
-        data.push(4u8); // ExternalPluginAdapterKeyArg::LinkedAppData tag
-        encode_plugin_authority_owned(&mut data, data_authority);
-        data.push(4u8); // ExternalPluginAdapterUpdateInfo::LinkedAppData tag
-        data.push(1u8); // schema: Some(...)
-        data.push(schema_tag(new_schema));
-        update_collection_external_adapter_signed(program, accounts, &data, signer_seeds)
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let mut data = crate::fixed_buf::FixedBuf::<UPDATE_LINKED_APP_DATA_IX_LEN>::new();
-        data.push(27u8); // UpdateCollectionExternalPluginAdapterV1 discriminator
-        data.push(4u8); // ExternalPluginAdapterKeyArg::LinkedAppData tag
-        encode_plugin_authority(&mut data, data_authority);
-        data.push(4u8); // ExternalPluginAdapterUpdateInfo::LinkedAppData tag
-        data.push(1u8); // schema: Some(...)
-        data.push(schema_tag(new_schema));
-        update_collection_external_adapter_signed(program, accounts, data.as_slice(), signer_seeds)
-    }
+    let mut data = crate::fixed_buf::FixedBuf::<UPDATE_LINKED_APP_DATA_IX_LEN>::new();
+    data.push(27u8); // UpdateCollectionExternalPluginAdapterV1 discriminator
+    data.push(4u8); // ExternalPluginAdapterKeyArg::LinkedAppData tag
+    encode_plugin_authority(&mut data, data_authority);
+    data.push(4u8); // ExternalPluginAdapterUpdateInfo::LinkedAppData tag
+    data.push(1u8); // schema: Some(...)
+    data.push(schema_tag(new_schema));
+    update_collection_external_adapter_signed(program, accounts, data.as_slice(), signer_seeds)
 }
 
 /// Writes `bytes` to a `Collection`'s `LinkedAppData` adapter identified by

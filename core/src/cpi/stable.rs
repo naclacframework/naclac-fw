@@ -57,20 +57,34 @@ impl<'a> StableInstruction<'a> {
         }
     }
 
-    /// Borrows `instruction`'s metas and data directly (same `repr(C)` layout).
+    /// Borrows `metas` and `data` directly: `AccountMeta` and `StableAccountMeta` have the
+    /// same `repr(C)` layout.
     #[inline(always)]
-    pub(crate) fn from_instruction(instruction: &'a solana_instruction::Instruction) -> Self {
+    pub(crate) fn from_parts(
+        program_id: solana_address::Address,
+        metas: &'a [solana_instruction::AccountMeta],
+        data: &'a [u8],
+    ) -> Self {
         Self {
             accounts: StableVec {
-                addr: instruction.accounts.as_ptr() as u64,
-                cap: instruction.accounts.len() as u64,
-                len: instruction.accounts.len() as u64,
+                addr: metas.as_ptr() as u64,
+                cap: metas.len() as u64,
+                len: metas.len() as u64,
                 _marker: core::marker::PhantomData,
             },
-            data: StableVec::borrowing(&instruction.data),
-            program_id: instruction.program_id,
+            data: StableVec::borrowing(data),
+            program_id,
             _borrows: core::marker::PhantomData,
         }
+    }
+
+    #[inline(always)]
+    pub(crate) fn from_instruction(instruction: &'a solana_instruction::Instruction) -> Self {
+        Self::from_parts(
+            instruction.program_id,
+            &instruction.accounts,
+            &instruction.data,
+        )
     }
 }
 

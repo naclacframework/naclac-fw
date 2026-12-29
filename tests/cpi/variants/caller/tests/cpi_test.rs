@@ -118,6 +118,9 @@ fn cross_program_cpi_works_end_to_end() {
 }
 
 const RUNTIME: &str = "__RUNTIME__";
+/// The one pinocchio caller built with `cpi-heap`.
+const CPI_HEAP_PROGRAM: &str = "cpi_caller_wincode_pinocchio";
+const PROGRAM: &str = "__NAME__";
 
 /// The digest `cpi_callee`'s `record_list` stores, computed independently.
 fn list_digest(listed: &[Address]) -> u64 {
@@ -186,7 +189,7 @@ fn a_remaining_list_arrives_whole_over_cpi_or_is_refused() {
         )
         .send_and_confirm();
 
-        if RUNTIME == "pinocchio" && count > 63 {
+        if RUNTIME == "pinocchio" && PROGRAM != CPI_HEAP_PROGRAM && count > 63 {
             match result {
                 Err(NaclacClientError::TransactionFailed {
                     instruction_err: InstructionError::Custom(code),

@@ -74,6 +74,10 @@ pub mod metadata {
         attach_update_delegate::attach_update_delegate(ctx)
     }
 
+    pub fn attach_many_update_delegates(ctx: Context<AttachManyUpdateDelegates>) -> Result {
+        attach_many_update_delegates::attach_many_update_delegates(ctx)
+    }
+
     pub fn attach_autograph(ctx: Context<AttachAutograph>) -> Result {
         attach_autograph::attach_autograph(ctx)
     }

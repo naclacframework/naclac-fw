@@ -18,9 +18,8 @@
 //! something attaching `Oracle` itself needs.
 //!
 //! No real protocol maximum exists for `lifecycle_checks`,
-//! `ExtraAccount::CustomPda`'s `seeds`, or `Seed::Bytes`'s length (verified
-//! the same way as every other cap in this crate). Caps used on the write
-//! side, agreed with the user:
+//! `ExtraAccount::CustomPda`'s `seeds`, or `Seed::Bytes`'s length. Caps
+//! used on the write side:
 //! - `lifecycle_checks`: **5** — not a guess, the real ceiling
 //!   (`HookableLifecycleEvent` only has 5 variants; a real `(event,
 //!   result)` list only ever makes sense once per event).
@@ -177,186 +176,31 @@ pub struct OracleInfo {
 }
 
 // ===========================================================================
-// solana — hand-rolled Borsh wire-format encoding, `Vec<u8>`-based mirrors
-// of the `pinocchio` encoders below
-// ===========================================================================
-
-#[cfg(not(feature = "pinocchio"))]
-fn encode_seed_owned(data: &mut crate::prelude::Vec<u8>, seed: &SeedArg<'_>) -> Result<()> {
-    match seed {
-        SeedArg::Collection => data.push(0u8),
-        SeedArg::Owner => data.push(1u8),
-        SeedArg::Recipient => data.push(2u8),
-        SeedArg::Asset => data.push(3u8),
-        SeedArg::Address(addr) => {
-            data.push(4u8);
-            data.extend_from_slice(addr.as_ref());
-        }
-        SeedArg::Bytes(bytes) => {
-            if bytes.len() > MAX_ORACLE_SEED_BYTES_LEN {
-                return Err(NaclacError::InvalidInstructionData.err(0));
-            }
-            data.push(5u8);
-            data.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-            data.extend_from_slice(bytes);
-        }
-    }
-    Ok(())
-}
-
-#[cfg(not(feature = "pinocchio"))]
-fn encode_extra_account_owned(
-    data: &mut crate::prelude::Vec<u8>,
-    ea: &ExtraAccountArg<'_>,
-) -> Result<()> {
-    match ea {
-        ExtraAccountArg::PreconfiguredProgram {
-            is_signer,
-            is_writable,
-        } => {
-            data.push(0u8);
-            data.push(*is_signer as u8);
-            data.push(*is_writable as u8);
-        }
-        ExtraAccountArg::PreconfiguredCollection {
-            is_signer,
-            is_writable,
-        } => {
-            data.push(1u8);
-            data.push(*is_signer as u8);
-            data.push(*is_writable as u8);
-        }
-        ExtraAccountArg::PreconfiguredOwner {
-            is_signer,
-            is_writable,
-        } => {
-            data.push(2u8);
-            data.push(*is_signer as u8);
-            data.push(*is_writable as u8);
-        }
-        ExtraAccountArg::PreconfiguredRecipient {
-            is_signer,
-            is_writable,
-        } => {
-            data.push(3u8);
-            data.push(*is_signer as u8);
-            data.push(*is_writable as u8);
-        }
-        ExtraAccountArg::PreconfiguredAsset {
-            is_signer,
-            is_writable,
-        } => {
-            data.push(4u8);
-            data.push(*is_signer as u8);
-            data.push(*is_writable as u8);
-        }
-        ExtraAccountArg::CustomPda {
-            seeds,
-            custom_program_id,
-            is_signer,
-            is_writable,
-        } => {
-            if seeds.len() > MAX_ORACLE_CUSTOM_PDA_SEEDS {
-                return Err(NaclacError::InvalidInstructionData.err(0));
-            }
-            data.push(5u8);
-            data.extend_from_slice(&(seeds.len() as u32).to_le_bytes());
-            for s in *seeds {
-                encode_seed_owned(data, s)?;
-            }
-            match custom_program_id {
-                Some(addr) => {
-                    data.push(1u8);
-                    data.extend_from_slice(addr.as_ref());
-                }
-                None => data.push(0u8),
-            }
-            data.push(*is_signer as u8);
-            data.push(*is_writable as u8);
-        }
-        ExtraAccountArg::Address {
-            address,
-            is_signer,
-            is_writable,
-        } => {
-            data.push(6u8);
-            data.extend_from_slice(address.as_ref());
-            data.push(*is_signer as u8);
-            data.push(*is_writable as u8);
-        }
-    }
-    Ok(())
-}
-
-#[cfg(not(feature = "pinocchio"))]
-fn encode_validation_results_offset_owned(
-    data: &mut crate::prelude::Vec<u8>,
-    v: ValidationResultsOffsetArg,
-) {
-    match v {
-        ValidationResultsOffsetArg::NoOffset => data.push(0u8),
-        ValidationResultsOffsetArg::Anchor => data.push(1u8),
-        ValidationResultsOffsetArg::Custom(n) => {
-            data.push(2u8);
-            data.extend_from_slice(&n.to_le_bytes());
-        }
-    }
-}
-
-#[cfg(not(feature = "pinocchio"))]
-fn encode_lifecycle_checks_owned(
-    data: &mut crate::prelude::Vec<u8>,
-    checks: &[(HookableLifecycleEventArg, ExternalCheckResultArg)],
-) -> Result<()> {
-    if checks.len() > MAX_ORACLE_LIFECYCLE_CHECKS {
-        return Err(NaclacError::InvalidInstructionData.err(0));
-    }
-    data.extend_from_slice(&(checks.len() as u32).to_le_bytes());
-    for (event, result) in checks {
-        data.push(match event {
-            HookableLifecycleEventArg::Create => 0u8,
-            HookableLifecycleEventArg::Transfer => 1u8,
-            HookableLifecycleEventArg::Burn => 2u8,
-            HookableLifecycleEventArg::Update => 3u8,
-            HookableLifecycleEventArg::Execute => 4u8,
-        });
-        data.extend_from_slice(&result.flags.to_le_bytes());
-    }
-    Ok(())
-}
-
-// ===========================================================================
-// pinocchio — hand-rolled Borsh wire-format encoding, `FixedBuf`-based
+// hand-rolled Borsh wire-format encoding
 // ===========================================================================
 
 /// Max Borsh-encoded width of a `Seed` — the `Bytes` variant (tag + 4-byte
 /// len + up to `MAX_ORACLE_SEED_BYTES_LEN`) is the widest.
-#[cfg(feature = "pinocchio")]
 const MAX_SEED_ENCODED_LEN: usize = 1 + 4 + MAX_ORACLE_SEED_BYTES_LEN;
 
 /// Max Borsh-encoded width of an `ExtraAccount` — the `CustomPda` variant
 /// (tag + 4-byte seed count + up to `MAX_ORACLE_CUSTOM_PDA_SEEDS` seeds +
 /// `Option<Address>` + 2 bools) is the widest.
-#[cfg(feature = "pinocchio")]
 const MAX_EXTRA_ACCOUNT_ENCODED_LEN: usize =
     1 + 4 + MAX_ORACLE_CUSTOM_PDA_SEEDS * MAX_SEED_ENCODED_LEN + (1 + 32) + 1 + 1;
 
 /// Max Borsh-encoded width of `Option<ExtraAccount>`.
-#[cfg(feature = "pinocchio")]
 const MAX_EXTRA_ACCOUNT_OPTION_LEN: usize = 1 + MAX_EXTRA_ACCOUNT_ENCODED_LEN;
 
 /// Max Borsh-encoded width of `lifecycle_checks: Vec<(HookableLifecycleEvent,
 /// ExternalCheckResult)>` — 4-byte count + up to `MAX_ORACLE_LIFECYCLE_CHECKS`
 /// × (1-byte tag + 4-byte flags).
-#[cfg(feature = "pinocchio")]
 const MAX_LIFECYCLE_CHECKS_ENCODED_LEN: usize = 4 + MAX_ORACLE_LIFECYCLE_CHECKS * 5;
 
 /// Max Borsh-encoded width of `Option<ValidationResultsOffset>` — the
 /// `Custom(u64)` variant (tag + 8 bytes) is the widest.
-#[cfg(feature = "pinocchio")]
 const MAX_VALIDATION_RESULTS_OFFSET_OPTION_LEN: usize = 1 + 1 + 8;
 
-#[cfg(feature = "pinocchio")]
 fn encode_seed<S: crate::fixed_buf::ByteSink>(data: &mut S, seed: &SeedArg<'_>) -> Result<()> {
     match seed {
         SeedArg::Collection => data.push(0u8),
@@ -379,7 +223,6 @@ fn encode_seed<S: crate::fixed_buf::ByteSink>(data: &mut S, seed: &SeedArg<'_>) 
     Ok(())
 }
 
-#[cfg(feature = "pinocchio")]
 fn encode_extra_account<S: crate::fixed_buf::ByteSink>(
     data: &mut S,
     ea: &ExtraAccountArg<'_>,
@@ -463,7 +306,6 @@ fn encode_extra_account<S: crate::fixed_buf::ByteSink>(
     Ok(())
 }
 
-#[cfg(feature = "pinocchio")]
 fn encode_validation_results_offset<S: crate::fixed_buf::ByteSink>(
     data: &mut S,
     v: ValidationResultsOffsetArg,
@@ -478,7 +320,6 @@ fn encode_validation_results_offset<S: crate::fixed_buf::ByteSink>(
     }
 }
 
-#[cfg(feature = "pinocchio")]
 fn encode_lifecycle_checks<S: crate::fixed_buf::ByteSink>(
     data: &mut S,
     checks: &[(HookableLifecycleEventArg, ExternalCheckResultArg)],
@@ -512,7 +353,6 @@ fn encode_lifecycle_checks<S: crate::fixed_buf::ByteSink>(
 /// `AddExternalPluginAdapterV1InstructionArgs` has only the single
 /// `init_info` field (verified against the real generated
 /// `instructions/add_external_plugin_adapter_v1.rs`).
-#[cfg(feature = "pinocchio")]
 const ATTACH_ORACLE_IX_LEN: usize = 1
     + 1
     + 32
@@ -526,7 +366,6 @@ const ATTACH_ORACLE_IX_LEN: usize = 1
 /// `ExternalPluginAdapterKeyArg::Oracle`(1 + 32) + `UpdateInfo` tag(1) +
 /// `lifecycle_checks`/`base_address_config`/`results_offset` (each already
 /// `Option`-wrapped in the real type).
-#[cfg(feature = "pinocchio")]
 const UPDATE_ORACLE_IX_LEN: usize = 1
     + (1 + 32)
     + 1
@@ -557,55 +396,27 @@ pub fn attach_asset_oracle_signed(
         base_address_config,
         results_offset,
     } = args;
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = crate::prelude::Vec::new();
-        data.push(22u8); // AddExternalPluginAdapterV1 discriminator
-        data.push(1u8); // ExternalPluginAdapterInitInfo::Oracle tag
-        data.extend_from_slice(base_address.as_ref());
-        data.push(0u8); // init_plugin_authority: None
-        encode_lifecycle_checks_owned(&mut data, lifecycle_checks)?;
-        match &base_address_config {
-            Some(ea) => {
-                data.push(1u8);
-                encode_extra_account_owned(&mut data, ea)?;
-            }
-            None => data.push(0u8),
+    let mut data = crate::fixed_buf::FixedBuf::<ATTACH_ORACLE_IX_LEN>::new();
+    data.push(22u8); // AddExternalPluginAdapterV1 discriminator
+    data.push(1u8); // ExternalPluginAdapterInitInfo::Oracle tag
+    data.extend_from_slice(base_address.as_ref());
+    data.push(0u8); // init_plugin_authority: None
+    encode_lifecycle_checks(&mut data, lifecycle_checks)?;
+    match &base_address_config {
+        Some(ea) => {
+            data.push(1u8);
+            encode_extra_account(&mut data, ea)?;
         }
-        match results_offset {
-            Some(v) => {
-                data.push(1u8);
-                encode_validation_results_offset_owned(&mut data, v);
-            }
-            None => data.push(0u8),
-        }
-        add_asset_external_adapter_signed(program, accounts, &data, signer_seeds)
+        None => data.push(0u8),
     }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let mut data = crate::fixed_buf::FixedBuf::<ATTACH_ORACLE_IX_LEN>::new();
-        data.push(22u8); // AddExternalPluginAdapterV1 discriminator
-        data.push(1u8); // ExternalPluginAdapterInitInfo::Oracle tag
-        data.extend_from_slice(base_address.as_ref());
-        data.push(0u8); // init_plugin_authority: None
-        encode_lifecycle_checks(&mut data, lifecycle_checks)?;
-        match &base_address_config {
-            Some(ea) => {
-                data.push(1u8);
-                encode_extra_account(&mut data, ea)?;
-            }
-            None => data.push(0u8),
+    match results_offset {
+        Some(v) => {
+            data.push(1u8);
+            encode_validation_results_offset(&mut data, v);
         }
-        match results_offset {
-            Some(v) => {
-                data.push(1u8);
-                encode_validation_results_offset(&mut data, v);
-            }
-            None => data.push(0u8),
-        }
-        add_asset_external_adapter_signed(program, accounts, data.as_slice(), signer_seeds)
+        None => data.push(0u8),
     }
+    add_asset_external_adapter_signed(program, accounts, data.as_slice(), signer_seeds)
 }
 
 /// Attaches `Oracle` to a `Collection` via `AddCollectionExternalPluginAdapterV1`.
@@ -621,55 +432,27 @@ pub fn attach_collection_oracle_signed(
         base_address_config,
         results_offset,
     } = args;
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = crate::prelude::Vec::new();
-        data.push(23u8); // AddCollectionExternalPluginAdapterV1 discriminator
-        data.push(1u8); // ExternalPluginAdapterInitInfo::Oracle tag
-        data.extend_from_slice(base_address.as_ref());
-        data.push(0u8); // init_plugin_authority: None
-        encode_lifecycle_checks_owned(&mut data, lifecycle_checks)?;
-        match &base_address_config {
-            Some(ea) => {
-                data.push(1u8);
-                encode_extra_account_owned(&mut data, ea)?;
-            }
-            None => data.push(0u8),
+    let mut data = crate::fixed_buf::FixedBuf::<ATTACH_ORACLE_IX_LEN>::new();
+    data.push(23u8); // AddCollectionExternalPluginAdapterV1 discriminator
+    data.push(1u8); // ExternalPluginAdapterInitInfo::Oracle tag
+    data.extend_from_slice(base_address.as_ref());
+    data.push(0u8); // init_plugin_authority: None
+    encode_lifecycle_checks(&mut data, lifecycle_checks)?;
+    match &base_address_config {
+        Some(ea) => {
+            data.push(1u8);
+            encode_extra_account(&mut data, ea)?;
         }
-        match results_offset {
-            Some(v) => {
-                data.push(1u8);
-                encode_validation_results_offset_owned(&mut data, v);
-            }
-            None => data.push(0u8),
-        }
-        add_collection_external_adapter_signed(program, accounts, &data, signer_seeds)
+        None => data.push(0u8),
     }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let mut data = crate::fixed_buf::FixedBuf::<ATTACH_ORACLE_IX_LEN>::new();
-        data.push(23u8); // AddCollectionExternalPluginAdapterV1 discriminator
-        data.push(1u8); // ExternalPluginAdapterInitInfo::Oracle tag
-        data.extend_from_slice(base_address.as_ref());
-        data.push(0u8); // init_plugin_authority: None
-        encode_lifecycle_checks(&mut data, lifecycle_checks)?;
-        match &base_address_config {
-            Some(ea) => {
-                data.push(1u8);
-                encode_extra_account(&mut data, ea)?;
-            }
-            None => data.push(0u8),
+    match results_offset {
+        Some(v) => {
+            data.push(1u8);
+            encode_validation_results_offset(&mut data, v);
         }
-        match results_offset {
-            Some(v) => {
-                data.push(1u8);
-                encode_validation_results_offset(&mut data, v);
-            }
-            None => data.push(0u8),
-        }
-        add_collection_external_adapter_signed(program, accounts, data.as_slice(), signer_seeds)
+        None => data.push(0u8),
     }
+    add_collection_external_adapter_signed(program, accounts, data.as_slice(), signer_seeds)
 }
 
 /// Updates `Oracle`'s `lifecycle_checks`/`base_address_config`/
@@ -686,67 +469,33 @@ pub fn update_asset_oracle_signed(
     new_results_offset: Option<ValidationResultsOffsetArg>,
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = crate::prelude::Vec::new();
-        data.push(26u8); // UpdateExternalPluginAdapterV1 discriminator
-        data.push(1u8); // ExternalPluginAdapterKeyArg::Oracle tag
-        data.extend_from_slice(base_address.as_ref());
-        data.push(1u8); // ExternalPluginAdapterUpdateInfo::Oracle tag
-        match new_lifecycle_checks {
-            Some(checks) => {
-                data.push(1u8);
-                encode_lifecycle_checks_owned(&mut data, checks)?;
-            }
-            None => data.push(0u8),
+    let mut data = crate::fixed_buf::FixedBuf::<UPDATE_ORACLE_IX_LEN>::new();
+    data.push(26u8); // UpdateExternalPluginAdapterV1 discriminator
+    data.push(1u8); // ExternalPluginAdapterKeyArg::Oracle tag
+    data.extend_from_slice(base_address.as_ref());
+    data.push(1u8); // ExternalPluginAdapterUpdateInfo::Oracle tag
+    match new_lifecycle_checks {
+        Some(checks) => {
+            data.push(1u8);
+            encode_lifecycle_checks(&mut data, checks)?;
         }
-        match &new_base_address_config {
-            Some(ea) => {
-                data.push(1u8);
-                encode_extra_account_owned(&mut data, ea)?;
-            }
-            None => data.push(0u8),
-        }
-        match new_results_offset {
-            Some(v) => {
-                data.push(1u8);
-                encode_validation_results_offset_owned(&mut data, v);
-            }
-            None => data.push(0u8),
-        }
-        update_asset_external_adapter_signed(program, accounts, &data, signer_seeds)
+        None => data.push(0u8),
     }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let mut data = crate::fixed_buf::FixedBuf::<UPDATE_ORACLE_IX_LEN>::new();
-        data.push(26u8); // UpdateExternalPluginAdapterV1 discriminator
-        data.push(1u8); // ExternalPluginAdapterKeyArg::Oracle tag
-        data.extend_from_slice(base_address.as_ref());
-        data.push(1u8); // ExternalPluginAdapterUpdateInfo::Oracle tag
-        match new_lifecycle_checks {
-            Some(checks) => {
-                data.push(1u8);
-                encode_lifecycle_checks(&mut data, checks)?;
-            }
-            None => data.push(0u8),
+    match &new_base_address_config {
+        Some(ea) => {
+            data.push(1u8);
+            encode_extra_account(&mut data, ea)?;
         }
-        match &new_base_address_config {
-            Some(ea) => {
-                data.push(1u8);
-                encode_extra_account(&mut data, ea)?;
-            }
-            None => data.push(0u8),
-        }
-        match new_results_offset {
-            Some(v) => {
-                data.push(1u8);
-                encode_validation_results_offset(&mut data, v);
-            }
-            None => data.push(0u8),
-        }
-        update_asset_external_adapter_signed(program, accounts, data.as_slice(), signer_seeds)
+        None => data.push(0u8),
     }
+    match new_results_offset {
+        Some(v) => {
+            data.push(1u8);
+            encode_validation_results_offset(&mut data, v);
+        }
+        None => data.push(0u8),
+    }
+    update_asset_external_adapter_signed(program, accounts, data.as_slice(), signer_seeds)
 }
 
 /// Updates `Oracle`'s `lifecycle_checks`/`base_address_config`/
@@ -761,67 +510,33 @@ pub fn update_collection_oracle_signed(
     new_results_offset: Option<ValidationResultsOffsetArg>,
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = crate::prelude::Vec::new();
-        data.push(27u8); // UpdateCollectionExternalPluginAdapterV1 discriminator
-        data.push(1u8); // ExternalPluginAdapterKeyArg::Oracle tag
-        data.extend_from_slice(base_address.as_ref());
-        data.push(1u8); // ExternalPluginAdapterUpdateInfo::Oracle tag
-        match new_lifecycle_checks {
-            Some(checks) => {
-                data.push(1u8);
-                encode_lifecycle_checks_owned(&mut data, checks)?;
-            }
-            None => data.push(0u8),
+    let mut data = crate::fixed_buf::FixedBuf::<UPDATE_ORACLE_IX_LEN>::new();
+    data.push(27u8); // UpdateCollectionExternalPluginAdapterV1 discriminator
+    data.push(1u8); // ExternalPluginAdapterKeyArg::Oracle tag
+    data.extend_from_slice(base_address.as_ref());
+    data.push(1u8); // ExternalPluginAdapterUpdateInfo::Oracle tag
+    match new_lifecycle_checks {
+        Some(checks) => {
+            data.push(1u8);
+            encode_lifecycle_checks(&mut data, checks)?;
         }
-        match &new_base_address_config {
-            Some(ea) => {
-                data.push(1u8);
-                encode_extra_account_owned(&mut data, ea)?;
-            }
-            None => data.push(0u8),
-        }
-        match new_results_offset {
-            Some(v) => {
-                data.push(1u8);
-                encode_validation_results_offset_owned(&mut data, v);
-            }
-            None => data.push(0u8),
-        }
-        update_collection_external_adapter_signed(program, accounts, &data, signer_seeds)
+        None => data.push(0u8),
     }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let mut data = crate::fixed_buf::FixedBuf::<UPDATE_ORACLE_IX_LEN>::new();
-        data.push(27u8); // UpdateCollectionExternalPluginAdapterV1 discriminator
-        data.push(1u8); // ExternalPluginAdapterKeyArg::Oracle tag
-        data.extend_from_slice(base_address.as_ref());
-        data.push(1u8); // ExternalPluginAdapterUpdateInfo::Oracle tag
-        match new_lifecycle_checks {
-            Some(checks) => {
-                data.push(1u8);
-                encode_lifecycle_checks(&mut data, checks)?;
-            }
-            None => data.push(0u8),
+    match &new_base_address_config {
+        Some(ea) => {
+            data.push(1u8);
+            encode_extra_account(&mut data, ea)?;
         }
-        match &new_base_address_config {
-            Some(ea) => {
-                data.push(1u8);
-                encode_extra_account(&mut data, ea)?;
-            }
-            None => data.push(0u8),
-        }
-        match new_results_offset {
-            Some(v) => {
-                data.push(1u8);
-                encode_validation_results_offset(&mut data, v);
-            }
-            None => data.push(0u8),
-        }
-        update_collection_external_adapter_signed(program, accounts, data.as_slice(), signer_seeds)
+        None => data.push(0u8),
     }
+    match new_results_offset {
+        Some(v) => {
+            data.push(1u8);
+            encode_validation_results_offset(&mut data, v);
+        }
+        None => data.push(0u8),
+    }
+    update_collection_external_adapter_signed(program, accounts, data.as_slice(), signer_seeds)
 }
 
 /// Removes an `Asset`'s `Oracle` adapter identified by `base_address`, via

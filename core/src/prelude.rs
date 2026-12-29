@@ -115,7 +115,7 @@ pub use {
 
 #[cfg(feature = "pinocchio")]
 pub use crate::{
-    cursor::{parse_ix_context, AccountCursor, AccountList},
+    cursor::{parse_ix_context, AccountCursor, AccountList, AccountsRef},
     result::program_result_to_u64,
     unchecked_account::RefMut,
 };

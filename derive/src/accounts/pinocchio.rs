@@ -1,6 +1,6 @@
 //! The pinocchio runtime's entry point for an Accounts struct: one unsafe
-//! `load_and_validate` per layout that reads the runtime's list of accounts
-//! itself, checking each declared slot as it goes.
+//! `load_and_validate` per layout that reads the instruction's accounts through
+//! an `AccountCursor`, checking each declared slot as it goes.
 
 use {
     super::{
@@ -12,7 +12,7 @@ use {
     quote::quote,
 };
 
-/// The walk over the account list shared by every layout: declared-slot
+/// The walk over the accounts shared by every layout: declared-slot
 /// header checks, the fast and slow account walks and the `__views` binding.
 fn account_walk(shared: &Shared) -> TokenStream {
     let n_declared_accounts = shared.fields.len();
@@ -78,10 +78,11 @@ fn account_walk(shared: &Shared) -> TokenStream {
                 )
             }?;
         }
-        // SAFETY: the list has an entry for every declared slot and `UncheckedAccount` is
+        let __account_views = naclac_lang::prelude::AccountCursor::views(__accounts);
+        // SAFETY: there is a view for every declared slot and `UncheckedAccount` is
         // transparent.
         let __views = unsafe {
-            &*(__accounts as *const [naclac_lang::prelude::AccountType; #n_declared_accounts])
+            &*(__account_views as *const [naclac_lang::prelude::AccountType; #n_declared_accounts])
         };
     }
 }
@@ -118,10 +119,10 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
     let created_flag_decls = crate::accounts::field::checks::created_flag_decls(shared.fields);
     let remaining_slice = if shared.remaining.is_some() {
         quote! {
-            // SAFETY: the list has `__num_accounts` entries, and the slow walk checked `N..`.
+            // SAFETY: there are `__num_accounts` views, and the slow walk checked `N..`.
             let __remaining: &'static [naclac_lang::prelude::AccountType] = unsafe {
                 core::slice::from_raw_parts(
-                    (__accounts as *const naclac_lang::prelude::AccountType).add(#n_declared_accounts),
+                    (__account_views as *const naclac_lang::prelude::AccountType).add(#n_declared_accounts),
                     __num_accounts.wrapping_sub(#n_declared_accounts),
                 )
             };
@@ -132,12 +133,12 @@ fn load_and_validate_fn(shared: &Shared, cfg: TokenStream, variant: &Variant) ->
     let remaining_build = super::remaining::build(shared, &quote! { __remaining });
     quote! {
         /// # Safety
-        /// `__accounts` and `__num_accounts` must be the running instruction's own account
-        /// list and its length, and no account may be borrowed yet.
+        /// `__accounts` and `__num_accounts` must be the running instruction's own accounts
+        /// and their count, and no account may be borrowed yet.
         #cfg
         pub unsafe fn load_and_validate<const __NACLAC_IX_DISC_LEN: usize>(
             program_id: &'static naclac_lang::prelude::Address,
-            __accounts: *const naclac_lang::pinocchio::AccountView,
+            __accounts: naclac_lang::prelude::AccountsRef,
             __num_accounts: usize,
             instruction_data: &[u8],
         ) -> Result<(Self, #bumps_struct_name), naclac_lang::prelude::ProgramError> {

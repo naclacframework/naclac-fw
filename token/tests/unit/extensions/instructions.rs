@@ -28,9 +28,9 @@ use {
                 token_group_setup_data, TOKEN_GROUP_MEMBER_ROLES, TOKEN_GROUP_ROLES,
             },
             token_metadata::{
-                token_metadata_authority_data, token_metadata_emit_data, token_metadata_field_data,
-                token_metadata_key_data, token_metadata_setup_data, TOKEN_METADATA_EMIT_ROLES,
-                TOKEN_METADATA_ROLES,
+                token_metadata_authority_data, token_metadata_emit_data,
+                with_token_metadata_field_data, with_token_metadata_key_data,
+                with_token_metadata_setup_data, TOKEN_METADATA_EMIT_ROLES, TOKEN_METADATA_ROLES,
             },
             transfer_fee::{
                 set_transfer_fee_data, transfer_checked_with_fee_data, transfer_fee_setup_data,
@@ -457,7 +457,11 @@ fn the_metadata_instructions_match() {
     let account = [1; 32].into();
     let mint = [2; 32].into();
     let authority = [3; 32].into();
-    let ours = token_metadata_setup_data("name", "SYM", "uri");
+    let Ok(ours) =
+        with_token_metadata_setup_data("name", "SYM", "uri", |data| Ok(data.to_vec()))
+    else {
+        panic!("the data was not built");
+    };
     assert_matches(
         metadata::initialize(
             &program,
@@ -478,7 +482,10 @@ fn the_metadata_instructions_match() {
         (Field::Uri, OfficialField::Uri),
         (Field::Key("extra"), OfficialField::Key("extra".into())),
     ] {
-        let ours = token_metadata_field_data(field, "value");
+        let Ok(ours) = with_token_metadata_field_data(field, "value", |data| Ok(data.to_vec()))
+        else {
+            panic!("the data was not built");
+        };
         let value = "value".into();
         assert_matches(
             metadata::update_field(&program, &account, &authority, official_field, value),
@@ -487,7 +494,11 @@ fn the_metadata_instructions_match() {
         );
     }
     for idempotent in [false, true] {
-        let ours = token_metadata_key_data(idempotent, "extra");
+        let Ok(ours) =
+            with_token_metadata_key_data(idempotent, "extra", |data| Ok(data.to_vec()))
+        else {
+            panic!("the data was not built");
+        };
         let key = "extra".into();
         assert_matches(
             metadata::remove_key(&program, &account, &authority, key, idempotent),

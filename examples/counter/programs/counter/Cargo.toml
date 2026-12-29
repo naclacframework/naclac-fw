@@ -14,7 +14,6 @@ custom-heap = []
 custom-panic = []
 debug-mode = []
 idl-build = ["naclac-lang/idl-build"]
-#idl-build = ["naclac-lang/idl-build"]
 default = ["bytemuck"]
 bytemuck = ["naclac-lang/bytemuck"]
 

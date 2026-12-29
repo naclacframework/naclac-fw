@@ -73,7 +73,7 @@ pub fn add_asset_plugin_signed(
     ix_data: &[u8],
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let accounts_meta = vec![
+    let accounts_meta = [
         solana_instruction::AccountMeta::new(accounts.asset.address(), false),
         match &accounts.collection {
             Some(c) => solana_instruction::AccountMeta::new(c.address(), false),
@@ -90,12 +90,6 @@ pub fn add_asset_plugin_signed(
             None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
         },
     ];
-    let ix = solana_instruction::Instruction {
-        program_id: crate::ID,
-        accounts: accounts_meta,
-        data: ix_data.to_vec(),
-    };
-
     let cpi_accounts = [
         CpiHandle::from(accounts.asset),
         accounts.collection.map(CpiHandle::from).unwrap_or(program),
@@ -105,7 +99,13 @@ pub fn add_asset_plugin_signed(
         accounts.log_wrapper.unwrap_or(program),
         program,
     ];
-    crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+    crate::cpi::invoke_signed_parts(
+        &crate::ID,
+        &accounts_meta,
+        ix_data,
+        &cpi_accounts,
+        signer_seeds,
+    )
 }
 
 /// `solana`-only: attaches a plugin to a `Collection` via a hand-built
@@ -122,7 +122,7 @@ pub fn add_collection_plugin_signed(
     ix_data: &[u8],
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let accounts_meta = vec![
+    let accounts_meta = [
         solana_instruction::AccountMeta::new(accounts.collection.address(), false),
         solana_instruction::AccountMeta::new(accounts.payer.address(), true),
         match &accounts.authority {
@@ -135,12 +135,6 @@ pub fn add_collection_plugin_signed(
             None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
         },
     ];
-    let ix = solana_instruction::Instruction {
-        program_id: crate::ID,
-        accounts: accounts_meta,
-        data: ix_data.to_vec(),
-    };
-
     let cpi_accounts = [
         CpiHandle::from(accounts.collection),
         CpiHandle::from(accounts.payer),
@@ -149,17 +143,22 @@ pub fn add_collection_plugin_signed(
         accounts.log_wrapper.unwrap_or(program),
         program,
     ];
-    crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+    crate::cpi::invoke_signed_parts(
+        &crate::ID,
+        &accounts_meta,
+        ix_data,
+        &cpi_accounts,
+        signer_seeds,
+    )
 }
 
 /// `pinocchio`-only: attaches a plugin to an `Asset` via a hand-built
 /// `AddPluginV1` CPI. `ix_data` is the complete instruction data —
 /// discriminator `2` + `PluginType` tag + the variant's own Borsh-encoded
 /// payload + trailing `init_authority: None` byte — built by the caller
-/// (each concrete plugin file, e.g. `plugins/master_edition.rs`) into its
-/// own `FixedBuf`, since only the caller knows its own payload's exact
-/// compile-time bound (see `fixed_buf.rs`'s header for why this layer
-/// can't build it generically).
+/// (each concrete plugin file, e.g. `plugins/master_edition.rs`), since only
+/// the caller knows whether its own payload has a compile-time bound (see
+/// `fixed_buf.rs`'s header).
 #[cfg(feature = "pinocchio")]
 pub fn add_asset_plugin_signed_pinocchio(
     program: CpiHandle<'_>,
@@ -292,7 +291,7 @@ pub fn remove_asset_plugin_signed(
     plugin_type: u8,
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let accounts_meta = vec![
+    let accounts_meta = [
         solana_instruction::AccountMeta::new(accounts.asset.address(), false),
         match &accounts.collection {
             Some(c) => solana_instruction::AccountMeta::new(c.address(), false),
@@ -309,11 +308,7 @@ pub fn remove_asset_plugin_signed(
             None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
         },
     ];
-    let ix = solana_instruction::Instruction {
-        program_id: crate::ID,
-        accounts: accounts_meta,
-        data: vec![4u8, plugin_type], // RemovePluginV1 discriminator + PluginType tag
-    };
+    let ix_data: &[u8] = &[4u8, plugin_type]; // RemovePluginV1 discriminator + PluginType tag
 
     let cpi_accounts = [
         CpiHandle::from(accounts.asset),
@@ -324,7 +319,13 @@ pub fn remove_asset_plugin_signed(
         accounts.log_wrapper.unwrap_or(program),
         program,
     ];
-    crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+    crate::cpi::invoke_signed_parts(
+        &crate::ID,
+        &accounts_meta,
+        ix_data,
+        &cpi_accounts,
+        signer_seeds,
+    )
 }
 
 /// `pinocchio`-only: removes a plugin from an `Asset` via a hand-built
@@ -403,7 +404,7 @@ pub fn remove_collection_plugin_signed(
     plugin_type: u8,
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let accounts_meta = vec![
+    let accounts_meta = [
         solana_instruction::AccountMeta::new(accounts.collection.address(), false),
         solana_instruction::AccountMeta::new(accounts.payer.address(), true),
         match &accounts.authority {
@@ -416,11 +417,7 @@ pub fn remove_collection_plugin_signed(
             None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
         },
     ];
-    let ix = solana_instruction::Instruction {
-        program_id: crate::ID,
-        accounts: accounts_meta,
-        data: vec![5u8, plugin_type], // RemoveCollectionPluginV1 discriminator + PluginType tag
-    };
+    let ix_data: &[u8] = &[5u8, plugin_type]; // RemoveCollectionPluginV1 discriminator + PluginType tag
 
     let cpi_accounts = [
         CpiHandle::from(accounts.collection),
@@ -430,7 +427,13 @@ pub fn remove_collection_plugin_signed(
         accounts.log_wrapper.unwrap_or(program),
         program,
     ];
-    crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+    crate::cpi::invoke_signed_parts(
+        &crate::ID,
+        &accounts_meta,
+        ix_data,
+        &cpi_accounts,
+        signer_seeds,
+    )
 }
 
 /// `pinocchio`-only: removes a plugin from a `Collection` via a hand-built
@@ -505,7 +508,7 @@ pub fn update_asset_plugin_signed(
     ix_data: &[u8],
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let accounts_meta = vec![
+    let accounts_meta = [
         solana_instruction::AccountMeta::new(accounts.asset.address(), false),
         match &accounts.collection {
             Some(c) => solana_instruction::AccountMeta::new(c.address(), false),
@@ -522,12 +525,6 @@ pub fn update_asset_plugin_signed(
             None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
         },
     ];
-    let ix = solana_instruction::Instruction {
-        program_id: crate::ID,
-        accounts: accounts_meta,
-        data: ix_data.to_vec(),
-    };
-
     let cpi_accounts = [
         CpiHandle::from(accounts.asset),
         accounts.collection.map(CpiHandle::from).unwrap_or(program),
@@ -537,7 +534,13 @@ pub fn update_asset_plugin_signed(
         accounts.log_wrapper.unwrap_or(program),
         program,
     ];
-    crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+    crate::cpi::invoke_signed_parts(
+        &crate::ID,
+        &accounts_meta,
+        ix_data,
+        &cpi_accounts,
+        signer_seeds,
+    )
 }
 
 /// `pinocchio`-only: updates an existing plugin on an `Asset` via a
@@ -616,7 +619,7 @@ pub fn update_collection_plugin_signed(
     ix_data: &[u8],
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let accounts_meta = vec![
+    let accounts_meta = [
         solana_instruction::AccountMeta::new(accounts.collection.address(), false),
         solana_instruction::AccountMeta::new(accounts.payer.address(), true),
         match &accounts.authority {
@@ -629,12 +632,6 @@ pub fn update_collection_plugin_signed(
             None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
         },
     ];
-    let ix = solana_instruction::Instruction {
-        program_id: crate::ID,
-        accounts: accounts_meta,
-        data: ix_data.to_vec(),
-    };
-
     let cpi_accounts = [
         CpiHandle::from(accounts.collection),
         CpiHandle::from(accounts.payer),
@@ -643,7 +640,13 @@ pub fn update_collection_plugin_signed(
         accounts.log_wrapper.unwrap_or(program),
         program,
     ];
-    crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+    crate::cpi::invoke_signed_parts(
+        &crate::ID,
+        &accounts_meta,
+        ix_data,
+        &cpi_accounts,
+        signer_seeds,
+    )
 }
 
 /// `pinocchio`-only: updates an existing plugin on a `Collection` via a

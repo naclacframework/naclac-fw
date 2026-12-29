@@ -33,9 +33,8 @@
 //! (both fields are `pub`), which `UncheckedAccount::to_cpi_handle()` (an
 //! existing `naclac-core` trait method) already does without consuming the
 //! `CpiHandleMut`. On
-//! `pinocchio` the account list is capped at `MAX_CPI_ACCOUNTS` (the
-//! framework's own existing CPI-account bound) — see
-//! `invoke_group_relationship_pinocchio`.
+//! `pinocchio` an account list above `MAX_CPI_ACCOUNTS` needs the
+//! `cpi-heap` feature — see `invoke_group_relationship_pinocchio`.
 
 use crate::prelude::*;
 
@@ -53,9 +52,8 @@ pub struct GroupRelationshipAccounts<'a> {
 /// `pinocchio`-only: shared account-list/CPI-invoke mechanics for all six
 /// instructions in this file — same 4 fixed accounts, differing only in
 /// discriminator and whether `pubkey_arg_data` (the redundant
-/// cross-validation list some of the six carry) is written. `items` is
-/// capped at `MAX_CPI_ACCOUNTS - 4` (the fixed accounts) — no real
-/// protocol maximum exists, but that's the ceiling of one pinocchio CPI.
+/// cross-validation list some of the six carry) is written. A call with
+/// more than `MAX_CPI_ACCOUNTS` accounts fails unless `cpi-heap` is on.
 #[cfg(feature = "pinocchio")]
 #[inline(never)]
 fn invoke_group_relationship_pinocchio(
@@ -66,13 +64,7 @@ fn invoke_group_relationship_pinocchio(
     items: &[CpiHandleMut<'_>],
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    const FIXED_ACCOUNTS: usize = 4;
-    const MAX_ITEMS: usize = MAX_CPI_ACCOUNTS - FIXED_ACCOUNTS;
-    if items.len() > MAX_ITEMS {
-        return Err(NaclacError::TooManyCpiAccounts.into());
-    }
-
-    let mut data = crate::fixed_buf::FixedBuf::<{ 1 + 4 + MAX_ITEMS * 32 }>::new();
+    let mut data = crate::fixed_buf::DataBuf::new();
     data.push(discriminator);
     if include_pubkey_arg {
         data.extend_from_slice(&(items.len() as u32).to_le_bytes());
@@ -87,14 +79,14 @@ fn invoke_group_relationship_pinocchio(
     let authority_handle = accounts.authority.unwrap_or(program);
 
     // Each handle with whether it is sent writable and as a signer.
-    let fixed: [(CpiHandle<'_>, bool, bool); FIXED_ACCOUNTS] = [
+    let fixed: [(CpiHandle<'_>, bool, bool); 4] = [
         (group_handle, true, false),
         (payer_handle, true, true),
         (authority_handle, false, authority_is_some),
         (accounts.system_program, false, false),
     ];
     let writable_items = items.iter().map(|item| (item.as_handle(), true, false));
-    crate::cpi::invoke_signed_pinocchio_listed(
+    crate::cpi::invoke_signed_pinocchio_listed::<{ crate::cpi::MAX_CPI_ACCOUNTS }>(
         &program,
         fixed.into_iter().chain(writable_items),
         data.as_slice(),
@@ -102,19 +94,22 @@ fn invoke_group_relationship_pinocchio(
     )
 }
 
-/// `solana`-only: builds the raw `Instruction` shared by all six functions
-/// below — discriminator + (if `include_pubkey_arg`) a `Vec<Address>` of
-/// `items`' own addresses (the redundant cross-validation list some of the
-/// six carry — see this file's header) + the same 4 fixed accounts as
-/// `invoke_group_relationship_pinocchio`, plus one writable meta per item.
+/// `solana`-only: shared account-list/CPI-invoke mechanics, mirroring
+/// `invoke_group_relationship_pinocchio` above: discriminator + (if
+/// `include_pubkey_arg`) a `Vec<Address>` of `items`' own addresses, the same
+/// 4 fixed accounts, plus one writable account per item. No cap on `items`
+/// beyond the runtime's own.
 #[cfg(not(feature = "pinocchio"))]
-fn build_group_relationship_instruction(
-    accounts: &GroupRelationshipAccounts<'_>,
+#[inline(never)]
+fn invoke_group_relationship_solana(
+    program: CpiHandle<'_>,
+    accounts: GroupRelationshipAccounts<'_>,
     discriminator: u8,
     include_pubkey_arg: bool,
     items: &[CpiHandleMut<'_>],
-) -> solana_instruction::Instruction {
-    let mut data = crate::prelude::Vec::new();
+    signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
+) -> Result<()> {
+    let mut data = crate::fixed_buf::DataBuf::new();
     data.push(discriminator);
     if include_pubkey_arg {
         data.extend_from_slice(&(items.len() as u32).to_le_bytes());
@@ -123,45 +118,26 @@ fn build_group_relationship_instruction(
         }
     }
 
-    let mut accounts_meta = vec![
-        solana_instruction::AccountMeta::new(accounts.group.address(), false),
-        solana_instruction::AccountMeta::new(accounts.payer.address(), true),
-        match &accounts.authority {
-            Some(a) => solana_instruction::AccountMeta::new_readonly(a.address(), true),
-            None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
-        },
-        solana_instruction::AccountMeta::new_readonly(accounts.system_program.address(), false),
+    let authority_is_some = accounts.authority.is_some();
+    // Each handle with whether it is sent writable and as a signer.
+    let fixed: [(CpiHandle<'_>, bool, bool); 4] = [
+        (CpiHandle::from(accounts.group), true, false),
+        (CpiHandle::from(accounts.payer), true, true),
+        (
+            accounts.authority.unwrap_or(program),
+            false,
+            authority_is_some,
+        ),
+        (accounts.system_program, false, false),
     ];
-    for item in items {
-        accounts_meta.push(solana_instruction::AccountMeta::new(item.address(), false));
-    }
-
-    solana_instruction::Instruction {
-        program_id: crate::ID,
-        accounts: accounts_meta,
-        data,
-    }
-}
-
-/// `solana`-only: shared account-list/CPI-invoke mechanics, mirroring
-/// `invoke_group_relationship_pinocchio` above.
-#[cfg(not(feature = "pinocchio"))]
-fn invoke_group_relationship_solana(
-    program: CpiHandle<'_>,
-    accounts: GroupRelationshipAccounts<'_>,
-    ix: solana_instruction::Instruction,
-    items: &[CpiHandleMut<'_>],
-    signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
-) -> Result<()> {
-    let mut cpi_accounts: crate::prelude::Vec<CpiHandle<'_>> =
-        crate::prelude::Vec::with_capacity(5 + items.len());
-    cpi_accounts.push(CpiHandle::from(accounts.group));
-    cpi_accounts.push(CpiHandle::from(accounts.payer));
-    cpi_accounts.push(accounts.authority.unwrap_or(program));
-    cpi_accounts.push(accounts.system_program);
-    cpi_accounts.extend(items.iter().map(CpiHandleMut::as_handle));
-    cpi_accounts.push(program);
-    crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+    let writable_items = items.iter().map(|item| (item.as_handle(), true, false));
+    crate::cpi::invoke_signed_accounts::<{ crate::cpi::MAX_CPI_ACCOUNTS }>(
+        &crate::ID,
+        &fixed,
+        writable_items,
+        data.as_slice(),
+        signer_seeds,
+    )
 }
 
 /// Adds `items` (`Asset` accounts) to a group via a real `AddAssetsToGroupV1`
@@ -174,8 +150,7 @@ pub fn add_assets_to_group_signed(
 ) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
-        let ix = build_group_relationship_instruction(&accounts, 35u8, false, items);
-        invoke_group_relationship_solana(program, accounts, ix, items, signer_seeds)
+        invoke_group_relationship_solana(program, accounts, 35u8, false, items, signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
@@ -194,8 +169,7 @@ pub fn remove_assets_from_group_signed(
 ) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
-        let ix = build_group_relationship_instruction(&accounts, 36u8, true, items);
-        invoke_group_relationship_solana(program, accounts, ix, items, signer_seeds)
+        invoke_group_relationship_solana(program, accounts, 36u8, true, items, signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
@@ -214,8 +188,7 @@ pub fn add_collections_to_group_signed(
 ) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
-        let ix = build_group_relationship_instruction(&accounts, 33u8, false, items);
-        invoke_group_relationship_solana(program, accounts, ix, items, signer_seeds)
+        invoke_group_relationship_solana(program, accounts, 33u8, false, items, signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
@@ -234,8 +207,7 @@ pub fn remove_collections_from_group_signed(
 ) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
-        let ix = build_group_relationship_instruction(&accounts, 34u8, true, items);
-        invoke_group_relationship_solana(program, accounts, ix, items, signer_seeds)
+        invoke_group_relationship_solana(program, accounts, 34u8, true, items, signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
@@ -256,8 +228,7 @@ pub fn add_groups_to_group_signed(
 ) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
-        let ix = build_group_relationship_instruction(&accounts, 37u8, true, items);
-        invoke_group_relationship_solana(program, accounts, ix, items, signer_seeds)
+        invoke_group_relationship_solana(program, accounts, 37u8, true, items, signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
@@ -277,8 +248,7 @@ pub fn remove_groups_from_group_signed(
 ) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
-        let ix = build_group_relationship_instruction(&accounts, 38u8, true, items);
-        invoke_group_relationship_solana(program, accounts, ix, items, signer_seeds)
+        invoke_group_relationship_solana(program, accounts, 38u8, true, items, signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]

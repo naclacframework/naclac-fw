@@ -32,8 +32,12 @@ jobs:
             harness: "cursor::account_cursor::"
             crate: core
             options: "--features pinocchio,bytemuck"
+          - file: records
+            harness: "cursor::records::"
+            crate: core
+            options: "--features pinocchio,bytemuck"
           - file: account_walk
-            harness: "cursor::account_cursor::kani_proofs::prove_the_walked"
+            harness: "cursor::walk_cursor::"
             crate: core
             options: "--features pinocchio,bytemuck,account-walk"
           - file: data_borrow

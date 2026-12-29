@@ -1,7 +1,14 @@
 //! CPI on the solana runtime: invoking through `CpiHandle`s and `CpiSigner`s, including the
 //! allocation-free paired forms.
 
-use super::{sdk, stable, CpiSigner};
+use {
+    super::{
+        limits::MAX_CPI_ACCOUNTS,
+        stable::{invoke_signed_raw, StableAccountMeta, StableInstruction},
+        CpiSigner,
+    },
+    core::mem::MaybeUninit,
+};
 
 pub fn invoke(
     instruction: &solana_instruction::Instruction,
@@ -26,37 +33,132 @@ pub fn invoke_signed(
     unsafe { invoke_signed_unchecked(instruction, account_handles, signers) }
 }
 
-/// [`invoke_signed`] with `declared` followed by `listed`. The handles are on the stack when
-/// they number at most `SLOTS`, and on the heap otherwise.
+/// [`invoke_signed`] taking the parts of an instruction, so the caller builds no
+/// `Instruction` and nothing goes on the heap for up to [`MAX_CPI_ACCOUNTS`] handles.
 #[inline(never)]
-pub fn invoke_signed_listed<'a, const SLOTS: usize>(
-    instruction: &solana_instruction::Instruction,
-    declared: &[crate::prelude::CpiHandle<'a>],
-    listed: impl ExactSizeIterator<Item = crate::prelude::CpiHandle<'a>>,
+pub fn invoke_signed_parts(
+    program_id: &solana_address::Address,
+    metas: &[solana_instruction::AccountMeta],
+    data: &[u8],
+    account_handles: &[crate::prelude::CpiHandle<'_>],
+    signers: &[CpiSigner<'_, '_>],
+) -> crate::prelude::Result<()> {
+    for account_meta in metas.iter().filter(|meta| meta.is_writable) {
+        let mut handles = account_handles.iter();
+        if let Some(handle) = handles.find(|handle| *handle.info.key == account_meta.pubkey) {
+            handle.check_writable()?;
+        }
+    }
+    invoke_with_handles::<MAX_CPI_ACCOUNTS>(
+        &StableInstruction::from_parts(*program_id, metas, data),
+        account_handles,
+        signers,
+    )
+}
+
+/// Borrow-checked CPI to `program_id` with the `declared` accounts then the `listed` ones, each
+/// given with whether it is sent writable and as a signer. Up to `SLOTS` accounts, everything
+/// built for the call is on the stack; a call with more builds it on the heap.
+#[inline(never)]
+pub fn invoke_signed_accounts<'a, const SLOTS: usize>(
+    program_id: &solana_address::Address,
+    declared: &[(crate::prelude::CpiHandle<'a>, bool, bool)],
+    listed: impl ExactSizeIterator<Item = (crate::prelude::CpiHandle<'a>, bool, bool)> + Clone,
+    data: &[u8],
     signers: &[CpiSigner<'_, '_>],
 ) -> crate::prelude::Result<()> {
     let count = declared.len().saturating_add(listed.len());
-    let handles = declared.iter().copied().chain(listed);
-    if count > SLOTS {
-        let handles: crate::prelude::Vec<_> = handles.collect();
-        return invoke_signed(instruction, &handles, signers);
+    let accounts = declared.iter().copied().chain(listed);
+    for (handle, is_writable, _) in accounts.clone() {
+        if is_writable {
+            handle.check_writable()?;
+        }
     }
 
-    let mut slots =
-        [const { core::mem::MaybeUninit::<crate::prelude::CpiHandle<'a>>::uninit() }; SLOTS];
+    let mut meta_slots = [const { MaybeUninit::<StableAccountMeta>::uninit() }; SLOTS];
+    let mut meta_heap = crate::prelude::Vec::new();
+    let metas = stack_or_heap(
+        &mut meta_slots,
+        &mut meta_heap,
+        count,
+        accounts
+            .clone()
+            .map(|(handle, is_writable, is_signer)| StableAccountMeta {
+                pubkey: *handle.info.key,
+                is_signer,
+                is_writable,
+            }),
+    );
+    let mut handle_slots =
+        [const { MaybeUninit::<crate::prelude::CpiHandle<'a>>::uninit() }; SLOTS];
+    let mut handle_heap = crate::prelude::Vec::new();
+    let handles = stack_or_heap(
+        &mut handle_slots,
+        &mut handle_heap,
+        count,
+        accounts.map(|(handle, _, _)| handle),
+    );
+
+    invoke_with_handles::<SLOTS>(
+        &StableInstruction::new(*program_id, metas, data),
+        handles,
+        signers,
+    )
+}
+
+/// Puts `count` items into `stack`, or into `heap` when they do not fit.
+#[inline(always)]
+fn stack_or_heap<'s, T: Copy>(
+    stack: &'s mut [MaybeUninit<T>],
+    heap: &'s mut crate::prelude::Vec<T>,
+    count: usize,
+    items: impl Iterator<Item = T>,
+) -> &'s [T] {
+    if count > stack.len() {
+        heap.reserve_exact(count);
+        heap.extend(items);
+        return heap;
+    }
     let mut written = 0;
-    slots.iter_mut().zip(handles).for_each(|(slot, handle)| {
-        slot.write(handle);
+    stack.iter_mut().zip(items).for_each(|(slot, item)| {
+        slot.write(item);
         written += 1;
     });
     // SAFETY: the closure above wrote the first `written` slots.
-    let handles = unsafe {
-        core::slice::from_raw_parts(
-            slots.as_ptr() as *const crate::prelude::CpiHandle<'a>,
-            written,
-        )
+    unsafe { core::slice::from_raw_parts(stack.as_ptr().cast::<T>(), written) }
+}
+
+/// Invokes `instruction` with the account of each handle, without borrow checks. The account
+/// infos are on the stack up to `SLOTS` of them and on the heap above it.
+#[inline(never)]
+fn invoke_with_handles<const SLOTS: usize>(
+    instruction: &StableInstruction<'_>,
+    account_handles: &[crate::prelude::CpiHandle<'_>],
+    signers: &[CpiSigner<'_, '_>],
+) -> crate::prelude::Result<()> {
+    let mut slots =
+        [const { MaybeUninit::<solana_account_info::AccountInfo<'_>>::uninit() }; SLOTS];
+    let mut heap = crate::prelude::Vec::new();
+    let infos = if account_handles.len() > SLOTS {
+        heap.reserve_exact(account_handles.len());
+        for handle in account_handles {
+            // SAFETY: the infos live only for this call, and the handles keep the accounts alive.
+            heap.push(unsafe { handle.info.to_lifetime() });
+        }
+        &heap[..]
+    } else {
+        for (slot, handle) in slots.iter_mut().zip(account_handles) {
+            copy_account_into(slot, handle);
+        }
+        // SAFETY: the first `account_handles.len()` slots were written above.
+        unsafe {
+            core::slice::from_raw_parts(
+                slots.as_ptr() as *const solana_account_info::AccountInfo<'_>,
+                account_handles.len(),
+            )
+        }
     };
-    invoke_signed(instruction, handles, signers)
+    invoke_signed_raw(instruction, infos, CpiSigner::as_seed_slices(signers))
 }
 
 /// [`invoke`] without the borrow checks.
@@ -85,14 +187,11 @@ pub unsafe fn invoke_signed_unchecked(
     account_handles: &[crate::prelude::CpiHandle<'_>],
     signers: &[CpiSigner<'_, '_>],
 ) -> crate::prelude::Result<()> {
-    let mut infos = crate::prelude::Vec::with_capacity(account_handles.len());
-    for handle in account_handles {
-        // SAFETY: the infos live only for this call, and the handles keep the accounts alive.
-        unsafe {
-            infos.push(handle.info.to_lifetime());
-        }
-    }
-    sdk::invoke_signed_unchecked(instruction, &infos, CpiSigner::as_seed_slices(signers))
+    invoke_with_handles::<MAX_CPI_ACCOUNTS>(
+        &StableInstruction::from_instruction(instruction),
+        account_handles,
+        signers,
+    )
 }
 
 /// One account of a fixed-size CPI: its handle and the role it plays in the
@@ -123,7 +222,7 @@ pub fn invoke_signed_paired<const N: usize>(
 /// because it aliases `Rc` counts without incrementing them.
 #[inline(always)]
 fn copy_account_into(
-    slot: &mut core::mem::MaybeUninit<solana_account_info::AccountInfo<'_>>,
+    slot: &mut MaybeUninit<solana_account_info::AccountInfo<'_>>,
     handle: &crate::prelude::CpiHandle<'_>,
 ) {
     let data: *const crate::prelude::UncheckedAccountData = handle.info.data_ref();
@@ -162,11 +261,6 @@ fn invoke_signed_slice(
     data: &[u8],
     signers: &[CpiSigner<'_, '_>],
 ) -> crate::prelude::Result<()> {
-    use {
-        core::mem::MaybeUninit,
-        stable::{invoke_signed_raw, StableAccountMeta, StableInstruction},
-    };
-
     let count = accounts.len();
     if count > MAX_PAIRED_ACCOUNTS {
         return Err(crate::prelude::ProgramError::InvalidArgument);

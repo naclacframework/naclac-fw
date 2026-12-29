@@ -30,7 +30,7 @@ pub fn attach_autograph_signed(
     signatures: &[(Address, &str)],
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let mut data = crate::prelude::Vec::new();
+    let mut data = crate::fixed_buf::DataBuf::new();
     data.push(2u8); // AddPluginV1 discriminator
     data.push(plugin_type::AUTOGRAPH);
     data.extend_from_slice(&(signatures.len() as u32).to_le_bytes());
@@ -43,12 +43,12 @@ pub fn attach_autograph_signed(
 
     #[cfg(not(feature = "pinocchio"))]
     {
-        add_asset_plugin_signed(program, accounts, &data, signer_seeds)
+        add_asset_plugin_signed(program, accounts, data.as_slice(), signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        add_asset_plugin_signed_pinocchio(program, accounts, &data, signer_seeds)
+        add_asset_plugin_signed_pinocchio(program, accounts, data.as_slice(), signer_seeds)
     }
 }
 

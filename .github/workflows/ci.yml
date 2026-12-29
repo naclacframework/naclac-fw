@@ -85,6 +85,12 @@ jobs:
           cargo test --workspace --exclude naclac-core --exclude naclac-lang --exclude naclac-token --exclude naclac-metadata
       - name: naclac-derive with idl-build
         run: cargo test -p naclac-derive --features idl-build
+      - name: naclac-metadata, per runtime
+        run: |
+          set -e
+          for runtime in solana pinocchio; do
+            cargo test -p naclac-metadata --no-default-features --features "$runtime"
+          done
       - name: naclac-token, per combination
         run: |
           set -e

@@ -28,6 +28,9 @@ bytemuck = ["naclac-core/bytemuck", "naclac-token?/bytemuck"]
 # For chains that do not pass the account list (SIMD-0449): the program builds the list itself.
 account-walk = ["naclac-core/account-walk"]
 
+# Lets a pinocchio CPI with more than 64 accounts build its lists on the heap.
+cpi-heap = ["naclac-core/cpi-heap"]
+
 # Includes both SPL Token and Associated Token Account support.
 token = ["dep:naclac-token"]
 

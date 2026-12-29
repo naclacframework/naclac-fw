@@ -194,14 +194,6 @@ fn read_pubkey(data: &[u8], offset: usize) -> Address {
 /// is filled with the Core program's own address, matching what
 /// `mpl-core`'s real instruction builder does internally for the solana
 /// backend.
-/// Maximum `name`/`uri` byte length `create_collection_signed` accepts on
-/// `pinocchio` — same reasoning and cap as `asset::MAX_ASSET_NAME_LEN`/
-/// `asset::MAX_ASSET_URI_LEN`.
-#[cfg(feature = "pinocchio")]
-pub const MAX_COLLECTION_NAME_LEN: usize = 32;
-#[cfg(feature = "pinocchio")]
-pub const MAX_COLLECTION_URI_LEN: usize = 200;
-
 pub struct CreateCollectionAccounts<'a> {
     pub collection: CpiHandleMut<'a>,
     pub update_authority: Option<CpiHandle<'a>>,
@@ -228,7 +220,7 @@ pub fn create_collection_signed(
         // `CreateV2` minus `data_state`. Always no initial plugins/adapters
         // here — same as the `pinocchio` branch below, which encodes this
         // identical layout by hand already.
-        let mut data = crate::prelude::Vec::with_capacity(1 + 4 + name.len() + 4 + uri.len() + 2);
+        let mut data = crate::fixed_buf::DataBuf::new();
         data.push(21u8); // CreateCollectionV2 discriminator
         data.extend_from_slice(&(name.len() as u32).to_le_bytes());
         data.extend_from_slice(name.as_bytes());
@@ -237,7 +229,7 @@ pub fn create_collection_signed(
         data.push(0u8); // plugins: None
         data.push(0u8); // external_plugin_adapters: None
 
-        let accounts_meta = vec![
+        let accounts_meta = [
             solana_instruction::AccountMeta::new(accounts.collection.address(), true),
             match &accounts.update_authority {
                 Some(u) => solana_instruction::AccountMeta::new_readonly(u.address(), false),
@@ -247,12 +239,6 @@ pub fn create_collection_signed(
             solana_instruction::AccountMeta::new_readonly(accounts.system_program.address(), false),
         ];
 
-        let ix = solana_instruction::Instruction {
-            program_id: crate::ID,
-            accounts: accounts_meta,
-            data,
-        };
-
         let cpi_accounts = [
             CpiHandle::from(accounts.collection),
             accounts.update_authority.unwrap_or(program),
@@ -260,19 +246,20 @@ pub fn create_collection_signed(
             accounts.system_program,
             program,
         ];
-        crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+        crate::cpi::invoke_signed_parts(
+            &crate::ID,
+            &accounts_meta,
+            data.as_slice(),
+            &cpi_accounts,
+            signer_seeds,
+        )
     }
 
     #[cfg(feature = "pinocchio")]
     {
         let name_bytes = name.as_bytes();
         let uri_bytes = uri.as_bytes();
-        if name_bytes.len() > MAX_COLLECTION_NAME_LEN || uri_bytes.len() > MAX_COLLECTION_URI_LEN {
-            return Err(NaclacError::InvalidInstructionData.err(0));
-        }
-        let mut data = crate::fixed_buf::FixedBuf::<
-            { 1 + 4 + MAX_COLLECTION_NAME_LEN + 4 + MAX_COLLECTION_URI_LEN + 2 },
-        >::new();
+        let mut data = crate::fixed_buf::DataBuf::new();
         data.push(21u8); // CreateCollectionV2 discriminator
         data.extend_from_slice(&(name_bytes.len() as u32).to_le_bytes());
         data.extend_from_slice(name_bytes);

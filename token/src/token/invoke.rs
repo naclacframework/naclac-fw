@@ -15,15 +15,15 @@
 
 #[cfg(not(feature = "pinocchio"))]
 use crate::{
-    cpi::{invoke_signed_paired, CpiAccount},
+    cpi::{invoke_signed_paired, CpiAccount, MAX_CPI_ACCOUNTS},
     prelude::{CpiHandle, CpiSigner, Result},
     wrappers::ToAddress,
 };
 #[cfg(feature = "pinocchio")]
 use {
     crate::{
-        cpi::{cpi_account_count_fits, MAX_CPI_ACCOUNTS},
-        prelude::{CpiHandle, CpiSigner, NaclacError, Result},
+        cpi::MAX_CPI_ACCOUNTS,
+        prelude::{CpiHandle, CpiSigner, Result},
     },
     pinocchio::{instruction::InstructionAccount, Address},
 };
@@ -205,7 +205,7 @@ pub(crate) fn send_as<const N: usize>(
 }
 
 /// [`send`] for an account count known at run time: the first `count` of
-/// `accounts`. It allocates on Solana, so use `send` where the count is fixed.
+/// `accounts`.
 #[cfg(not(feature = "pinocchio"))]
 pub(crate) fn send_counted<const N: usize>(
     program: CpiHandle<'_>,
@@ -214,26 +214,11 @@ pub(crate) fn send_counted<const N: usize>(
     data: &[u8],
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let accounts = &accounts[..count];
-    let instruction = solana_instruction::Instruction {
-        program_id: program.address(),
-        accounts: accounts
-            .iter()
-            .map(|(handle, role)| {
-                let (is_signer, is_writable) = role.flags();
-                solana_instruction::AccountMeta {
-                    pubkey: handle.address(),
-                    is_signer,
-                    is_writable,
-                }
-            })
-            .collect(),
-        data: data.into(),
-    };
-    let mut handles = crate::prelude::Vec::with_capacity(count + 1);
-    handles.extend(accounts.iter().map(|(handle, _)| *handle));
-    handles.push(program);
-    crate::cpi::invoke_signed(&instruction, &handles, signer_seeds)
+    let listed = accounts[..count].iter().map(|&(handle, role)| {
+        let (is_signer, is_writable) = role.flags();
+        (handle, is_writable, is_signer)
+    });
+    crate::cpi::invoke_signed_accounts::<N>(&program.address(), &[], listed, data, signer_seeds)
 }
 
 /// [`send`] for an account count known at run time: the first `count` of
@@ -262,7 +247,7 @@ pub(crate) fn send_counted<const N: usize>(
 }
 
 /// [`send_as`] followed by `tail`, each passed as writable if its handle can write and never
-/// as a signer. It allocates on Solana.
+/// as a signer. Past `MAX_CPI_ACCOUNTS` accounts in all, the call is built on the heap.
 #[cfg(not(feature = "pinocchio"))]
 pub(crate) fn send_with_tail<const H: usize>(
     program: CpiHandle<'_>,
@@ -272,30 +257,25 @@ pub(crate) fn send_with_tail<const H: usize>(
     data: &[u8],
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let count = H + tail.len();
-    let mut metas = crate::prelude::Vec::with_capacity(count);
-    let mut all = crate::prelude::Vec::with_capacity(count + 1);
-    let tail = tail.iter().map(|&handle| (handle, tail_role(handle)));
-    for (handle, role) in handles.into_iter().zip(roles).chain(tail) {
-        let (is_signer, is_writable) = role.flags();
-        metas.push(solana_instruction::AccountMeta {
-            pubkey: handle.address(),
-            is_signer,
-            is_writable,
-        });
-        all.push(handle);
-    }
-    all.push(program);
-    let instruction = solana_instruction::Instruction {
-        program_id: program.address(),
-        accounts: metas,
-        data: data.into(),
-    };
-    crate::cpi::invoke_signed(&instruction, &all, signer_seeds)
+    let head: [(CpiHandle<'_>, bool, bool); H] = core::array::from_fn(|i| {
+        let (is_signer, is_writable) = roles[i].flags();
+        (handles[i], is_writable, is_signer)
+    });
+    let tail = tail.iter().map(|&handle| {
+        let (is_signer, is_writable) = tail_role(handle).flags();
+        (handle, is_writable, is_signer)
+    });
+    crate::cpi::invoke_signed_accounts::<MAX_CPI_ACCOUNTS>(
+        &program.address(),
+        &head,
+        tail,
+        data,
+        signer_seeds,
+    )
 }
 
 /// [`send_as`] followed by `tail`, each passed as writable if its handle can write and never
-/// as a signer. Takes at most `MAX_CPI_ACCOUNTS` accounts in all.
+/// as a signer. Past `MAX_CPI_ACCOUNTS` accounts in all, it takes the `cpi-heap` feature.
 #[cfg(feature = "pinocchio")]
 pub(crate) fn send_with_tail<const H: usize>(
     program: CpiHandle<'_>,
@@ -305,16 +285,18 @@ pub(crate) fn send_with_tail<const H: usize>(
     data: &[u8],
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    if !cpi_account_count_fits(H, tail.len(), MAX_CPI_ACCOUNTS) {
-        return Err(NaclacError::TooManyExtraAccounts.into());
-    }
     let head: [(CpiHandle<'_>, Role); H] = core::array::from_fn(|i| (handles[i], roles[i]));
     let tail = tail.iter().map(|&handle| (handle, tail_role(handle)));
     let accounts = head.into_iter().chain(tail).map(|(handle, role)| {
         let (is_signer, is_writable) = role.flags();
         (handle, is_writable, is_signer)
     });
-    crate::cpi::invoke_signed_pinocchio_listed(&program, accounts, data, signer_seeds)
+    crate::cpi::invoke_signed_pinocchio_listed::<MAX_CPI_ACCOUNTS>(
+        &program,
+        accounts,
+        data,
+        signer_seeds,
+    )
 }
 
 /// The role of an account passed after an instruction's own.

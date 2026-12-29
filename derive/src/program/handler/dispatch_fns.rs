@@ -48,12 +48,12 @@ pub(super) fn dispatch_items(
         #[cfg(not(feature = "solana"))]
         pub(crate) fn #dispatch_func_name(
             program_id: &'static naclac_lang::prelude::Address,
-            __accounts: *const naclac_lang::pinocchio::AccountView,
+            __accounts: naclac_lang::prelude::AccountsRef,
             __num_accounts: usize,
             instruction_data: &'static [u8],
         ) -> naclac_lang::prelude::ProgramResult {
             #args_deserialization
-            // SAFETY: the entrypoint passes the runtime's own list and its length.
+            // SAFETY: the entrypoint passes the instruction's own accounts and their count.
             let (mut accounts, bumps) = unsafe {
                 #ctx_struct::load_and_validate::<#ix_disc_len>(
                     program_id,

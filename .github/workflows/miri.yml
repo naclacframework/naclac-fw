@@ -41,7 +41,7 @@ jobs:
         env:
           MIRIFLAGS: -Zmiri-ignore-leaks
         run: |
-          cargo miri test -p naclac-core --no-default-features --features ${{ matrix.features }} --lib -- miri::cpi_accounts cursor::account_cursor unchecked_account:: wrappers:: heap:: seeds:: entrypoint:: system_program:: cpi:: return_data::
+          cargo miri test -p naclac-core --no-default-features --features ${{ matrix.features }} --lib -- miri::cpi_accounts cursor::account_cursor cursor::walk_cursor unchecked_account:: wrappers:: heap:: seeds:: entrypoint:: system_program:: cpi:: return_data::
 
   token:
     name: miri (token, ${{ matrix.features }})

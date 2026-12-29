@@ -100,59 +100,44 @@ pub fn execute_signed(
         // system_program, target_program, ...remaining) matches the
         // `pinocchio` branch below exactly, including `payer`'s
         // signer-or-not flag depending on `ExecutePayer` mode.
-        let mut data = crate::prelude::Vec::with_capacity(5 + instruction_data.len());
+        let mut data = crate::fixed_buf::DataBuf::new();
         data.push(31u8); // ExecuteV1 discriminator
         data.extend_from_slice(&(instruction_data.len() as u32).to_le_bytes());
         data.extend_from_slice(instruction_data);
 
-        let mut accounts_meta = vec![
-            solana_instruction::AccountMeta::new(accounts.asset.address(), false),
-            match &accounts.collection {
-                Some(c) => solana_instruction::AccountMeta::new(c.address(), false),
-                None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
-            },
-            solana_instruction::AccountMeta::new_readonly(accounts.asset_signer.address(), false),
-            solana_instruction::AccountMeta::new(payer_handle_mut.address(), payer_is_signer),
-            match &accounts.authority {
-                Some(a) => solana_instruction::AccountMeta::new_readonly(a.address(), true),
-                None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
-            },
-            solana_instruction::AccountMeta::new_readonly(accounts.system_program.address(), false),
-            solana_instruction::AccountMeta::new_readonly(accounts.target_program.address(), false),
+        let collection_is_some = accounts.collection.is_some();
+        let authority_is_some = accounts.authority.is_some();
+        let asset_handle: CpiHandle<'_> = CpiHandle::from(accounts.asset);
+        let collection_handle = accounts.collection.map(CpiHandle::from).unwrap_or(program);
+        // Each handle with whether it is sent writable and as a signer.
+        let declared: [(CpiHandle<'_>, bool, bool); 7] = [
+            (asset_handle, true, false),
+            (collection_handle, collection_is_some, false),
+            (accounts.asset_signer, false, false),
+            (CpiHandle::from(payer_handle_mut), true, payer_is_signer),
+            (
+                accounts.authority.unwrap_or(program),
+                false,
+                authority_is_some,
+            ),
+            (accounts.system_program, false, false),
+            (accounts.target_program, false, false),
         ];
-        for a in remaining_accounts {
-            accounts_meta.push(solana_instruction::AccountMeta {
-                pubkey: a.handle.address(),
-                is_signer: a.is_signer,
-                is_writable: a.is_writable,
-            });
-        }
-
-        let ix = solana_instruction::Instruction {
-            program_id: crate::ID,
-            accounts: accounts_meta,
-            data,
-        };
-
-        let mut cpi_accounts: crate::prelude::Vec<CpiHandle<'_>> =
-            crate::prelude::Vec::with_capacity(8 + remaining_accounts.len());
-        cpi_accounts.push(CpiHandle::from(accounts.asset));
-        cpi_accounts.push(accounts.collection.map(CpiHandle::from).unwrap_or(program));
-        cpi_accounts.push(accounts.asset_signer);
-        cpi_accounts.push(CpiHandle::from(payer_handle_mut));
-        cpi_accounts.push(accounts.authority.unwrap_or(program));
-        cpi_accounts.push(accounts.system_program);
-        cpi_accounts.push(accounts.target_program);
-        for a in remaining_accounts {
-            cpi_accounts.push(a.handle);
-        }
-        cpi_accounts.push(program);
-        crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+        let remaining = remaining_accounts
+            .iter()
+            .map(|a| (a.handle, a.is_writable, a.is_signer));
+        crate::cpi::invoke_signed_accounts::<{ crate::cpi::MAX_CPI_ACCOUNTS }>(
+            &crate::ID,
+            &declared,
+            remaining,
+            data.as_slice(),
+            signer_seeds,
+        )
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let mut data = crate::prelude::Vec::with_capacity(6 + instruction_data.len());
+        let mut data = crate::fixed_buf::DataBuf::new();
         data.push(31u8); // ExecuteV1 discriminator
         data.extend_from_slice(&(instruction_data.len() as u32).to_le_bytes());
         data.extend_from_slice(instruction_data);
@@ -164,13 +149,8 @@ pub fn execute_signed(
         let collection_handle = accounts.collection.map(CpiHandle::from).unwrap_or(program);
         let authority_handle = accounts.authority.unwrap_or(program);
 
-        const FIXED_ACCOUNTS: usize = 7;
-        if !cpi_account_count_fits(FIXED_ACCOUNTS, remaining_accounts.len(), MAX_CPI_ACCOUNTS) {
-            return Err(NaclacError::TooManyCpiAccounts.into());
-        }
-
         // Each handle with whether it is sent writable and as a signer.
-        let fixed: [(CpiHandle<'_>, bool, bool); FIXED_ACCOUNTS] = [
+        let fixed: [(CpiHandle<'_>, bool, bool); 7] = [
             (asset_handle, true, false),
             (collection_handle, collection_is_some, false),
             (accounts.asset_signer, false, false),
@@ -182,10 +162,10 @@ pub fn execute_signed(
         let remaining = remaining_accounts
             .iter()
             .map(|a| (a.handle, a.is_writable, a.is_signer));
-        crate::cpi::invoke_signed_pinocchio_listed(
+        crate::cpi::invoke_signed_pinocchio_listed::<{ crate::cpi::MAX_CPI_ACCOUNTS }>(
             &program,
             fixed.into_iter().chain(remaining),
-            &data,
+            data.as_slice(),
             signer_seeds,
         )
     }

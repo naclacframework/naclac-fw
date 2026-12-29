@@ -1,4 +1,4 @@
-//! Reading the serialized accounts (`AccountCursor` for pinocchio), runtime-neutral limits
+//! Reading the accounts (`AccountCursor` for pinocchio), runtime-neutral limits
 //! (`slots`), header checks (`header`), 256-slot masks (`masks`), and repeat checks (`duplicates`).
 //!
 //! Input buffer layout:
@@ -25,21 +25,27 @@
 //! 8 bytes (u64) per account: address of its record, for a dup that of the earlier account
 //! ```
 
-#[cfg(feature = "pinocchio")]
+#[cfg(all(feature = "pinocchio", not(feature = "account-walk")))]
 mod account_cursor;
 mod duplicates;
 mod header;
-#[cfg(any(feature = "pinocchio", not(feature = "account-walk")))]
+#[cfg(not(feature = "account-walk"))]
 mod list;
 mod masks;
-mod slots;
-
 #[cfg(feature = "pinocchio")]
-pub use account_cursor::{
-    account_list, parse_ix_context, skip_accounts, AccountCursor, AccountList,
-};
-#[cfg(any(feature = "pinocchio", not(feature = "account-walk")))]
+mod records;
+mod slots;
+#[cfg(all(feature = "pinocchio", feature = "account-walk"))]
+mod walk_cursor;
+
+#[cfg(all(feature = "pinocchio", not(feature = "account-walk")))]
+pub use account_cursor::{AccountCursor, AccountList, AccountsRef};
+#[cfg(not(feature = "account-walk"))]
 pub(crate) use list::list_start;
+#[cfg(feature = "pinocchio")]
+pub use records::{parse_ix_context, skip_accounts};
+#[cfg(all(feature = "pinocchio", feature = "account-walk"))]
+pub use walk_cursor::{AccountCursor, AccountList, AccountsRef};
 pub use {
     duplicates::DuplicateSlots,
     header::account_header_check,

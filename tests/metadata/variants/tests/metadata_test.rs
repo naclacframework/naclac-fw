@@ -7,6 +7,7 @@ use metadata_client::{
         build_attach_immutable_metadata, build_attach_master_edition, build_attach_verified_creators,
         build_attach_app_data, build_attach_oracle, build_attach_update_delegate,
         build_attach_autograph, build_attach_freeze_delegate,
+        build_attach_many_update_delegates,
         build_transfer_asset, build_burn_asset, build_update_asset, build_update_collection,
         build_burn_collection,
         build_remove_freeze_delegate, build_update_freeze_delegate, build_approve_plugin_authority,
@@ -32,6 +33,7 @@ use metadata_client::{
         AttachImmutableMetadataAccounts, AttachMasterEditionAccounts, AttachVerifiedCreatorsAccounts,
         AttachAppDataAccounts, AttachOracleAccounts, AttachUpdateDelegateAccounts,
         AttachAutographAccounts, AttachFreezeDelegateAccounts,
+        AttachManyUpdateDelegatesAccounts,
         TransferAssetAccounts, BurnAssetAccounts, UpdateAssetAccounts, UpdateCollectionAccounts,
         BurnCollectionAccounts,
         RemoveFreezeDelegateAccounts, UpdateFreezeDelegateAccounts, ApprovePluginAuthorityAccounts,
@@ -2466,6 +2468,70 @@ fn check_asset_matches_after_create_and_update_end_to_end() {
     .log()
     .send_and_confirm()
     .expect("check_asset should confirm fetch_asset's parsed fields track update_asset's changes");
+}
+
+#[test]
+fn long_name_uri_and_delegate_list_are_sent_whole() {
+    let provider = setup();
+    let asset = Keypair::new();
+    let payer_address = provider.payer.address();
+    let name = "n".repeat(64);
+    let uri = format!("https://example.com/{}", "u".repeat(280));
+
+    build_create_asset(
+        &provider,
+        PROGRAM_ID,
+        name.clone(),
+        uri.clone(),
+        CreateAssetAccounts {
+            asset: asset.address(),
+            payer: payer_address,
+            system_program: SYSTEM_PROGRAM_ID,
+            mpl_core_program: MPL_CORE_PROGRAM_ID,
+        },
+    )
+    .signer(&asset)
+    .log()
+    .send_and_confirm()
+    .expect("create_asset should accept a 64-byte name and a 300-byte uri");
+
+    build_check_asset(
+        &provider,
+        PROGRAM_ID,
+        payer_address,
+        payer_address,
+        name,
+        uri,
+        CheckAssetAccounts {
+            asset: asset.address(),
+        },
+    )
+    .log()
+    .send_and_confirm()
+    .expect("the stored name and uri should be the full strings");
+
+    build_attach_many_update_delegates(
+        &provider,
+        PROGRAM_ID,
+        AttachManyUpdateDelegatesAccounts {
+            asset: asset.address(),
+            payer: payer_address,
+            system_program: SYSTEM_PROGRAM_ID,
+            mpl_core_program: MPL_CORE_PROGRAM_ID,
+        },
+    )
+    .signer(&asset)
+    .log()
+    .send_and_confirm()
+    .expect("attach_update_delegate should accept 17 delegates");
+
+    let asset_account = provider
+        .get_account(&asset.address())
+        .expect("the asset account should exist");
+    assert!(
+        asset_account.data.windows(32).any(|w| w == [17u8; 32]),
+        "the last delegate should be stored"
+    );
 }
 
 #[test]

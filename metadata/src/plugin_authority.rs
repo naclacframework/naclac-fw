@@ -33,7 +33,6 @@ pub enum PluginAuthorityArg {
 
 /// Maximum Borsh-encoded width of a `PluginAuthorityArg`/`PluginAuthority`
 /// value: 1-byte tag + up to 32 bytes for the `Address` variant.
-#[cfg(feature = "pinocchio")]
 pub(crate) const MAX_PLUGIN_AUTHORITY_ENCODED_LEN: usize = 33;
 
 /// Approves `new_authority` to manage `plugin_type` (a raw `PluginType`
@@ -46,24 +45,12 @@ pub fn approve_asset_plugin_authority_signed(
     new_authority: PluginAuthorityArg,
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = crate::prelude::Vec::new();
-        data.push(8u8); // ApprovePluginAuthorityV1 discriminator
-        data.push(plugin_type);
-        encode_plugin_authority_owned(&mut data, new_authority);
-        invoke_asset_plugin_authority_signed(program, accounts, &data, signer_seeds)
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let mut data =
-            crate::fixed_buf::FixedBuf::<{ 1 + 1 + MAX_PLUGIN_AUTHORITY_ENCODED_LEN }>::new();
-        data.push(8u8); // ApprovePluginAuthorityV1 discriminator
-        data.push(plugin_type);
-        encode_plugin_authority(&mut data, new_authority);
-        invoke_asset_plugin_authority_signed(program, accounts, data.as_slice(), signer_seeds)
-    }
+    let mut data =
+        crate::fixed_buf::FixedBuf::<{ 1 + 1 + MAX_PLUGIN_AUTHORITY_ENCODED_LEN }>::new();
+    data.push(8u8); // ApprovePluginAuthorityV1 discriminator
+    data.push(plugin_type);
+    encode_plugin_authority(&mut data, new_authority);
+    invoke_asset_plugin_authority_signed(program, accounts, data.as_slice(), signer_seeds)
 }
 
 /// Approves `new_authority` to manage `plugin_type` (a raw `PluginType`
@@ -76,24 +63,12 @@ pub fn approve_collection_plugin_authority_signed(
     new_authority: PluginAuthorityArg,
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        let mut data = crate::prelude::Vec::new();
-        data.push(9u8); // ApproveCollectionPluginAuthorityV1 discriminator
-        data.push(plugin_type);
-        encode_plugin_authority_owned(&mut data, new_authority);
-        invoke_collection_plugin_authority_signed(program, accounts, &data, signer_seeds)
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        let mut data =
-            crate::fixed_buf::FixedBuf::<{ 1 + 1 + MAX_PLUGIN_AUTHORITY_ENCODED_LEN }>::new();
-        data.push(9u8); // ApproveCollectionPluginAuthorityV1 discriminator
-        data.push(plugin_type);
-        encode_plugin_authority(&mut data, new_authority);
-        invoke_collection_plugin_authority_signed(program, accounts, data.as_slice(), signer_seeds)
-    }
+    let mut data =
+        crate::fixed_buf::FixedBuf::<{ 1 + 1 + MAX_PLUGIN_AUTHORITY_ENCODED_LEN }>::new();
+    data.push(9u8); // ApproveCollectionPluginAuthorityV1 discriminator
+    data.push(plugin_type);
+    encode_plugin_authority(&mut data, new_authority);
+    invoke_collection_plugin_authority_signed(program, accounts, data.as_slice(), signer_seeds)
 }
 
 /// Revokes whoever currently manages `plugin_type` (a raw `PluginType`
@@ -123,26 +98,6 @@ pub fn revoke_collection_plugin_authority_signed(
     invoke_collection_plugin_authority_signed(program, accounts, &data, signer_seeds)
 }
 
-/// `solana`-only mirror of `encode_plugin_authority`, writing directly into
-/// a heap `Vec<u8>` instead of through the `pinocchio`-only `ByteSink`
-/// machinery (unavailable on this backend).
-#[cfg(not(feature = "pinocchio"))]
-pub(crate) fn encode_plugin_authority_owned(
-    data: &mut crate::prelude::Vec<u8>,
-    authority: PluginAuthorityArg,
-) {
-    match authority {
-        PluginAuthorityArg::None => data.push(0u8),
-        PluginAuthorityArg::Owner => data.push(1u8),
-        PluginAuthorityArg::UpdateAuthority => data.push(2u8),
-        PluginAuthorityArg::Address(address) => {
-            data.push(3u8);
-            data.extend_from_slice(address.as_ref());
-        }
-    }
-}
-
-#[cfg(feature = "pinocchio")]
 pub(crate) fn encode_plugin_authority<S: crate::fixed_buf::ByteSink>(
     data: &mut S,
     authority: PluginAuthorityArg,
@@ -169,7 +124,7 @@ fn invoke_asset_plugin_authority_signed(
     data: &[u8],
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let accounts_meta = vec![
+    let accounts_meta = [
         solana_instruction::AccountMeta::new(accounts.asset.address(), false),
         match &accounts.collection {
             Some(c) => solana_instruction::AccountMeta::new(c.address(), false),
@@ -186,12 +141,6 @@ fn invoke_asset_plugin_authority_signed(
             None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
         },
     ];
-    let ix = solana_instruction::Instruction {
-        program_id: crate::ID,
-        accounts: accounts_meta,
-        data: data.to_vec(),
-    };
-
     let cpi_accounts = [
         CpiHandle::from(accounts.asset),
         accounts.collection.map(CpiHandle::from).unwrap_or(program),
@@ -201,7 +150,13 @@ fn invoke_asset_plugin_authority_signed(
         accounts.log_wrapper.unwrap_or(program),
         program,
     ];
-    crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+    crate::cpi::invoke_signed_parts(
+        &crate::ID,
+        &accounts_meta,
+        data,
+        &cpi_accounts,
+        signer_seeds,
+    )
 }
 
 /// `pinocchio`-only: shared account-list/CPI-invoke mechanics for
@@ -280,7 +235,7 @@ fn invoke_collection_plugin_authority_signed(
     data: &[u8],
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let accounts_meta = vec![
+    let accounts_meta = [
         solana_instruction::AccountMeta::new(accounts.collection.address(), false),
         solana_instruction::AccountMeta::new(accounts.payer.address(), true),
         match &accounts.authority {
@@ -293,12 +248,6 @@ fn invoke_collection_plugin_authority_signed(
             None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
         },
     ];
-    let ix = solana_instruction::Instruction {
-        program_id: crate::ID,
-        accounts: accounts_meta,
-        data: data.to_vec(),
-    };
-
     let cpi_accounts = [
         CpiHandle::from(accounts.collection),
         CpiHandle::from(accounts.payer),
@@ -307,7 +256,13 @@ fn invoke_collection_plugin_authority_signed(
         accounts.log_wrapper.unwrap_or(program),
         program,
     ];
-    crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+    crate::cpi::invoke_signed_parts(
+        &crate::ID,
+        &accounts_meta,
+        data,
+        &cpi_accounts,
+        signer_seeds,
+    )
 }
 
 /// `pinocchio`-only: shared account-list/CPI-invoke mechanics for

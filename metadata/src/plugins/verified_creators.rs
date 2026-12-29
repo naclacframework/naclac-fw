@@ -43,14 +43,6 @@ impl Record for VerifiedCreatorSignature {
     }
 }
 
-/// Maximum `signatures` entries `attach_verified_creators_signed`/
-/// `attach_collection_verified_creators_signed` accept on `pinocchio` — no
-/// real protocol maximum exists (verified: `mpl-core`'s processor enforces
-/// none), so this is a fixed cap sized for a stack buffer rather than a
-/// heap `Vec`.
-#[cfg(feature = "pinocchio")]
-pub const MAX_VERIFIED_CREATOR_SIGNATURES: usize = 16;
-
 /// Attaches `VerifiedCreators` to an `Asset` via `add_plugin`.
 pub fn attach_verified_creators_signed(
     program: CpiHandle<'_>,
@@ -58,35 +50,23 @@ pub fn attach_verified_creators_signed(
     signatures: &[VerifiedCreatorSignature],
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
+    let mut data = crate::fixed_buf::DataBuf::new();
+    data.push(2u8); // AddPluginV1 discriminator
+    data.push(plugin_type::VERIFIED_CREATORS);
+    data.extend_from_slice(&(signatures.len() as u32).to_le_bytes());
+    for sig in signatures {
+        data.extend_from_slice(sig.address.as_ref());
+        data.push(u8::from(sig.verified));
+    }
+    data.push(0u8); // init_authority: None
+
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::new();
-        data.push(2u8); // AddPluginV1 discriminator
-        data.push(plugin_type::VERIFIED_CREATORS);
-        data.extend_from_slice(&(signatures.len() as u32).to_le_bytes());
-        for sig in signatures {
-            data.extend_from_slice(sig.address.as_ref());
-            data.push(u8::from(sig.verified));
-        }
-        data.push(0u8); // init_authority: None
-        add_asset_plugin_signed(program, accounts, &data, signer_seeds)
+        add_asset_plugin_signed(program, accounts, data.as_slice(), signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        if signatures.len() > MAX_VERIFIED_CREATOR_SIGNATURES {
-            return Err(NaclacError::InvalidInstructionData.err(0));
-        }
-        let mut data =
-            crate::fixed_buf::FixedBuf::<{ 3 + 4 + MAX_VERIFIED_CREATOR_SIGNATURES * 33 }>::new();
-        data.push(2u8); // AddPluginV1 discriminator
-        data.push(plugin_type::VERIFIED_CREATORS);
-        data.extend_from_slice(&(signatures.len() as u32).to_le_bytes());
-        for sig in signatures {
-            data.extend_from_slice(sig.address.as_ref());
-            data.push(u8::from(sig.verified));
-        }
-        data.push(0u8); // init_authority: None
         add_asset_plugin_signed_pinocchio(program, accounts, data.as_slice(), signer_seeds)
     }
 }
@@ -98,35 +78,23 @@ pub fn attach_collection_verified_creators_signed(
     signatures: &[VerifiedCreatorSignature],
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
+    let mut data = crate::fixed_buf::DataBuf::new();
+    data.push(3u8); // AddCollectionPluginV1 discriminator
+    data.push(plugin_type::VERIFIED_CREATORS);
+    data.extend_from_slice(&(signatures.len() as u32).to_le_bytes());
+    for sig in signatures {
+        data.extend_from_slice(sig.address.as_ref());
+        data.push(u8::from(sig.verified));
+    }
+    data.push(0u8); // init_authority: None
+
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::new();
-        data.push(3u8); // AddCollectionPluginV1 discriminator
-        data.push(plugin_type::VERIFIED_CREATORS);
-        data.extend_from_slice(&(signatures.len() as u32).to_le_bytes());
-        for sig in signatures {
-            data.extend_from_slice(sig.address.as_ref());
-            data.push(u8::from(sig.verified));
-        }
-        data.push(0u8); // init_authority: None
-        add_collection_plugin_signed(program, accounts, &data, signer_seeds)
+        add_collection_plugin_signed(program, accounts, data.as_slice(), signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        if signatures.len() > MAX_VERIFIED_CREATOR_SIGNATURES {
-            return Err(NaclacError::InvalidInstructionData.err(0));
-        }
-        let mut data =
-            crate::fixed_buf::FixedBuf::<{ 3 + 4 + MAX_VERIFIED_CREATOR_SIGNATURES * 33 }>::new();
-        data.push(3u8); // AddCollectionPluginV1 discriminator
-        data.push(plugin_type::VERIFIED_CREATORS);
-        data.extend_from_slice(&(signatures.len() as u32).to_le_bytes());
-        for sig in signatures {
-            data.extend_from_slice(sig.address.as_ref());
-            data.push(u8::from(sig.verified));
-        }
-        data.push(0u8); // init_authority: None
         add_collection_plugin_signed_pinocchio(program, accounts, data.as_slice(), signer_seeds)
     }
 }

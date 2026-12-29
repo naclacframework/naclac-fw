@@ -1,86 +1,131 @@
 // ===========================================================================
-// fixed_buf.rs — stack-allocated CPI instruction data buffer (pinocchio only)
+// fixed_buf.rs — CPI instruction data buffers
 // ===========================================================================
 
-//! `FixedBuf<N>` — the data-bytes counterpart to `solana-instruction-view`'s
-//! own const-generic account arrays (`invoke_signed::<const ACCOUNTS: usize,
-//! _>`, which stack-allocates `[MaybeUninit<CpiAccount>; ACCOUNTS]` rather
-//! than heap-allocating, verified directly in that crate's real source).
-//! Every CPI instruction this crate builds on the pinocchio backend has an
-//! exact, compile-time-computable maximum data length (a discriminator byte
-//! plus a small number of fixed/bounded-width fields), so `N` is sized per
-//! call site to that exact maximum — never a guess, never a shared "big
-//! enough" constant.
+//! The buffers this crate builds CPI instruction data in, on both runtimes. Only the bytes
+//! written are ever initialised.
 //!
-//! `push`/`extend` panic on overflow rather than returning `Result`: a
-//! caller providing `N` sized correctly for its own encoding can never
-//! overflow, so a panic here means the crate's own size arithmetic is wrong,
-//! not that the caller supplied bad input — the same class of bug a raw
-//! `buf[i..j].copy_from_slice(..)` would already panic on.
+//! `FixedBuf<N>` is for data with a bound known when compiling. `push`/`extend_from_slice`
+//! panic on overflow: a panic here means the crate's own size arithmetic is wrong, not that
+//! the caller supplied bad input.
+//!
+//! `DataBuf` is for data carrying caller-supplied text, lists or bytes: it is on the stack up
+//! to [`STACK_DATA_LEN`] bytes and moves to the heap above it.
 
-#![cfg(feature = "pinocchio")]
+use {
+    crate::prelude::Vec,
+    core::mem::MaybeUninit,
+    naclac_core::cpi::STACK_DATA_LEN,
+};
 
-/// Backs the shared `encode_*` helpers (`plugin_authority::encode_plugin_authority`,
-/// `external_plugin_adapter::encode_key`/`encode_linked_data_key`) so each
-/// call site can choose its own buffer strategy: a `FixedBuf<N>` when the
-/// total size is bounded at compile time, or a heap `Vec<u8>` for the rare
-/// case where it genuinely isn't (arbitrary caller-supplied content, e.g.
-/// `write_asset_external_adapter_signed`'s inline data bytes).
+/// What the shared `encode_*` helpers write into.
 pub(crate) trait ByteSink {
     fn push(&mut self, byte: u8);
     fn extend_from_slice(&mut self, bytes: &[u8]);
 }
 
-impl ByteSink for crate::prelude::Vec<u8> {
-    fn push(&mut self, byte: u8) {
-        crate::prelude::Vec::push(self, byte);
-    }
-    fn extend_from_slice(&mut self, bytes: &[u8]) {
-        crate::prelude::Vec::extend_from_slice(self, bytes);
-    }
-}
-
 pub(crate) struct FixedBuf<const N: usize> {
-    buf: [u8; N],
+    buf: [MaybeUninit<u8>; N],
     len: usize,
 }
 
 impl<const N: usize> FixedBuf<N> {
     pub(crate) fn new() -> Self {
         Self {
-            buf: [0u8; N],
+            buf: [const { MaybeUninit::uninit() }; N],
             len: 0,
         }
     }
 
     pub(crate) fn as_slice(&self) -> &[u8] {
-        &self.buf[..self.len]
+        // SAFETY: `len` only advances over written bytes.
+        unsafe { core::slice::from_raw_parts(self.buf.as_ptr().cast::<u8>(), self.len) }
     }
 }
 
 impl<const N: usize> ByteSink for FixedBuf<N> {
     fn push(&mut self, byte: u8) {
-        self.buf[self.len] = byte;
+        self.buf[self.len].write(byte);
         self.len += 1;
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        self.buf[self.len..self.len + bytes.len()].copy_from_slice(bytes);
-        self.len += bytes.len();
+        let end = self.len + bytes.len();
+        for (slot, byte) in self.buf[self.len..end].iter_mut().zip(bytes) {
+            slot.write(*byte);
+        }
+        self.len = end;
     }
 }
+
+pub(crate) struct DataBuf {
+    stack: FixedBuf<STACK_DATA_LEN>,
+    /// Holds all the bytes once they no longer fit `stack`, and is empty before that.
+    heap: Vec<u8>,
+}
+
+impl DataBuf {
+    pub(crate) fn new() -> Self {
+        Self {
+            stack: FixedBuf::new(),
+            heap: Vec::new(),
+        }
+    }
+
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        if self.heap.is_empty() {
+            self.stack.as_slice()
+        } else {
+            &self.heap
+        }
+    }
+}
+
+impl ByteSink for DataBuf {
+    fn push(&mut self, byte: u8) {
+        self.extend_from_slice(&[byte]);
+    }
+
+    fn extend_from_slice(&mut self, bytes: &[u8]) {
+        if self.heap.is_empty() {
+            if bytes.len() <= STACK_DATA_LEN - self.stack.len {
+                self.stack.extend_from_slice(bytes);
+                return;
+            }
+            self.heap.reserve(self.stack.len.saturating_add(bytes.len()));
+            self.heap.extend_from_slice(self.stack.as_slice());
+        }
+        self.heap.extend_from_slice(bytes);
+    }
+}
+
+/// Has `write` fill a [`DataBuf`] and passes its bytes to `send`. The buffer and `send` each
+/// have a stack frame of their own, so neither has to fit beside the other.
+#[inline(never)]
+pub(crate) fn with_data_buf<R>(
+    write: impl FnOnce(&mut DataBuf) -> crate::prelude::Result<()>,
+    send: impl FnOnce(&[u8]) -> crate::prelude::Result<R>,
+) -> crate::prelude::Result<R> {
+    let mut data = DataBuf::new();
+    write(&mut data)?;
+    send_in_own_frame(data.as_slice(), send)
+}
+
+#[inline(never)]
+fn send_in_own_frame<R>(data: &[u8], send: impl FnOnce(&[u8]) -> R) -> R {
+    send(data)
+}
+
+#[cfg(test)]
+#[path = "../tests/unit/fixed_buf.rs"]
+mod tests;
 
 #[cfg(kani)]
 mod kani_proofs {
     use super::*;
 
-    /// Proves `push` never panics and correctly accumulates bytes, in
-    /// order, for any sequence of pushes that stays within `N`'s capacity —
-    /// exactly the precondition every real call site guarantees via a
-    /// compile-time-sized `N` (see this module's own doc comment). A wrong
-    /// `self.len` bookkeeping step would either panic early or silently
-    /// write to the wrong offset while still "not panicking" for a shorter
-    /// sequence — this checks both, not just the panic-freedom half.
+    /// Proves `push` never panics and accumulates bytes in order for any
+    /// sequence of pushes within `N`'s capacity.
     #[kani::proof]
     fn prove_fixed_buf_push_within_capacity_is_correct() {
         const N: usize = 4;
@@ -92,21 +137,8 @@ mod kani_proofs {
         assert_eq!(buf.as_slice(), &bytes[..]);
     }
 
-    /// Same property for a single `extend_from_slice` call of any length up
-    /// to `N` — proves the offset arithmetic (`self.len..self.len +
-    /// bytes.len()`) never reads/writes out of bounds and writes the exact
-    /// bytes at the exact offset.
-    ///
-    /// `#[kani::unwind(N + 2)]`: `take` is a *symbolic* length (only
-    /// range-constrained via `kani::assume`, not a compile-time constant),
-    /// so CBMC's automatic loop-unwinding-bound inference can't derive a
-    /// tight stopping point for the `memcmp` inside `assert_eq!`'s slice
-    /// comparison — without an explicit bound it keeps trying larger and
-    /// larger unwind depths instead of stopping at the `take <= N` bound
-    /// `kani::assume` already established. `N + 2` is a safety margin over
-    /// the real max (`N`); if it's ever too tight, Kani reports an explicit
-    /// "unwinding assertion" failure telling us to raise it, rather than
-    /// silently proving something weaker than intended.
+    /// Proves one `extend_from_slice` of any length up to `N` stays in bounds
+    /// and writes the exact bytes.
     #[kani::proof]
     #[kani::unwind(10)]
     fn prove_fixed_buf_extend_from_slice_within_capacity_is_correct() {
@@ -119,15 +151,8 @@ mod kani_proofs {
         assert_eq!(buf.as_slice(), &bytes[..take]);
     }
 
-    /// Proves the realistic call pattern every real `encode_*` helper in
-    /// this crate uses — a discriminator byte via `push`, then payload
-    /// bytes via `extend_from_slice` — never panics and lands at the right
-    /// offsets when the combined length fits `N`, i.e. that the two
-    /// methods' length bookkeeping composes correctly across calls, not
-    /// just in isolation.
-    /// See `prove_fixed_buf_extend_from_slice_within_capacity_is_correct`'s
-    /// doc comment for why an explicit unwind bound is needed here too —
-    /// same symbolic-length `take`, same `memcmp`-unwinding cause.
+    /// Proves a `push` followed by an `extend_from_slice` lands at the right
+    /// offsets when the combined length fits `N`.
     #[kani::proof]
     #[kani::unwind(10)]
     fn prove_fixed_buf_push_then_extend_within_capacity_is_correct() {

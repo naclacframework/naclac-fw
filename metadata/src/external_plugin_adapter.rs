@@ -120,30 +120,8 @@ pub enum LinkedDataKeyArg {
 /// Maximum Borsh-encoded width of a `LinkedDataKeyArg`/`LinkedDataKey`
 /// value: 1-byte tag + the wider of a 32-byte `Address` or a
 /// `PluginAuthority` (`MAX_PLUGIN_AUTHORITY_ENCODED_LEN`).
-#[cfg(feature = "pinocchio")]
 pub(crate) const MAX_LINKED_DATA_KEY_ENCODED_LEN: usize = 1 + MAX_PLUGIN_AUTHORITY_ENCODED_LEN;
 
-/// `solana`-only mirror of `encode_linked_data_key`, writing directly into
-/// a heap `Vec<u8>` instead of through the `pinocchio`-only `ByteSink`
-/// machinery.
-#[cfg(not(feature = "pinocchio"))]
-pub(crate) fn encode_linked_data_key_owned(
-    data: &mut crate::prelude::Vec<u8>,
-    key: LinkedDataKeyArg,
-) {
-    match key {
-        LinkedDataKeyArg::LinkedLifecycleHook(addr) => {
-            data.push(0u8);
-            data.extend_from_slice(addr.as_ref());
-        }
-        LinkedDataKeyArg::LinkedAppData(auth) => {
-            data.push(1u8);
-            encode_plugin_authority_owned(data, auth);
-        }
-    }
-}
-
-#[cfg(feature = "pinocchio")]
 pub(crate) fn encode_linked_data_key<S: crate::fixed_buf::ByteSink>(
     data: &mut S,
     key: LinkedDataKeyArg,
@@ -180,48 +158,8 @@ pub enum ExternalPluginAdapterKeyArg {
 /// Maximum Borsh-encoded width of an `ExternalPluginAdapterKeyArg`/
 /// `ExternalPluginAdapterKey` value — the `DataSection` variant (1-byte
 /// outer tag + a full `LinkedDataKeyArg`) is the widest.
-#[cfg(feature = "pinocchio")]
 pub(crate) const MAX_EXTERNAL_KEY_ENCODED_LEN: usize = 1 + MAX_LINKED_DATA_KEY_ENCODED_LEN;
 
-/// `solana`-only mirror of `encode_key`, writing directly into a heap
-/// `Vec<u8>` instead of through the `pinocchio`-only `ByteSink` machinery.
-#[cfg(not(feature = "pinocchio"))]
-pub(crate) fn encode_key_owned(
-    data: &mut crate::prelude::Vec<u8>,
-    key: ExternalPluginAdapterKeyArg,
-) {
-    match key {
-        ExternalPluginAdapterKeyArg::LifecycleHook(addr) => {
-            data.push(0u8);
-            data.extend_from_slice(addr.as_ref());
-        }
-        ExternalPluginAdapterKeyArg::Oracle(addr) => {
-            data.push(1u8);
-            data.extend_from_slice(addr.as_ref());
-        }
-        ExternalPluginAdapterKeyArg::AppData(auth) => {
-            data.push(2u8);
-            encode_plugin_authority_owned(data, auth);
-        }
-        ExternalPluginAdapterKeyArg::LinkedLifecycleHook(addr) => {
-            data.push(3u8);
-            data.extend_from_slice(addr.as_ref());
-        }
-        ExternalPluginAdapterKeyArg::LinkedAppData(auth) => {
-            data.push(4u8);
-            encode_plugin_authority_owned(data, auth);
-        }
-        ExternalPluginAdapterKeyArg::DataSection(linked_key) => {
-            data.push(5u8);
-            encode_linked_data_key_owned(data, linked_key);
-        }
-        ExternalPluginAdapterKeyArg::AgentIdentity => {
-            data.push(6u8);
-        }
-    }
-}
-
-#[cfg(feature = "pinocchio")]
 pub(crate) fn encode_key<S: crate::fixed_buf::ByteSink>(
     data: &mut S,
     key: ExternalPluginAdapterKeyArg,
@@ -311,18 +249,15 @@ pub fn remove_asset_external_adapter_signed(
     key: ExternalPluginAdapterKeyArg,
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
+    let mut data = crate::fixed_buf::FixedBuf::<{ 1 + MAX_EXTERNAL_KEY_ENCODED_LEN }>::new();
+    data.push(24u8); // RemoveExternalPluginAdapterV1 discriminator
+    encode_key(&mut data, key);
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::new();
-        data.push(24u8); // RemoveExternalPluginAdapterV1 discriminator
-        encode_key_owned(&mut data, key);
-        add_asset_plugin_signed_raw(program, accounts, &data, signer_seeds)
+        add_asset_plugin_signed_raw(program, accounts, data.as_slice(), signer_seeds)
     }
     #[cfg(feature = "pinocchio")]
     {
-        let mut data = crate::fixed_buf::FixedBuf::<{ 1 + MAX_EXTERNAL_KEY_ENCODED_LEN }>::new();
-        data.push(24u8); // RemoveExternalPluginAdapterV1 discriminator
-        encode_key(&mut data, key);
         add_asset_plugin_signed_pinocchio_raw(program, accounts, data.as_slice(), signer_seeds)
     }
 }
@@ -335,18 +270,15 @@ pub fn remove_collection_external_adapter_signed(
     key: ExternalPluginAdapterKeyArg,
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
+    let mut data = crate::fixed_buf::FixedBuf::<{ 1 + MAX_EXTERNAL_KEY_ENCODED_LEN }>::new();
+    data.push(25u8); // RemoveCollectionExternalPluginAdapterV1 discriminator
+    encode_key(&mut data, key);
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::new();
-        data.push(25u8); // RemoveCollectionExternalPluginAdapterV1 discriminator
-        encode_key_owned(&mut data, key);
-        add_collection_plugin_signed_raw(program, accounts, &data, signer_seeds)
+        add_collection_plugin_signed_raw(program, accounts, data.as_slice(), signer_seeds)
     }
     #[cfg(feature = "pinocchio")]
     {
-        let mut data = crate::fixed_buf::FixedBuf::<{ 1 + MAX_EXTERNAL_KEY_ENCODED_LEN }>::new();
-        data.push(25u8); // RemoveCollectionExternalPluginAdapterV1 discriminator
-        encode_key(&mut data, key);
         add_collection_plugin_signed_pinocchio_raw(program, accounts, data.as_slice(), signer_seeds)
     }
 }
@@ -406,7 +338,7 @@ fn add_asset_plugin_signed_raw(
     data: &[u8],
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let accounts_meta = vec![
+    let accounts_meta = [
         solana_instruction::AccountMeta::new(accounts.asset.address(), false),
         match &accounts.collection {
             Some(c) => solana_instruction::AccountMeta::new(c.address(), false),
@@ -423,12 +355,6 @@ fn add_asset_plugin_signed_raw(
             None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
         },
     ];
-    let ix = solana_instruction::Instruction {
-        program_id: crate::ID,
-        accounts: accounts_meta,
-        data: data.to_vec(),
-    };
-
     let cpi_accounts = [
         CpiHandle::from(accounts.asset),
         accounts.collection.map(CpiHandle::from).unwrap_or(program),
@@ -438,7 +364,13 @@ fn add_asset_plugin_signed_raw(
         accounts.log_wrapper.unwrap_or(program),
         program,
     ];
-    crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+    crate::cpi::invoke_signed_parts(
+        &crate::ID,
+        &accounts_meta,
+        data,
+        &cpi_accounts,
+        signer_seeds,
+    )
 }
 
 /// `solana`-only: shared account-list/CPI-invoke mechanics for
@@ -451,7 +383,7 @@ fn add_collection_plugin_signed_raw(
     data: &[u8],
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let accounts_meta = vec![
+    let accounts_meta = [
         solana_instruction::AccountMeta::new(accounts.collection.address(), false),
         solana_instruction::AccountMeta::new(accounts.payer.address(), true),
         match &accounts.authority {
@@ -464,12 +396,6 @@ fn add_collection_plugin_signed_raw(
             None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
         },
     ];
-    let ix = solana_instruction::Instruction {
-        program_id: crate::ID,
-        accounts: accounts_meta,
-        data: data.to_vec(),
-    };
-
     let cpi_accounts = [
         CpiHandle::from(accounts.collection),
         CpiHandle::from(accounts.payer),
@@ -478,7 +404,13 @@ fn add_collection_plugin_signed_raw(
         accounts.log_wrapper.unwrap_or(program),
         program,
     ];
-    crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+    crate::cpi::invoke_signed_parts(
+        &crate::ID,
+        &accounts_meta,
+        data,
+        &cpi_accounts,
+        signer_seeds,
+    )
 }
 
 /// `pinocchio`-only: shared account-list/CPI-invoke mechanics for
@@ -608,21 +540,37 @@ pub fn write_asset_external_adapter_signed(
     write_data: WriteData<'_>,
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
+    crate::fixed_buf::with_data_buf(
+        |data| {
+            data.push(28u8); // WriteExternalPluginAdapterDataV1 discriminator
+            encode_key(data, key);
+            encode_write_data(data, write_data);
+            Ok(())
+        },
+        |data| send_write_asset_adapter(program, accounts, data, signer_seeds),
+    )
+}
+
+fn encode_write_data<S: crate::fixed_buf::ByteSink>(data: &mut S, write_data: WriteData<'_>) {
+    match write_data {
+        WriteData::Inline(bytes) => {
+            data.push(1u8);
+            data.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+            data.extend_from_slice(bytes);
+        }
+        WriteData::Buffer => data.push(0u8),
+    }
+}
+
+fn send_write_asset_adapter(
+    program: CpiHandle<'_>,
+    accounts: WriteExternalAdapterAccounts<'_>,
+    data: &[u8],
+    signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
+) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::new();
-        data.push(28u8); // WriteExternalPluginAdapterDataV1 discriminator
-        encode_key_owned(&mut data, key);
-        match write_data {
-            WriteData::Inline(bytes) => {
-                data.push(1u8);
-                data.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-                data.extend_from_slice(bytes);
-            }
-            WriteData::Buffer => data.push(0u8),
-        }
-
-        let accounts_meta = vec![
+        let accounts_meta = [
             solana_instruction::AccountMeta::new(accounts.asset.address(), false),
             match &accounts.collection {
                 Some(c) => solana_instruction::AccountMeta::new(c.address(), false),
@@ -643,12 +591,6 @@ pub fn write_asset_external_adapter_signed(
                 None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
             },
         ];
-        let ix = solana_instruction::Instruction {
-            program_id: crate::ID,
-            accounts: accounts_meta,
-            data,
-        };
-
         let cpi_accounts = [
             CpiHandle::from(accounts.asset),
             accounts.collection.map(CpiHandle::from).unwrap_or(program),
@@ -659,23 +601,17 @@ pub fn write_asset_external_adapter_signed(
             accounts.log_wrapper.unwrap_or(program),
             program,
         ];
-        crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+        crate::cpi::invoke_signed_parts(
+            &crate::ID,
+            &accounts_meta,
+            data,
+            &cpi_accounts,
+            signer_seeds,
+        )
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let mut data = crate::prelude::Vec::new();
-        data.push(28u8); // WriteExternalPluginAdapterDataV1 discriminator
-        encode_key(&mut data, key);
-        match write_data {
-            WriteData::Inline(bytes) => {
-                data.push(1u8);
-                data.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-                data.extend_from_slice(bytes);
-            }
-            WriteData::Buffer => data.push(0u8),
-        }
-
         let asset_handle: CpiHandle<'_> = CpiHandle::from(accounts.asset);
         let payer_handle: CpiHandle<'_> = CpiHandle::from(accounts.payer);
         let collection_is_some = accounts.collection.is_some();
@@ -723,7 +659,7 @@ pub fn write_asset_external_adapter_signed(
         let instruction = ::pinocchio::instruction::InstructionView {
             program_id: program.info.view.address(),
             accounts: &ix_accounts,
-            data: &data,
+            data,
         };
         let handles = [
             asset_handle,
@@ -748,21 +684,26 @@ pub fn write_collection_external_adapter_signed(
     write_data: WriteData<'_>,
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
+    crate::fixed_buf::with_data_buf(
+        |data| {
+            data.push(29u8); // WriteCollectionExternalPluginAdapterDataV1 discriminator
+            encode_key(data, key);
+            encode_write_data(data, write_data);
+            Ok(())
+        },
+        |data| send_write_collection_adapter(program, accounts, data, signer_seeds),
+    )
+}
+
+fn send_write_collection_adapter(
+    program: CpiHandle<'_>,
+    accounts: WriteCollectionExternalAdapterAccounts<'_>,
+    data: &[u8],
+    signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
+) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::new();
-        data.push(29u8); // WriteCollectionExternalPluginAdapterDataV1 discriminator
-        encode_key_owned(&mut data, key);
-        match write_data {
-            WriteData::Inline(bytes) => {
-                data.push(1u8);
-                data.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-                data.extend_from_slice(bytes);
-            }
-            WriteData::Buffer => data.push(0u8),
-        }
-
-        let accounts_meta = vec![
+        let accounts_meta = [
             solana_instruction::AccountMeta::new(accounts.collection.address(), false),
             solana_instruction::AccountMeta::new(accounts.payer.address(), true),
             match &accounts.authority {
@@ -779,12 +720,6 @@ pub fn write_collection_external_adapter_signed(
                 None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
             },
         ];
-        let ix = solana_instruction::Instruction {
-            program_id: crate::ID,
-            accounts: accounts_meta,
-            data,
-        };
-
         let cpi_accounts = [
             CpiHandle::from(accounts.collection),
             CpiHandle::from(accounts.payer),
@@ -794,23 +729,17 @@ pub fn write_collection_external_adapter_signed(
             accounts.log_wrapper.unwrap_or(program),
             program,
         ];
-        crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+        crate::cpi::invoke_signed_parts(
+            &crate::ID,
+            &accounts_meta,
+            data,
+            &cpi_accounts,
+            signer_seeds,
+        )
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let mut data = crate::prelude::Vec::new();
-        data.push(29u8); // WriteCollectionExternalPluginAdapterDataV1 discriminator
-        encode_key(&mut data, key);
-        match write_data {
-            WriteData::Inline(bytes) => {
-                data.push(1u8);
-                data.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-                data.extend_from_slice(bytes);
-            }
-            WriteData::Buffer => data.push(0u8),
-        }
-
         let collection_handle: CpiHandle<'_> = CpiHandle::from(accounts.collection);
         let payer_handle: CpiHandle<'_> = CpiHandle::from(accounts.payer);
         let authority_is_some = accounts.authority.is_some();
@@ -847,7 +776,7 @@ pub fn write_collection_external_adapter_signed(
         let instruction = ::pinocchio::instruction::InstructionView {
             program_id: program.info.view.address(),
             accounts: &ix_accounts,
-            data: &data,
+            data,
         };
         let handles = [
             collection_handle,

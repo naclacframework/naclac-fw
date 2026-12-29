@@ -4,7 +4,11 @@
 use {
     super::*,
     crate::{
-        cursor::{account_header_check, MAX_ACCOUNT_ENTRIES},
+        cursor::{
+            account_header_check,
+            records::ROOM_TO_GROW,
+            MAX_ACCOUNT_ENTRIES, NON_DUP_MARKER,
+        },
         error::NaclacError,
         prelude::Address,
     },
@@ -12,17 +16,6 @@ use {
 };
 
 static PROGRAM_ID: Address = Address::new_from_array([7; 32]);
-
-const MAX_DATA: usize = 16;
-
-/// The bytes after an account's header: its data, the room to grow, and the rent epoch.
-const RECORD_TAIL: usize = ROOM_TO_GROW + MAX_DATA + size_of::<u64>();
-
-#[repr(C)]
-struct Record {
-    account: RuntimeAccount,
-    tail: MaybeUninit<[u8; RECORD_TAIL]>,
-}
 
 fn flag() -> u8 {
     kani::any::<bool>() as u8
@@ -416,26 +409,6 @@ fn prove_the_slow_path_checks_both_repeats_of_one_walk() {
     }
 }
 
-/// The walked list equals the one the runtime writes, whichever account each repeat names.
-#[cfg(feature = "account-walk")]
-#[kani::proof]
-#[kani::unwind(6)]
-fn prove_the_walked_list_is_the_runtimes() {
-    let repeats = Repeats::any();
-    let mut loaded = Loaded::any(repeats);
-    let expected = loaded.list(repeats);
-    let mut walked = [MaybeUninit::<AccountView>::uninit(); 4];
-    let records = &mut loaded as *mut Loaded as *mut u8;
-    let list = walked.as_mut_ptr() as *mut AccountView;
-    // SAFETY: `loaded` holds four records as the loader lays them out, and `walked` has room.
-    assert!(unsafe { walk_records(records, 4, list) }.is_ok());
-    for slot in 0..4 {
-        // SAFETY: the walk wrote all four entries.
-        let entry = unsafe { walked[slot].assume_init() };
-        assert!(entry.account_ptr() == expected[slot].account_ptr());
-    }
-}
-
 /// A repeat whose record names no earlier slot is an error at its own slot.
 #[kani::proof]
 #[kani::unwind(34)]
@@ -469,64 +442,13 @@ fn prove_the_slow_path_checks_every_required_flag() {
     // SAFETY: the list has one entry, and nothing is borrowed.
     let cursor = unsafe { AccountCursor::new(list.as_ptr(), &PROGRAM_ID) };
     let (expected, mask) = required.header_check();
-    let result = cursor.check_declared_flags(&list[0], slot, expected, mask, optional);
+    let result = check_declared_flags(
+        &list[0],
+        cursor.program_id,
+        slot,
+        expected,
+        mask,
+        optional,
+    );
     assert!(result.is_ok() == allowed);
-}
-
-/// The record after an account starts at the first aligned address past its data, the room to
-/// grow and the rent epoch.
-#[kani::proof]
-fn prove_the_next_record_is_the_next_aligned_address() {
-    let mut record = Record {
-        account: any_account(),
-        tail: MaybeUninit::uninit(),
-    };
-    let data_len: usize = kani::any();
-    kani::assume(data_len <= MAX_DATA);
-    record.account.data_len = data_len as u64;
-    let start = &mut record as *mut Record as *mut u8;
-    // SAFETY: `record` has room for the data length it states.
-    let next = unsafe { next_record(start as *mut RuntimeAccount) };
-    let unpadded = size_of::<u64>() + STATIC_ACCOUNT_DATA + data_len;
-    assert!(next == start.wrapping_add(unpadded.next_multiple_of(BPF_ALIGN_OF_U128)));
-}
-
-const INPUT_DATA: usize = 5;
-const INPUT_UNPADDED: usize = ROOM_TO_GROW + INPUT_DATA + size_of::<u64>();
-const INPUT_TAIL: usize = INPUT_UNPADDED.next_multiple_of(BPF_ALIGN_OF_U128);
-
-/// One full record of `INPUT_DATA` bytes of data, a duplicate of it, and the instruction after them.
-#[repr(C)]
-struct Input {
-    num_accounts: u64,
-    account: RuntimeAccount,
-    tail: MaybeUninit<[u8; INPUT_TAIL]>,
-    duplicate: u64,
-    ix_data_len: u64,
-    ix_data: [u8; 4],
-    program_id: [u8; 32],
-}
-
-/// `parse_ix_context` finds the instruction data and the program id behind a full record and a
-/// duplicate one, whatever the account's flags are.
-#[kani::proof]
-#[kani::unwind(3)]
-fn prove_the_instruction_is_found_behind_the_accounts() {
-    let mut account = any_account();
-    account.data_len = INPUT_DATA as u64;
-    let mut input = Input {
-        num_accounts: 2,
-        account,
-        tail: MaybeUninit::uninit(),
-        duplicate: 0,
-        ix_data_len: 4,
-        ix_data: kani::any(),
-        program_id: [7; 32],
-    };
-    let start = &mut input as *mut Input as *mut u8;
-    // SAFETY: `input` is laid out as the loader's buffer for two accounts, and none is borrowed.
-    let (program_id, ix_data) = unsafe { parse_ix_context(start, 2) };
-    assert!(ix_data.len() == 4);
-    assert!(ix_data.as_ptr() == input.ix_data.as_ptr());
-    assert!(program_id as *const pinocchio::Address as *const u8 == input.program_id.as_ptr());
 }

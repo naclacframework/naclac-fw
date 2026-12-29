@@ -9,7 +9,8 @@ use {
         Token2022Program,
     },
     crate::{
-        prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result, Vec},
+        cpi::{with_data, DataWriter, STACK_DATA_LEN},
+        prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result},
         token::invoke::Role,
     },
 };
@@ -42,23 +43,38 @@ pub(crate) const TOKEN_METADATA_ROLES: [Role; 4] = [
 pub(crate) const TOKEN_METADATA_EMIT_ROLES: [Role; 1] = [Role::Readonly];
 
 /// Appends `text` as Borsh writes a string: its length as a `u32`, then its bytes.
-fn push_string(data: &mut Vec<u8>, text: &str) {
+fn push_string(data: &mut DataWriter<'_>, text: &str) {
     data.extend_from_slice(&(text.len() as u32).to_le_bytes());
     data.extend_from_slice(text.as_bytes());
 }
 
-/// `Initialize`: the name, the symbol and the URI.
-pub(crate) fn token_metadata_setup_data(name: &str, symbol: &str, uri: &str) -> Vec<u8> {
-    let mut data = Vec::with_capacity(8 + 12 + name.len() + symbol.len() + uri.len());
-    data.extend_from_slice(&INITIALIZE);
-    push_string(&mut data, name);
-    push_string(&mut data, symbol);
-    push_string(&mut data, uri);
-    data
+/// Passes `send` the data of `Initialize`: the name, the symbol and the URI.
+pub(crate) fn with_token_metadata_setup_data<R>(
+    name: &str,
+    symbol: &str,
+    uri: &str,
+    send: impl FnOnce(&[u8]) -> Result<R>,
+) -> Result<R> {
+    with_data::<STACK_DATA_LEN, R>(
+        8 + 12 + name.len() + symbol.len() + uri.len(),
+        |data| {
+            data.extend_from_slice(&INITIALIZE);
+            push_string(data, name);
+            push_string(data, symbol);
+            push_string(data, uri);
+            Ok(())
+        },
+        send,
+    )
 }
 
-/// `UpdateField`: the field's number, its key if it is an additional one, then the value.
-pub(crate) fn token_metadata_field_data(field: Field<'_>, value: &str) -> Vec<u8> {
+/// Passes `send` the data of `UpdateField`: the field's number, its key if it is an additional
+/// one, then the value.
+pub(crate) fn with_token_metadata_field_data<R>(
+    field: Field<'_>,
+    value: &str,
+    send: impl FnOnce(&[u8]) -> Result<R>,
+) -> Result<R> {
     let (number, key) = match field {
         Field::Name => (0, None),
         Field::Symbol => (1, None),
@@ -66,23 +82,37 @@ pub(crate) fn token_metadata_field_data(field: Field<'_>, value: &str) -> Vec<u8
         Field::Key(key) => (3, Some(key)),
     };
     let key_len = key.map_or(0, |key| 4 + key.len());
-    let mut data = Vec::with_capacity(8 + 1 + key_len + 4 + value.len());
-    data.extend_from_slice(&UPDATE_FIELD);
-    data.push(number);
-    if let Some(key) = key {
-        push_string(&mut data, key);
-    }
-    push_string(&mut data, value);
-    data
+    with_data::<STACK_DATA_LEN, R>(
+        8 + 1 + key_len + 4 + value.len(),
+        |data| {
+            data.extend_from_slice(&UPDATE_FIELD);
+            data.push(number);
+            if let Some(key) = key {
+                push_string(data, key);
+            }
+            push_string(data, value);
+            Ok(())
+        },
+        send,
+    )
 }
 
-/// `RemoveKey`: whether a missing key is allowed, then the key.
-pub(crate) fn token_metadata_key_data(idempotent: bool, key: &str) -> Vec<u8> {
-    let mut data = Vec::with_capacity(8 + 1 + 4 + key.len());
-    data.extend_from_slice(&REMOVE_KEY);
-    data.push(u8::from(idempotent));
-    push_string(&mut data, key);
-    data
+/// Passes `send` the data of `RemoveKey`: whether a missing key is allowed, then the key.
+pub(crate) fn with_token_metadata_key_data<R>(
+    idempotent: bool,
+    key: &str,
+    send: impl FnOnce(&[u8]) -> Result<R>,
+) -> Result<R> {
+    with_data::<STACK_DATA_LEN, R>(
+        8 + 1 + 4 + key.len(),
+        |data| {
+            data.extend_from_slice(&REMOVE_KEY);
+            data.push(u8::from(idempotent));
+            push_string(data, key);
+            Ok(())
+        },
+        send,
+    )
 }
 
 /// `UpdateAuthority`: the new authority, all zeros for `None`.
@@ -127,14 +157,15 @@ fn initialize_token_metadata_signed(
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
     let TokenMetadataInitializeParams { name, symbol, uri } = params;
-    let data = token_metadata_setup_data(name, symbol, uri);
-    send_as(
-        program,
-        [metadata.into(), update_authority, mint, mint_authority],
-        TOKEN_METADATA_ROLES,
-        &data,
-        signer_seeds,
-    )
+    with_token_metadata_setup_data(name, symbol, uri, |data| {
+        send_as(
+            program,
+            [metadata.into(), update_authority, mint, mint_authority],
+            TOKEN_METADATA_ROLES,
+            data,
+            signer_seeds,
+        )
+    })
 }
 
 #[inline(never)]
@@ -146,14 +177,15 @@ fn update_token_metadata_field_signed(
     value: &str,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let data = token_metadata_field_data(field, value);
-    send_as(
-        program,
-        [metadata.into(), update_authority],
-        AUTHORIZED,
-        &data,
-        signer_seeds,
-    )
+    with_token_metadata_field_data(field, value, |data| {
+        send_as(
+            program,
+            [metadata.into(), update_authority],
+            AUTHORIZED,
+            data,
+            signer_seeds,
+        )
+    })
 }
 
 #[inline(never)]
@@ -165,14 +197,15 @@ fn remove_token_metadata_key_signed(
     idempotent: bool,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let data = token_metadata_key_data(idempotent, key);
-    send_as(
-        program,
-        [metadata.into(), update_authority],
-        AUTHORIZED,
-        &data,
-        signer_seeds,
-    )
+    with_token_metadata_key_data(idempotent, key, |data| {
+        send_as(
+            program,
+            [metadata.into(), update_authority],
+            AUTHORIZED,
+            data,
+            signer_seeds,
+        )
+    })
 }
 
 #[inline(never)]

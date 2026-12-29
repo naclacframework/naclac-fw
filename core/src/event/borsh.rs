@@ -1,18 +1,44 @@
-//! Logs a Borsh-encoded event on the Solana runtime.
+//! Builds event frames as `tag ++ discriminator ++ borsh(event)`, on the stack up to
+//! `STACK_DATA_LEN` bytes and on the heap above it.
 
-use crate::prelude::borsh::{self, BorshSerialize};
+use crate::{
+    cpi::{borsh_len, with_data, STACK_DATA_LEN},
+    prelude::borsh::BorshSerialize,
+};
 
-/// Logs `discriminator ++ borsh(event)` as one field in a single heap allocation
-/// (Borsh has no compile-time size).
+#[cold]
+fn encode_failed() -> ! {
+    panic!("event serialization is infallible for all currently-supported field types")
+}
+
+/// Calls `send` with `tag ++ discriminator ++ borsh(event)`.
+pub fn with_frame<T: BorshSerialize, R>(
+    tag: &[u8],
+    discriminator: &[u8],
+    event: &T,
+    send: impl FnOnce(&[u8]) -> R,
+) -> R {
+    let payload_len = borsh_len(event).unwrap_or_else(|_| encode_failed());
+    let len = tag
+        .len()
+        .saturating_add(discriminator.len())
+        .saturating_add(payload_len);
+    with_data::<STACK_DATA_LEN, R>(
+        len,
+        |writer| {
+            writer.extend_from_slice(tag);
+            writer.extend_from_slice(discriminator);
+            writer.write_borsh(event, payload_len)
+        },
+        |frame| Ok(send(frame)),
+    )
+    .unwrap_or_else(|_| encode_failed())
+}
+
+/// Logs `discriminator ++ borsh(event)` as one data field.
+#[inline(never)]
 pub fn emit<T: BorshSerialize>(event: &T, discriminator: &[u8]) {
-    let payload_len = borsh::object_length(event).unwrap_or_else(|_| {
-        panic!("event serialization is infallible for all currently-supported field types")
+    with_frame(&[], discriminator, event, |frame| {
+        crate::prelude::sol_log_data(&[frame]);
     });
-    let mut data =
-        crate::prelude::Vec::with_capacity(discriminator.len().saturating_add(payload_len));
-    data.extend_from_slice(discriminator);
-    borsh::to_writer(&mut data, event).unwrap_or_else(|_| {
-        panic!("event serialization is infallible for all currently-supported field types")
-    });
-    crate::prelude::sol_log_data(&[&data]);
 }

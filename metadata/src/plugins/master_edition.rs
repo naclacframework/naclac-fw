@@ -25,16 +25,6 @@ pub struct MasterEditionData {
     pub uri: Option<crate::prelude::String>,
 }
 
-/// Maximum `name`/`uri` byte length `attach_master_edition_signed` accepts
-/// on `pinocchio` — no real protocol maximum exists on this plugin-level
-/// override, so this reuses the same cap agreed for the base `Asset`/
-/// `Collection` `name`/`uri` fields (`create_asset_signed`/
-/// `create_collection_signed`).
-#[cfg(feature = "pinocchio")]
-pub const MAX_MASTER_EDITION_NAME_LEN: usize = 32;
-#[cfg(feature = "pinocchio")]
-pub const MAX_MASTER_EDITION_URI_LEN: usize = 200;
-
 /// Attaches `MasterEdition` to a `Collection` via `add_collection_plugin`.
 pub fn attach_master_edition_signed(
     program: CpiHandle<'_>,
@@ -46,7 +36,7 @@ pub fn attach_master_edition_signed(
 ) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::new();
+        let mut data = crate::fixed_buf::DataBuf::new();
         data.push(3u8); // AddCollectionPluginV1 discriminator
         data.push(plugin_type::MASTER_EDITION);
         match max_supply {
@@ -67,19 +57,12 @@ pub fn attach_master_edition_signed(
             }
         }
         data.push(0u8); // init_authority: None
-        add_collection_plugin_signed(program, accounts, &data, signer_seeds)
+        add_collection_plugin_signed(program, accounts, data.as_slice(), signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        if name.is_some_and(|s| s.len() > MAX_MASTER_EDITION_NAME_LEN)
-            || uri.is_some_and(|s| s.len() > MAX_MASTER_EDITION_URI_LEN)
-        {
-            return Err(NaclacError::InvalidInstructionData.err(0));
-        }
-        let mut data = crate::fixed_buf::FixedBuf::<
-            { 3 + 5 + 5 + MAX_MASTER_EDITION_NAME_LEN + 5 + MAX_MASTER_EDITION_URI_LEN },
-        >::new();
+        let mut data = crate::fixed_buf::DataBuf::new();
         data.push(3u8); // AddCollectionPluginV1 discriminator
         data.push(plugin_type::MASTER_EDITION);
         match max_supply {

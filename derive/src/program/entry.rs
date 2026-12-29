@@ -98,18 +98,11 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
             };
             let mut __account_list =
                 naclac_lang::prelude::AccountList::<{ #mod_name::__NACLAC_LOOKUP_SLOTS }>::empty();
-            // SAFETY: these are the loader's own pointers, nothing is borrowed yet, and the list
-            // is read only while `__account_list` is in scope.
-            match unsafe { __account_list.get(input, num_accounts, ix_data_ptr.add(len)) } {
-                Ok(accounts) => __naclac_dispatch_to_u64(
-                    program_id,
-                    input,
-                    accounts,
-                    num_accounts,
-                    instruction_data,
-                ),
-                Err(error) => naclac_lang::prelude::program_result_to_u64(Err(error)),
-            }
+            // SAFETY: these are the loader's own pointers, nothing is borrowed yet, and the
+            // accounts are used only while `__account_list` is in scope.
+            let accounts =
+                unsafe { __account_list.get(input, num_accounts, ix_data_ptr.add(len)) };
+            __naclac_dispatch_to_u64(program_id, input, accounts, num_accounts, instruction_data)
         }
 
         #[cfg(all(not(feature = "no-entrypoint"), not(feature = "solana")))]
@@ -117,7 +110,7 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
         fn __naclac_dispatch_to_u64(
             program_id: &'static naclac_lang::prelude::Address,
             input: *mut u8,
-            accounts: *const naclac_lang::pinocchio::AccountView,
+            accounts: naclac_lang::prelude::AccountsRef,
             num_accounts: usize,
             instruction_data: &'static [u8],
         ) -> u64 {
@@ -199,10 +192,10 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
                 unsafe { &*(ix_data_ptr.add(len) as *const naclac_lang::prelude::Address) };
             let mut __account_list =
                 naclac_lang::prelude::AccountList::<{ #mod_name::__NACLAC_LOOKUP_SLOTS }>::empty();
-            // SAFETY: the caller passes the loader's own pointers, and the list is read only
-            // while `__account_list` is in scope.
+            // SAFETY: the caller passes the loader's own pointers, and the accounts are used
+            // only while `__account_list` is in scope.
             let accounts =
-                unsafe { __account_list.get(input, num_accounts, ix_data_ptr.add(len)) }?;
+                unsafe { __account_list.get(input, num_accounts, ix_data_ptr.add(len)) };
             process_instruction_inner(program_id, input, accounts, num_accounts, instruction_data)
         }
 
@@ -211,7 +204,7 @@ pub(super) fn program_tokens(parts: ProgramParts) -> TokenStream {
         fn process_instruction_inner(
             program_id: &'static naclac_lang::prelude::Address,
             input: *mut u8,
-            accounts: *const naclac_lang::pinocchio::AccountView,
+            accounts: naclac_lang::prelude::AccountsRef,
             num_accounts: usize,
             instruction_data: &'static [u8],
         ) -> naclac_lang::prelude::ProgramResult {

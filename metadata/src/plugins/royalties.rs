@@ -68,19 +68,6 @@ pub enum RuleSetArg<'a> {
     ProgramDenyList(&'a [Address]),
 }
 
-/// Maximum `creators` entries `attach_royalties_signed`/
-/// `attach_collection_royalties_signed` accept on `pinocchio` — no real
-/// protocol maximum exists, so this is a fixed cap sized for a stack buffer
-/// rather than a heap `Vec`.
-#[cfg(feature = "pinocchio")]
-pub const MAX_ROYALTY_CREATORS: usize = 16;
-
-/// Maximum `RuleSetArg::ProgramAllowList`/`ProgramDenyList` entries on
-/// `pinocchio` — same reasoning as `MAX_ROYALTY_CREATORS`, and the same
-/// shape (plain 32-byte addresses), so the same cap.
-#[cfg(feature = "pinocchio")]
-pub const MAX_RULE_SET_ADDRESSES: usize = 16;
-
 /// Attaches `Royalties` to an `Asset` via `add_plugin`.
 pub fn attach_royalties_signed(
     program: CpiHandle<'_>,
@@ -90,23 +77,19 @@ pub fn attach_royalties_signed(
     rule_set: RuleSetArg<'_>,
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
+    let mut data = crate::fixed_buf::DataBuf::new();
+    data.push(2u8); // AddPluginV1 discriminator
+    data.push(plugin_type::ROYALTIES);
+    encode_royalties_payload(&mut data, basis_points, creators, &rule_set);
+    data.push(0u8); // init_authority: None
+
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::new();
-        data.push(2u8); // AddPluginV1 discriminator
-        data.push(plugin_type::ROYALTIES);
-        encode_royalties_payload_owned(&mut data, basis_points, creators, &rule_set);
-        data.push(0u8); // init_authority: None
-        add_asset_plugin_signed(program, accounts, &data, signer_seeds)
+        add_asset_plugin_signed(program, accounts, data.as_slice(), signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let mut data = crate::fixed_buf::FixedBuf::<MAX_ROYALTIES_IX_LEN>::new();
-        data.push(2u8); // AddPluginV1 discriminator
-        data.push(plugin_type::ROYALTIES);
-        encode_royalties_payload(&mut data, basis_points, creators, &rule_set)?;
-        data.push(0u8); // init_authority: None
         add_asset_plugin_signed_pinocchio(program, accounts, data.as_slice(), signer_seeds)
     }
 }
@@ -120,35 +103,27 @@ pub fn attach_collection_royalties_signed(
     rule_set: RuleSetArg<'_>,
     signer_seeds: &[crate::prelude::CpiSigner<'_, '_>],
 ) -> Result<()> {
+    let mut data = crate::fixed_buf::DataBuf::new();
+    data.push(3u8); // AddCollectionPluginV1 discriminator
+    data.push(plugin_type::ROYALTIES);
+    encode_royalties_payload(&mut data, basis_points, creators, &rule_set);
+    data.push(0u8); // init_authority: None
+
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::new();
-        data.push(3u8); // AddCollectionPluginV1 discriminator
-        data.push(plugin_type::ROYALTIES);
-        encode_royalties_payload_owned(&mut data, basis_points, creators, &rule_set);
-        data.push(0u8); // init_authority: None
-        add_collection_plugin_signed(program, accounts, &data, signer_seeds)
+        add_collection_plugin_signed(program, accounts, data.as_slice(), signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        let mut data = crate::fixed_buf::FixedBuf::<MAX_ROYALTIES_IX_LEN>::new();
-        data.push(3u8); // AddCollectionPluginV1 discriminator
-        data.push(plugin_type::ROYALTIES);
-        encode_royalties_payload(&mut data, basis_points, creators, &rule_set)?;
-        data.push(0u8); // init_authority: None
         add_collection_plugin_signed_pinocchio(program, accounts, data.as_slice(), signer_seeds)
     }
 }
 
-/// `solana`-only mirror of `encode_royalties_payload`: same wire layout,
-/// written directly into a heap `Vec<u8>` instead of through the
-/// `pinocchio`-only `ByteSink`/`FixedBuf` machinery (unavailable on this
-/// backend), with no artificial cap on `creators`/rule-set address list
-/// length (no real protocol maximum exists).
-#[cfg(not(feature = "pinocchio"))]
-fn encode_royalties_payload_owned(
-    data: &mut crate::prelude::Vec<u8>,
+/// Writes `Royalties`' Borsh-encoded payload (everything after the
+/// `PluginType` tag) into `data`.
+fn encode_royalties_payload<S: crate::fixed_buf::ByteSink>(
+    data: &mut S,
     basis_points: u16,
     creators: &[RoyaltyCreator],
     rule_set: &RuleSetArg<'_>,
@@ -176,62 +151,6 @@ fn encode_royalties_payload_owned(
             }
         }
     }
-}
-
-/// Max total instruction data for `attach_royalties_signed`/
-/// `attach_collection_royalties_signed`: discriminator(1) + `PluginType`
-/// tag(1) + `basis_points`(2) + `creators` (4-byte count + up to
-/// `MAX_ROYALTY_CREATORS` × 33 bytes each) + `rule_set` (1-byte tag + up to
-/// a 4-byte count + `MAX_RULE_SET_ADDRESSES` × 32 bytes for the
-/// allow/deny-list variants) + trailing `init_authority: None`(1).
-#[cfg(feature = "pinocchio")]
-const MAX_ROYALTIES_IX_LEN: usize =
-    1 + 1 + 2 + (4 + MAX_ROYALTY_CREATORS * 33) + (1 + 4 + MAX_RULE_SET_ADDRESSES * 32) + 1;
-
-/// Writes `Royalties`' Borsh-encoded payload (everything after the
-/// `PluginType` tag) into `data`. Errors if `creators`/`rule_set`'s address
-/// list exceeds this crate's fixed caps (`MAX_ROYALTY_CREATORS`/
-/// `MAX_RULE_SET_ADDRESSES`) — no real protocol maximum exists.
-#[cfg(feature = "pinocchio")]
-fn encode_royalties_payload<S: crate::fixed_buf::ByteSink>(
-    data: &mut S,
-    basis_points: u16,
-    creators: &[RoyaltyCreator],
-    rule_set: &RuleSetArg<'_>,
-) -> Result<()> {
-    if creators.len() > MAX_ROYALTY_CREATORS {
-        return Err(NaclacError::InvalidInstructionData.err(0));
-    }
-    data.extend_from_slice(&basis_points.to_le_bytes());
-    data.extend_from_slice(&(creators.len() as u32).to_le_bytes());
-    for creator in creators {
-        data.extend_from_slice(creator.address.as_ref());
-        data.push(creator.percentage);
-    }
-    match rule_set {
-        RuleSetArg::None => data.push(0u8),
-        RuleSetArg::ProgramAllowList(list) => {
-            if list.len() > MAX_RULE_SET_ADDRESSES {
-                return Err(NaclacError::InvalidInstructionData.err(0));
-            }
-            data.push(1u8);
-            data.extend_from_slice(&(list.len() as u32).to_le_bytes());
-            for address in *list {
-                data.extend_from_slice(address.as_ref());
-            }
-        }
-        RuleSetArg::ProgramDenyList(list) => {
-            if list.len() > MAX_RULE_SET_ADDRESSES {
-                return Err(NaclacError::InvalidInstructionData.err(0));
-            }
-            data.push(2u8);
-            data.extend_from_slice(&(list.len() as u32).to_le_bytes());
-            for address in *list {
-                data.extend_from_slice(address.as_ref());
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Reads an `Asset`'s `Royalties` plugin, if attached.

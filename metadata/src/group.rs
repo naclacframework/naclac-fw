@@ -216,14 +216,6 @@ fn read_pubkey_span(data: &[u8], offset: usize) -> RecordList<'_, Address> {
 /// **signer** when `Some` here (verified: `AccountMeta::new_readonly(update_authority,
 /// true)`) — unlike every other optional-authority-reference field
 /// elsewhere in this crate, which are never required to co-sign.
-/// Maximum `name`/`uri` byte length `create_group_signed` accepts on
-/// `pinocchio` — same reasoning and cap as `asset::MAX_ASSET_NAME_LEN`/
-/// `asset::MAX_ASSET_URI_LEN`.
-#[cfg(feature = "pinocchio")]
-pub const MAX_GROUP_NAME_LEN: usize = 32;
-#[cfg(feature = "pinocchio")]
-pub const MAX_GROUP_URI_LEN: usize = 200;
-
 pub struct CreateGroupAccounts<'a> {
     pub group: CpiHandleMut<'a>,
     pub update_authority: Option<CpiHandle<'a>>,
@@ -262,7 +254,7 @@ pub fn create_group_signed(
 ) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::new();
+        let mut data = crate::fixed_buf::DataBuf::new();
         data.push(39u8); // CreateGroupV1 discriminator
         data.extend_from_slice(&(name.len() as u32).to_le_bytes());
         data.extend_from_slice(name.as_bytes());
@@ -270,7 +262,7 @@ pub fn create_group_signed(
         data.extend_from_slice(uri.as_bytes());
         data.extend_from_slice(&0u32.to_le_bytes()); // relationships: empty Vec
 
-        let accounts_meta = vec![
+        let accounts_meta = [
             solana_instruction::AccountMeta::new(accounts.group.address(), true),
             match &accounts.update_authority {
                 Some(a) => solana_instruction::AccountMeta::new_readonly(a.address(), true),
@@ -279,12 +271,6 @@ pub fn create_group_signed(
             solana_instruction::AccountMeta::new(accounts.payer.address(), true),
             solana_instruction::AccountMeta::new_readonly(accounts.system_program.address(), false),
         ];
-        let ix = solana_instruction::Instruction {
-            program_id: crate::ID,
-            accounts: accounts_meta,
-            data,
-        };
-
         let cpi_accounts = [
             CpiHandle::from(accounts.group),
             accounts.update_authority.unwrap_or(program),
@@ -292,17 +278,18 @@ pub fn create_group_signed(
             accounts.system_program,
             program,
         ];
-        crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+        crate::cpi::invoke_signed_parts(
+            &crate::ID,
+            &accounts_meta,
+            data.as_slice(),
+            &cpi_accounts,
+            signer_seeds,
+        )
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        if name.len() > MAX_GROUP_NAME_LEN || uri.len() > MAX_GROUP_URI_LEN {
-            return Err(NaclacError::InvalidInstructionData.err(0));
-        }
-        let mut data = crate::fixed_buf::FixedBuf::<
-            { 1 + 4 + MAX_GROUP_NAME_LEN + 4 + MAX_GROUP_URI_LEN + 4 },
-        >::new();
+        let mut data = crate::fixed_buf::DataBuf::new();
         data.push(39u8); // CreateGroupV1 discriminator
         data.extend_from_slice(&(name.len() as u32).to_le_bytes());
         data.extend_from_slice(name.as_bytes());
@@ -360,7 +347,7 @@ pub fn close_group_signed(
     #[cfg(not(feature = "pinocchio"))]
     {
         let data = [40u8]; // CloseGroupV1 discriminator, no args
-        let accounts_meta = vec![
+        let accounts_meta = [
             solana_instruction::AccountMeta::new(accounts.group.address(), false),
             solana_instruction::AccountMeta::new(accounts.payer.address(), true),
             match &accounts.authority {
@@ -368,19 +355,19 @@ pub fn close_group_signed(
                 None => solana_instruction::AccountMeta::new_readonly(crate::ID, false),
             },
         ];
-        let ix = solana_instruction::Instruction {
-            program_id: crate::ID,
-            accounts: accounts_meta,
-            data: data.to_vec(),
-        };
-
         let cpi_accounts = [
             CpiHandle::from(accounts.group),
             CpiHandle::from(accounts.payer),
             accounts.authority.unwrap_or(program),
             program,
         ];
-        crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+        crate::cpi::invoke_signed_parts(
+            &crate::ID,
+            &accounts_meta,
+            data.as_slice(),
+            &cpi_accounts,
+            signer_seeds,
+        )
     }
 
     #[cfg(feature = "pinocchio")]
@@ -430,7 +417,7 @@ pub fn update_group_signed(
 ) -> Result<()> {
     #[cfg(not(feature = "pinocchio"))]
     {
-        let mut data = crate::prelude::Vec::new();
+        let mut data = crate::fixed_buf::DataBuf::new();
         data.push(41u8); // UpdateGroupV1 discriminator
         match new_name {
             Some(s) => {
@@ -449,7 +436,7 @@ pub fn update_group_signed(
             None => data.push(0u8),
         }
 
-        let accounts_meta = vec![
+        let accounts_meta = [
             solana_instruction::AccountMeta::new(accounts.group.address(), false),
             solana_instruction::AccountMeta::new(accounts.payer.address(), true),
             match &accounts.authority {
@@ -462,12 +449,6 @@ pub fn update_group_signed(
             },
             solana_instruction::AccountMeta::new_readonly(accounts.system_program.address(), false),
         ];
-        let ix = solana_instruction::Instruction {
-            program_id: crate::ID,
-            accounts: accounts_meta,
-            data,
-        };
-
         let cpi_accounts = [
             CpiHandle::from(accounts.group),
             CpiHandle::from(accounts.payer),
@@ -476,19 +457,18 @@ pub fn update_group_signed(
             accounts.system_program,
             program,
         ];
-        crate::cpi::invoke_signed(&ix, &cpi_accounts, signer_seeds)
+        crate::cpi::invoke_signed_parts(
+            &crate::ID,
+            &accounts_meta,
+            data.as_slice(),
+            &cpi_accounts,
+            signer_seeds,
+        )
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        if new_name.is_some_and(|s| s.len() > MAX_GROUP_NAME_LEN)
-            || new_uri.is_some_and(|s| s.len() > MAX_GROUP_URI_LEN)
-        {
-            return Err(NaclacError::InvalidInstructionData.err(0));
-        }
-        let mut data = crate::fixed_buf::FixedBuf::<
-            { 1 + 5 + MAX_GROUP_NAME_LEN + 5 + MAX_GROUP_URI_LEN },
-        >::new();
+        let mut data = crate::fixed_buf::DataBuf::new();
         data.push(41u8); // UpdateGroupV1 discriminator
         match new_name {
             Some(s) => {

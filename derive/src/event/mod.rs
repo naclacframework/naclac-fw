@@ -167,16 +167,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         #borsh_cfg
         impl naclac_lang::prelude::EventCpiPayload for #struct_name {
             fn with_cpi_payload<R>(&self, tag: &[u8], send: impl FnOnce(&[u8]) -> R) -> R {
-                let discriminator: &[u8] = #disc_tokens;
-                let mut __buf = naclac_lang::prelude::Vec::<u8>::with_capacity(
-                    tag.len() + discriminator.len() + 64,
-                );
-                __buf.extend_from_slice(tag);
-                __buf.extend_from_slice(discriminator);
-                naclac_lang::prelude::BorshSerialize::serialize(self, &mut __buf).unwrap_or_else(|_| {
-                    panic!("event serialization is infallible for all currently-supported field types")
-                });
-                send(&__buf)
+                naclac_lang::event::with_event_frame(tag, #disc_tokens, self, send)
             }
         }
 
@@ -189,14 +180,21 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         #wincode_cfg
         impl #struct_name {
             pub fn emit(&self) {
-                naclac_lang::event::emit_event(self, #disc_tokens);
+                naclac_lang::event::emit_event::<
+                    { naclac_lang::event::frame_len::<#struct_name>() },
+                    _,
+                >(self, #disc_tokens);
             }
         }
 
         #wincode_cfg
         impl naclac_lang::prelude::EventCpiPayload for #struct_name {
             fn with_cpi_payload<R>(&self, tag: &[u8], send: impl FnOnce(&[u8]) -> R) -> R {
-                naclac_lang::event::with_event_frame(tag, #disc_tokens, self, send)
+                naclac_lang::event::with_event_frame::<
+                    { naclac_lang::event::frame_len::<#struct_name>() },
+                    _,
+                    _,
+                >(tag, #disc_tokens, self, send)
             }
         }
 
