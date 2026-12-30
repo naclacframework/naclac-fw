@@ -125,7 +125,7 @@ impl<const N: usize> crate::borsh::io::Write for DataBuf<N> {
 #[cfg(feature = "wincode")]
 impl<const N: usize> crate::wincode::io::Writer for DataBuf<N> {
     #[inline(always)]
-    fn write(&mut self, src: &[u8]) -> crate::wincode::WriteResult<()> {
+    fn write(&mut self, src: &[u8]) -> crate::wincode::io::WriteResult<()> {
         self.extend_from_slice(src);
         Ok(())
     }
@@ -199,7 +199,7 @@ where
             .map_err(|_| crate::error::NaclacError::SerializationFailed)?;
         let len = N.wrapping_sub(left);
         // SAFETY: the parts were written in order from the first slot, leaving the last `left`.
-        let data = unsafe { core::slice::from_raw_parts(slots.as_ptr().cast(), len) };
+        let data = unsafe { core::slice::from_raw_parts(slots.as_ptr().cast::<u8>(), len) };
         return send(data);
     }
     with_data::<N, R>(
