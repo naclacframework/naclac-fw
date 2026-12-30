@@ -20,7 +20,9 @@ pub fn emit_event<T: crate::borsh::BorshSerialize>(event: &T, discriminator: &[u
 }
 
 /// Calls `send` with `tag`, `discriminator`, and Borsh-encoded `event` as one contiguous slice.
+/// It takes `STACK_DATA_LEN` bytes of the caller's own stack frame.
 #[cfg(feature = "borsh")]
+#[inline(always)]
 pub fn with_event_frame<T: crate::borsh::BorshSerialize, R>(
     tag: &[u8],
     discriminator: &[u8],
@@ -45,6 +47,7 @@ where
 /// Calls `send` with `tag`, `discriminator`, and Wincode-encoded `event` as one contiguous slice;
 /// `N` is the event's [`frame_len`].
 #[cfg(feature = "wincode")]
+#[inline(always)]
 pub fn with_event_frame<const N: usize, T, R>(
     tag: &[u8],
     discriminator: &[u8],

@@ -1,7 +1,28 @@
-//! Miri tests for `src/cpi`: the heap buffer's raw allocation and the casts of signer slices to
-//! the runtime's own layout.
+//! Miri tests for `src/cpi`: the data buffer's raw copies, the heap buffer's raw allocation and
+//! the casts of signer slices to the runtime's own layout.
 
-use crate::cpi::{CpiHeapBuffer, CpiSigner, SignerSeeds};
+use crate::cpi::{CpiHeapBuffer, CpiSigner, DataBuf, SignerSeeds};
+
+#[test]
+fn a_data_buffer_reads_back_only_the_bytes_appended_on_the_stack_and_the_heap() {
+    let mut data = DataBuf::<4>::new();
+    assert!(data.as_slice().is_empty());
+    data.push(1);
+    data.extend_from_slice(&[2, 3]);
+    assert!(data.as_slice() == [1, 2, 3]);
+    data.extend_from_slice(&[4, 5]);
+    data.push(6);
+    assert!(data.as_slice() == [1, 2, 3, 4, 5, 6]);
+}
+
+#[cfg(feature = "wincode")]
+#[test]
+fn a_fixed_size_value_reads_back_only_the_slots_written() {
+    let seen = crate::cpi::with_wincode_data::<16, _, _>(&[7], &[8], &0x0102u16, |data| {
+        Ok(data == [7, 8, 2, 1])
+    });
+    assert!(seen.is_ok_and(|same| same));
+}
 
 #[test]
 fn a_heap_buffer_filled_byte_by_byte_reads_back_and_frees() {

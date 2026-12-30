@@ -12,7 +12,7 @@
 //! `DataBuf` is for data carrying caller-supplied text, lists or bytes: it is on the stack up
 //! to [`STACK_DATA_LEN`] bytes and moves to the heap above it.
 
-use {crate::prelude::Vec, core::mem::MaybeUninit, naclac_core::cpi::STACK_DATA_LEN};
+use {core::mem::MaybeUninit, naclac_core::cpi::STACK_DATA_LEN};
 
 /// What the shared `encode_*` helpers write into.
 pub(crate) trait ByteSink {
@@ -47,52 +47,27 @@ impl<const N: usize> ByteSink for FixedBuf<N> {
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
         let end = self.len + bytes.len();
-        for (slot, byte) in self.buf[self.len..end].iter_mut().zip(bytes) {
-            slot.write(*byte);
+        let slots = &mut self.buf[self.len..end];
+        // SAFETY: `slots` has the length of `bytes`, and is borrowed mutably, so the two
+        // cannot overlap.
+        unsafe {
+            core::ptr::copy_nonoverlapping(bytes.as_ptr(), slots.as_mut_ptr().cast(), slots.len());
         }
         self.len = end;
     }
 }
 
-pub(crate) struct DataBuf {
-    stack: FixedBuf<STACK_DATA_LEN>,
-    /// Holds all the bytes once they no longer fit `stack`, and is empty before that.
-    heap: Vec<u8>,
-}
-
-impl DataBuf {
-    pub(crate) fn new() -> Self {
-        Self {
-            stack: FixedBuf::new(),
-            heap: Vec::new(),
-        }
-    }
-
-    pub(crate) fn as_slice(&self) -> &[u8] {
-        if self.heap.is_empty() {
-            self.stack.as_slice()
-        } else {
-            &self.heap
-        }
-    }
-}
+pub(crate) type DataBuf = naclac_core::cpi::DataBuf<STACK_DATA_LEN>;
 
 impl ByteSink for DataBuf {
+    #[inline(always)]
     fn push(&mut self, byte: u8) {
-        self.extend_from_slice(&[byte]);
+        naclac_core::cpi::DataBuf::push(self, byte);
     }
 
+    #[inline(always)]
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        if self.heap.is_empty() {
-            if bytes.len() <= STACK_DATA_LEN - self.stack.len {
-                self.stack.extend_from_slice(bytes);
-                return;
-            }
-            self.heap
-                .reserve(self.stack.len.saturating_add(bytes.len()));
-            self.heap.extend_from_slice(self.stack.as_slice());
-        }
-        self.heap.extend_from_slice(bytes);
+        naclac_core::cpi::DataBuf::extend_from_slice(self, bytes);
     }
 }
 

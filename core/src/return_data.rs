@@ -92,20 +92,17 @@ fn encode_failed() -> ! {
 
 /// Passes `prefix`, then the Borsh encoding of `value`, to `send`.
 #[cfg(feature = "borsh")]
+#[inline(never)]
 fn send_borsh<T, R>(prefix: &[u8], value: &T, send: impl FnOnce(&[u8]) -> R) -> R
 where
     T: crate::borsh::BorshSerialize,
 {
-    let value_len = crate::cpi::borsh_len(value).unwrap_or_else(|_| encode_failed());
-    crate::cpi::with_data::<RETURN_DATA_LIMIT, R>(
-        prefix.len().saturating_add(value_len),
-        |writer| {
-            writer.extend_from_slice(prefix);
-            writer.write_borsh(value, value_len)
-        },
-        |data| Ok(send(data)),
-    )
-    .unwrap_or_else(|_| encode_failed())
+    let mut data = crate::cpi::DataBuf::<RETURN_DATA_LIMIT>::new();
+    data.extend_from_slice(prefix);
+    if data.write_borsh(value).is_err() {
+        encode_failed()
+    }
+    send(data.as_slice())
 }
 
 #[cfg(feature = "wincode")]
@@ -132,20 +129,14 @@ impl<T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>> Nac
 
 /// Passes `prefix`, then the wincode encoding of `value`, to `send`.
 #[cfg(feature = "wincode")]
+#[inline(never)]
 fn send_wincode<T, R>(prefix: &[u8], value: &T, send: impl FnOnce(&[u8]) -> R) -> R
 where
     T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>,
 {
-    let value_len = crate::cpi::wincode_len(value).unwrap_or_else(|_| encode_failed());
-    crate::cpi::with_data::<RETURN_DATA_LIMIT, R>(
-        prefix.len().saturating_add(value_len),
-        |writer| {
-            writer.extend_from_slice(prefix);
-            writer.write_wincode(value, value_len)
-        },
-        |data| Ok(send(data)),
-    )
-    .unwrap_or_else(|_| encode_failed())
+    let send = |data: &[u8]| Ok(send(data));
+    crate::cpi::with_wincode_data::<RETURN_DATA_LIMIT, T, R>(&[], prefix, value, send)
+        .unwrap_or_else(|_| encode_failed())
 }
 
 #[cfg(all(

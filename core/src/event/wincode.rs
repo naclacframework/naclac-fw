@@ -2,7 +2,7 @@
 //! the reserved length and on the heap otherwise.
 
 use crate::{
-    cpi::{wincode_len, wincode_stack_len, with_data},
+    cpi::{wincode_stack_len, with_wincode_data},
     prelude::wincode::SchemaWrite,
     wincode_config::Config,
 };
@@ -30,27 +30,15 @@ pub fn emit<const N: usize, T: SchemaWrite<Config, Src = T>>(event: &T, discrimi
 
 /// Calls `send` with `tag ++ discriminator ++ wincode(event)`. Panics with a static message on
 /// failure so `WriteError: Debug` does not pull formatting machinery into the program.
+#[inline(always)]
 pub fn with_frame<const N: usize, T: SchemaWrite<Config, Src = T>, R>(
     tag: &[u8],
     discriminator: &[u8],
     event: &T,
     send: impl FnOnce(&[u8]) -> R,
 ) -> R {
-    let payload_len = wincode_len(event).unwrap_or_else(|_| encode_failed());
-    let len = tag
-        .len()
-        .saturating_add(discriminator.len())
-        .saturating_add(payload_len);
-    with_data::<N, R>(
-        len,
-        |writer| {
-            writer.extend_from_slice(tag);
-            writer.extend_from_slice(discriminator);
-            writer.write_wincode(event, payload_len)
-        },
-        |frame| Ok(send(frame)),
-    )
-    .unwrap_or_else(|_| encode_failed())
+    with_wincode_data::<N, T, R>(tag, discriminator, event, |frame| Ok(send(frame)))
+        .unwrap_or_else(|_| encode_failed())
 }
 
 #[cfg(test)]

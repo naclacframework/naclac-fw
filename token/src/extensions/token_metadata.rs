@@ -9,7 +9,7 @@ use {
         Token2022Program,
     },
     crate::{
-        cpi::{with_data, DataWriter, STACK_DATA_LEN},
+        cpi::{with_data, DataBuf, STACK_DATA_LEN},
         prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, Result},
         token::invoke::Role,
     },
@@ -43,7 +43,7 @@ pub(crate) const TOKEN_METADATA_ROLES: [Role; 4] = [
 pub(crate) const TOKEN_METADATA_EMIT_ROLES: [Role; 1] = [Role::Readonly];
 
 /// Appends `text` as Borsh writes a string: its length as a `u32`, then its bytes.
-fn push_string(data: &mut DataWriter<'_>, text: &str) {
+fn push_string(data: &mut DataBuf<STACK_DATA_LEN>, text: &str) {
     data.extend_from_slice(&(text.len() as u32).to_le_bytes());
     data.extend_from_slice(text.as_bytes());
 }
@@ -56,7 +56,6 @@ pub(crate) fn with_token_metadata_setup_data<R>(
     send: impl FnOnce(&[u8]) -> Result<R>,
 ) -> Result<R> {
     with_data::<STACK_DATA_LEN, R>(
-        8 + 12 + name.len() + symbol.len() + uri.len(),
         |data| {
             data.extend_from_slice(&INITIALIZE);
             push_string(data, name);
@@ -81,9 +80,7 @@ pub(crate) fn with_token_metadata_field_data<R>(
         Field::Uri => (2, None),
         Field::Key(key) => (3, Some(key)),
     };
-    let key_len = key.map_or(0, |key| 4 + key.len());
     with_data::<STACK_DATA_LEN, R>(
-        8 + 1 + key_len + 4 + value.len(),
         |data| {
             data.extend_from_slice(&UPDATE_FIELD);
             data.push(number);
@@ -104,7 +101,6 @@ pub(crate) fn with_token_metadata_key_data<R>(
     send: impl FnOnce(&[u8]) -> Result<R>,
 ) -> Result<R> {
     with_data::<STACK_DATA_LEN, R>(
-        8 + 1 + 4 + key.len(),
         |data| {
             data.extend_from_slice(&REMOVE_KEY);
             data.push(u8::from(idempotent));

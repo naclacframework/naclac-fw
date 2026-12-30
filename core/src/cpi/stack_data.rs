@@ -1,32 +1,34 @@
-//! `with_data`: bytes whose length is known only at run time, on the stack when they fit and
-//! on the heap otherwise.
+//! `DataBuf`: bytes built at run time, on the stack when they fit and on the heap otherwise,
+//! and the functions that pass instruction data and event frames built this way to a closure.
 
 use {
-    crate::{
-        error::NaclacError,
-        prelude::{Result, Vec},
-    },
+    crate::prelude::{Result, Vec},
     core::mem::MaybeUninit,
 };
 
 /// Stack room for CPI instruction data and event frames of a length not known when compiling.
 pub const STACK_DATA_LEN: usize = 3072;
 
-/// Writes into exactly as many bytes as were asked for. Writing past them, or leaving any
-/// unwritten, is an error.
-pub struct DataWriter<'a> {
-    slots: &'a mut [MaybeUninit<u8>],
-    len: usize,
-    overflowed: bool,
+/// The longest stack room that may be part of the calling function's own frame.
+#[cfg(feature = "wincode")]
+const INLINE_DATA_LEN: usize = 1024;
+
+/// Bytes appended one after another: on the stack while they number at most `N`, and all of
+/// them on the heap above that. Only the bytes appended are ever written.
+pub struct DataBuf<const N: usize> {
+    stack: [MaybeUninit<u8>; N],
+    stack_len: usize,
+    /// Every byte once they no longer fit `stack`, and empty before that.
+    heap: Vec<u8>,
 }
 
-impl<'a> DataWriter<'a> {
+impl<const N: usize> DataBuf<N> {
     #[inline(always)]
-    fn new(slots: &'a mut [MaybeUninit<u8>]) -> Self {
+    pub const fn new() -> Self {
         Self {
-            slots,
-            len: 0,
-            overflowed: false,
+            stack: [const { MaybeUninit::uninit() }; N],
+            stack_len: 0,
+            heap: Vec::new(),
         }
     }
 
@@ -37,117 +39,119 @@ impl<'a> DataWriter<'a> {
 
     #[inline(always)]
     pub fn extend_from_slice(&mut self, src: &[u8]) {
-        let end = self.len.checked_add(src.len());
-        let Some((end, slots)) =
-            end.and_then(|end| Some((end, self.slots.get_mut(self.len..end)?)))
-        else {
-            self.overflowed = true;
-            return;
-        };
-        for (slot, byte) in slots.iter_mut().zip(src) {
-            slot.write(*byte);
+        // `stack_len` is at most `N`.
+        if !self.heap.is_empty() || src.len() > N.wrapping_sub(self.stack_len) {
+            return self.extend_heap(src);
         }
-        self.len = end;
+        // SAFETY: `src` fits between `stack_len` and `N`, and cannot overlap `stack`, which is
+        // borrowed mutably.
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                src.as_ptr(),
+                self.stack.as_mut_ptr().cast::<u8>().add(self.stack_len),
+                src.len(),
+            );
+        }
+        self.stack_len = self.stack_len.wrapping_add(src.len());
     }
 
-    /// Passes the next `len` bytes, zeroed, to `write`.
+    #[cold]
+    #[inline(never)]
+    fn extend_heap(&mut self, src: &[u8]) {
+        if self.heap.is_empty() {
+            let mut heap = Vec::with_capacity(self.stack_len.saturating_add(src.len()));
+            heap.extend_from_slice(self.as_slice());
+            self.heap = heap;
+        }
+        self.heap.extend_from_slice(src);
+    }
+
     #[inline(always)]
-    pub fn fill(&mut self, len: usize, write: impl FnOnce(&mut [u8]) -> Result<()>) -> Result<()> {
-        let end = self.len.checked_add(len);
-        let (end, slots) = end
-            .and_then(|end| Some((end, self.slots.get_mut(self.len..end)?)))
-            .ok_or(NaclacError::SerializationFailed)?;
-        for slot in slots.iter_mut() {
-            slot.write(0);
+    pub fn as_slice(&self) -> &[u8] {
+        if !self.heap.is_empty() {
+            return &self.heap;
         }
-        // SAFETY: every byte of `slots` was just written.
-        let bytes = unsafe {
-            core::slice::from_raw_parts_mut(slots.as_mut_ptr().cast::<u8>(), slots.len())
-        };
-        write(bytes)?;
-        self.len = end;
-        Ok(())
+        // SAFETY: `stack_len` only advances over written bytes.
+        unsafe { core::slice::from_raw_parts(self.stack.as_ptr().cast(), self.stack_len) }
     }
 
-    /// Writes the Borsh encoding of `value`, which is `len` bytes.
+    /// Appends the Borsh encoding of `value`.
     #[cfg(feature = "borsh")]
     #[inline(always)]
-    pub fn write_borsh<T: crate::borsh::BorshSerialize>(
-        &mut self,
-        value: &T,
-        len: usize,
-    ) -> Result<()> {
-        self.fill(len, |bytes| {
-            crate::borsh::to_writer(bytes, value)
-                .map_err(|_| NaclacError::SerializationFailed.into())
-        })
+    pub fn write_borsh<T: crate::borsh::BorshSerialize>(&mut self, value: &T) -> Result<()> {
+        value
+            .serialize(self)
+            .map_err(|_| crate::error::NaclacError::SerializationFailed.into())
     }
 
-    /// Writes the wincode encoding of `value`, which is `len` bytes.
+    /// Appends the wincode encoding of `value`.
     #[cfg(feature = "wincode")]
     #[inline(always)]
-    pub fn write_wincode<T>(&mut self, value: &T, len: usize) -> Result<()>
+    pub fn write_wincode<T>(&mut self, value: &T) -> Result<()>
     where
         T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>,
     {
-        self.fill(len, |bytes| {
-            crate::wincode::config::serialize_into(bytes, value, crate::wincode_config::CONFIG)
-                .map_err(|_| NaclacError::SerializationFailed.into())
-        })
+        crate::wincode::config::serialize_into(self, value, crate::wincode_config::CONFIG)
+            .map_err(|_| crate::error::NaclacError::SerializationFailed.into())
+    }
+}
+
+impl<const N: usize> Default for DataBuf<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(feature = "borsh")]
+impl<const N: usize> crate::borsh::io::Write for DataBuf<N> {
+    #[inline(always)]
+    fn write(&mut self, src: &[u8]) -> crate::borsh::io::Result<usize> {
+        self.extend_from_slice(src);
+        Ok(src.len())
     }
 
     #[inline(always)]
-    fn finish(self) -> Result<&'a [u8]> {
-        if self.overflowed || self.len != self.slots.len() {
-            return Err(NaclacError::SerializationFailed.into());
-        }
-        // SAFETY: `len` only advances over written bytes, and it equals the slice's length.
-        Ok(unsafe { core::slice::from_raw_parts(self.slots.as_ptr().cast::<u8>(), self.len) })
+    fn write_all(&mut self, src: &[u8]) -> crate::borsh::io::Result<()> {
+        self.extend_from_slice(src);
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn flush(&mut self) -> crate::borsh::io::Result<()> {
+        Ok(())
     }
 }
 
-/// Has `write` fill `len` bytes and passes them to `send`. The bytes are on the stack when
-/// `len` is at most `N`, and on the heap otherwise.
+#[cfg(feature = "wincode")]
+impl<const N: usize> crate::wincode::io::Writer for DataBuf<N> {
+    #[inline(always)]
+    fn write(&mut self, src: &[u8]) -> crate::wincode::WriteResult<()> {
+        self.extend_from_slice(src);
+        Ok(())
+    }
+}
+
+/// Has `write` fill a [`DataBuf`] and passes its bytes to `send`, in a stack frame of its own.
 #[inline(never)]
 pub fn with_data<const N: usize, R>(
-    len: usize,
-    write: impl FnOnce(&mut DataWriter<'_>) -> Result<()>,
+    write: impl FnOnce(&mut DataBuf<N>) -> Result<()>,
     send: impl FnOnce(&[u8]) -> Result<R>,
 ) -> Result<R> {
-    let mut stack = [const { MaybeUninit::<u8>::uninit() }; N];
-    let mut heap: Vec<u8> = Vec::new();
-    let slots = match stack.get_mut(..len) {
-        Some(slots) => slots,
-        None => {
-            heap.reserve_exact(len);
-            heap.spare_capacity_mut()
-                .get_mut(..len)
-                .ok_or(NaclacError::SerializationFailed)?
-        }
-    };
-    let mut writer = DataWriter::new(slots);
-    write(&mut writer)?;
-    send(writer.finish()?)
+    let mut data = DataBuf::new();
+    write(&mut data)?;
+    send(data.as_slice())
 }
 
-/// The length of the Borsh encoding of `value`.
-#[cfg(feature = "borsh")]
-#[inline(always)]
-pub fn borsh_len<T: crate::borsh::BorshSerialize>(value: &T) -> Result<usize> {
-    crate::borsh::object_length(value).map_err(|_| NaclacError::SerializationFailed.into())
-}
-
-/// The length of the wincode encoding of `value`.
+/// The length of every `T`'s wincode encoding, or `None` if it depends on the value.
 #[cfg(feature = "wincode")]
-#[inline(always)]
-pub fn wincode_len<T>(value: &T) -> Result<usize>
+const fn fixed_wincode_len<T>() -> Option<usize>
 where
     T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>,
 {
-    crate::wincode::config::serialized_size(value, crate::wincode_config::CONFIG)
-        .ok()
-        .and_then(|len| usize::try_from(len).ok())
-        .ok_or_else(|| NaclacError::SerializationFailed.into())
+    match <T as crate::wincode::SchemaWrite<crate::wincode_config::Config>>::TYPE_META {
+        crate::wincode::TypeMeta::Static { size, .. } => Some(size),
+        _ => None,
+    }
 }
 
 /// The stack room for `prefix` bytes then the wincode encoding of a `T`: exactly enough for a
@@ -157,14 +161,75 @@ pub const fn wincode_stack_len<T>(prefix: usize) -> usize
 where
     T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>,
 {
-    match <T as crate::wincode::SchemaWrite<crate::wincode_config::Config>>::TYPE_META {
-        crate::wincode::TypeMeta::Static { size, .. }
-            if size <= STACK_DATA_LEN.saturating_sub(prefix) =>
-        {
-            size.saturating_add(prefix)
-        }
+    match fixed_wincode_len::<T>() {
+        Some(size) if size <= STACK_DATA_LEN.saturating_sub(prefix) => size.saturating_add(prefix),
         _ => STACK_DATA_LEN,
     }
+}
+
+/// True when a `T` always fits `room` bytes, and `room` may be in the caller's own frame.
+#[cfg(feature = "wincode")]
+const fn is_inline<T>(room: usize) -> bool
+where
+    T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>,
+{
+    match fixed_wincode_len::<T>() {
+        Some(size) => size <= room && room <= INLINE_DATA_LEN,
+        None => false,
+    }
+}
+
+/// Passes `tag`, `discriminator`, then the wincode encoding of `value`, to `send` as one slice.
+/// `N` is the [`wincode_stack_len`] of `T` and the two prefixes. It fails if the prefixes do
+/// not fit in `N` beside a fixed-size `T`.
+#[cfg(feature = "wincode")]
+#[inline(always)]
+pub fn with_wincode_data<const N: usize, T, R>(
+    tag: &[u8],
+    discriminator: &[u8],
+    value: &T,
+    send: impl FnOnce(&[u8]) -> Result<R>,
+) -> Result<R>
+where
+    T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>,
+{
+    if const { is_inline::<T>(N) } {
+        let mut slots = [const { MaybeUninit::<u8>::uninit() }; N];
+        let left = write_wincode_parts(&mut slots, tag, discriminator, value)
+            .map_err(|_| crate::error::NaclacError::SerializationFailed)?;
+        let len = N.wrapping_sub(left);
+        // SAFETY: the parts were written in order from the first slot, leaving the last `left`.
+        let data = unsafe { core::slice::from_raw_parts(slots.as_ptr().cast(), len) };
+        return send(data);
+    }
+    with_data::<N, R>(
+        |data| {
+            data.extend_from_slice(tag);
+            data.extend_from_slice(discriminator);
+            data.write_wincode(value)
+        },
+        send,
+    )
+}
+
+/// Writes the parts from the first of `slots` on, and returns how many slots are left.
+#[cfg(feature = "wincode")]
+#[inline(always)]
+fn write_wincode_parts<T>(
+    mut slots: &mut [MaybeUninit<u8>],
+    tag: &[u8],
+    discriminator: &[u8],
+    value: &T,
+) -> crate::wincode::WriteResult<usize>
+where
+    T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>,
+{
+    use crate::wincode::io::Writer;
+
+    slots.write(tag)?;
+    slots.write(discriminator)?;
+    crate::wincode::config::serialize_into(&mut slots, value, crate::wincode_config::CONFIG)?;
+    Ok(slots.len())
 }
 
 #[cfg(test)]

@@ -166,6 +166,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
         #borsh_cfg
         impl naclac_lang::prelude::EventCpiPayload for #struct_name {
+            #[inline(never)]
             fn with_cpi_payload<R>(&self, tag: &[u8], send: impl FnOnce(&[u8]) -> R) -> R {
                 naclac_lang::event::with_event_frame(tag, #disc_tokens, self, send)
             }

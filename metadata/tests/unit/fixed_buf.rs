@@ -2,25 +2,25 @@
 
 use super::*;
 
-#[test]
-fn data_buf_keeps_bytes_on_the_stack_up_to_its_room() {
-    let mut data = DataBuf::new();
-    data.push(7);
-    data.extend_from_slice(&[1u8; STACK_DATA_LEN - 1]);
-    assert!(data.heap.is_empty());
-    assert_eq!(data.as_slice().len(), STACK_DATA_LEN);
-    assert_eq!(data.as_slice()[0], 7);
-    assert_eq!(data.as_slice()[STACK_DATA_LEN - 1], 1);
+fn write_pieces(sink: &mut impl ByteSink) {
+    sink.push(7);
+    sink.extend_from_slice(&[]);
+    sink.extend_from_slice(&[1, 2, 3]);
 }
 
 #[test]
-fn data_buf_moves_every_byte_to_the_heap_above_its_room() {
+fn both_buffers_hold_the_pieces_in_order() {
+    let mut fixed = FixedBuf::<4>::new();
+    write_pieces(&mut fixed);
+    assert_eq!(fixed.as_slice(), [7, 1, 2, 3]);
+
     let mut data = DataBuf::new();
-    data.push(7);
-    data.extend_from_slice(&[1u8; STACK_DATA_LEN]);
-    data.push(9);
-    let mut expected = [1u8; STACK_DATA_LEN + 2];
-    expected[0] = 7;
-    expected[STACK_DATA_LEN + 1] = 9;
-    assert_eq!(data.as_slice(), &expected[..]);
+    write_pieces(&mut data);
+    assert_eq!(data.as_slice(), [7, 1, 2, 3]);
+}
+
+#[test]
+#[should_panic]
+fn a_fixed_buffer_refuses_a_byte_past_its_end() {
+    write_pieces(&mut FixedBuf::<3>::new());
 }

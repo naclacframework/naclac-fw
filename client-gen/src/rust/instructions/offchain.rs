@@ -28,7 +28,7 @@ pub fn generate_offchain_ix(ix: &IdlInstruction, idl: &Idl) -> String {
             offchain_content.push_str(&super::super::render_docs(&acc.docs, "    "));
             if let Some(remaining) = &acc.remaining {
                 offchain_content.push_str(&format!(
-                    "    /// At most {} accounts.{}{}\n    pub {}: Vec<naclac_client::AccountMeta>,\n",
+                    "    /// At most {} accounts.{}{}\n    pub {}: naclac_client::Vec<naclac_client::AccountMeta>,\n",
                     remaining.max,
                     if acc.writable { " Each is sent writable." } else { "" },
                     if acc.signer { " Each is sent as a signer." } else { "" },
@@ -245,7 +245,7 @@ mod tests {
             { "name": "bets", "writable": true, "remaining": { "max": 61 } }
         ]));
         assert!(
-            code.contains("pub bets: Vec<naclac_client::AccountMeta>,"),
+            code.contains("pub bets: naclac_client::Vec<naclac_client::AccountMeta>,"),
             "{code}"
         );
         assert!(

@@ -2,7 +2,7 @@
 //! `STACK_DATA_LEN` bytes and on the heap above it.
 
 use crate::{
-    cpi::{borsh_len, with_data, STACK_DATA_LEN},
+    cpi::{DataBuf, STACK_DATA_LEN},
     prelude::borsh::BorshSerialize,
 };
 
@@ -11,28 +11,22 @@ fn encode_failed() -> ! {
     panic!("event serialization is infallible for all currently-supported field types")
 }
 
-/// Calls `send` with `tag ++ discriminator ++ borsh(event)`.
+/// Calls `send` with `tag ++ discriminator ++ borsh(event)`. The frame is in the caller's own
+/// stack frame, which must have room for it.
+#[inline(always)]
 pub fn with_frame<T: BorshSerialize, R>(
     tag: &[u8],
     discriminator: &[u8],
     event: &T,
     send: impl FnOnce(&[u8]) -> R,
 ) -> R {
-    let payload_len = borsh_len(event).unwrap_or_else(|_| encode_failed());
-    let len = tag
-        .len()
-        .saturating_add(discriminator.len())
-        .saturating_add(payload_len);
-    with_data::<STACK_DATA_LEN, R>(
-        len,
-        |writer| {
-            writer.extend_from_slice(tag);
-            writer.extend_from_slice(discriminator);
-            writer.write_borsh(event, payload_len)
-        },
-        |frame| Ok(send(frame)),
-    )
-    .unwrap_or_else(|_| encode_failed())
+    let mut frame = DataBuf::<STACK_DATA_LEN>::new();
+    frame.extend_from_slice(tag);
+    frame.extend_from_slice(discriminator);
+    if frame.write_borsh(event).is_err() {
+        encode_failed()
+    }
+    send(frame.as_slice())
 }
 
 /// Logs `discriminator ++ borsh(event)` as one data field.

@@ -14,8 +14,15 @@ fn cpi_bound_expr(declared: usize, listed: u64) -> String {
 
 /// The statements that build a call's instruction data and pass it to the `send` closure in
 /// scope. Data of a fixed size is on the stack. Data whose length is known only at run time is
-/// on the stack up to `STACK_DATA_LEN` bytes and on the heap above.
-fn data_code(ix: &IdlInstruction, idl: &Idl, ix_camel: &str, disc_str: &str) -> String {
+/// on the stack up to `STACK_DATA_LEN` bytes and on the heap above. `with_borsh` is false for
+/// the pinocchio runtime, which has no Borsh layout.
+fn data_code(
+    ix: &IdlInstruction,
+    idl: &Idl,
+    ix_camel: &str,
+    disc_str: &str,
+    with_borsh: bool,
+) -> String {
     const CPI: &str = "crate::sdk_core_cpi::cpi";
     if ix.args.is_empty() {
         return format!("            send(&[{disc_str}])\n");
@@ -23,18 +30,13 @@ fn data_code(ix: &IdlInstruction, idl: &Idl, ix_camel: &str, disc_str: &str) -> 
     let disc_len = ix.discriminator.len();
     let encoded = crate::rust::encoded_args(ix);
     let tail = crate::rust::trailing_bytes_arg(ix).map(|arg| AsSnakeCase(&arg.name).to_string());
-    let tail_size = tail
-        .as_ref()
-        .map(|name| format!(" + {name}.len()"))
-        .unwrap_or_default();
     let tail_write = tail
         .as_ref()
         .map(|name| format!("                        ix_data.extend_from_slice({name});\n"))
         .unwrap_or_default();
-    let with_data = |room: &str, len: &str, writes: &str| {
+    let with_data = |room: &str, writes: &str| {
         format!(
             "                {CPI}::with_data::<{{ {room} }}, ()>(\n\
-             \x20                   {len},\n\
              \x20                   |ix_data| {{\n\
              \x20                       ix_data.extend_from_slice(&[{disc_str}]);\n\
              {writes}\
@@ -46,12 +48,8 @@ fn data_code(ix: &IdlInstruction, idl: &Idl, ix_camel: &str, disc_str: &str) -> 
     };
     let stack_data_len = format!("{CPI}::STACK_DATA_LEN");
 
-    if let (true, Some(tail)) = (encoded.is_empty(), tail.as_ref()) {
-        return with_data(
-            &stack_data_len,
-            &format!("{disc_len} + {tail}.len()"),
-            &tail_write,
-        );
+    if encoded.is_empty() {
+        return with_data(&stack_data_len, &tail_write);
     }
 
     let fixed_sizes = encoded
@@ -88,67 +86,51 @@ fn data_code(ix: &IdlInstruction, idl: &Idl, ix_camel: &str, disc_str: &str) -> 
                  \x20               send(ix_data.bytes()?)\n",
                 sizes = sizes.join(" + ")
             ),
-            None => {
-                let sizes = encoded
-                    .iter()
-                    .map(|arg| {
-                        crate::rust::wire_size_expr(
-                            &format!("args.{}", AsSnakeCase(&arg.name)),
-                            &arg.ty,
-                            &idl.defined_types,
-                            idl.is_zero_copy,
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" + ");
-                with_data(
-                    &stack_data_len,
-                    &format!("{disc_len} + {sizes}{tail_size}"),
-                    &format!("{zc_writes}{tail_write}"),
-                )
-            }
+            None => with_data(&stack_data_len, &format!("{zc_writes}{tail_write}")),
         }
     };
 
-    let borsh_room = match &fixed_sizes {
-        Some(sizes) => format!("{disc_len} + {}", sizes.join(" + ")),
-        None => stack_data_len.clone(),
+    let write_args = |layout: &str| {
+        format!("                        ix_data.write_{layout}(&args)?;\n{tail_write}")
     };
-    let borsh = format!(
-        "                let args_len = {CPI}::borsh_len(&args)?;\n{}",
-        with_data(
-            &borsh_room,
-            &format!("{disc_len} + args_len{tail_size}"),
-            &format!(
-                "                        ix_data.write_borsh(&args, args_len)?;\n{tail_write}"
+    let (zero_copy_cfg, borsh) = if with_borsh {
+        let room = match &fixed_sizes {
+            Some(sizes) => format!("{disc_len} + {}", sizes.join(" + ")),
+            None => stack_data_len.clone(),
+        };
+        let borsh = with_data(&room, &write_args("borsh"));
+        (
+            "not(any(feature = \"borsh\", feature = \"wincode\"))",
+            format!(
+                "            #[cfg(feature = \"borsh\")]\n\
+                 \x20           {{\n\
+                 {borsh}\
+                 \x20           }}\n"
             ),
         )
-    );
+    } else {
+        ("not(feature = \"wincode\")", String::new())
+    };
 
-    let wincode_room = match &fixed_sizes {
-        Some(_) => format!("{CPI}::wincode_stack_len::<{ix_camel}CpiIxArgs>({disc_len})"),
-        None => stack_data_len.clone(),
-    };
-    let wincode = format!(
-        "                let args_len = {CPI}::wincode_len(&args)?;\n{}",
-        with_data(
-            &wincode_room,
-            &format!("{disc_len} + args_len{tail_size}"),
-            &format!(
-                "                        ix_data.write_wincode(&args, args_len)?;\n{tail_write}"
-            ),
+    let wincode = if fixed_sizes.is_some() {
+        format!(
+            "                {CPI}::with_wincode_data::<{{ {CPI}::wincode_stack_len::<{ix_camel}CpiIxArgs>({disc_len}) }}, _, ()>(\n\
+             \x20                   &[],\n\
+             \x20                   &[{disc_str}],\n\
+             \x20                   &args,\n\
+             \x20                   send,\n\
+             \x20               )\n"
         )
-    );
+    } else {
+        with_data(&stack_data_len, &write_args("wincode"))
+    };
 
     format!(
-        "            #[cfg(not(any(feature = \"borsh\", feature = \"wincode\")))]\n\
+        "            #[cfg({zero_copy_cfg})]\n\
          \x20           {{\n\
          {zero_copy}\
          \x20           }}\n\
-         \x20           #[cfg(feature = \"borsh\")]\n\
-         \x20           {{\n\
          {borsh}\
-         \x20           }}\n\
          \x20           #[cfg(feature = \"wincode\")]\n\
          \x20           {{\n\
          {wincode}\
@@ -396,8 +378,6 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
     ));
     // internal body
     let encoded = crate::rust::encoded_args(ix);
-    let tail = crate::rust::trailing_bytes_arg(ix);
-    let tail = tail.map(|arg| AsSnakeCase(&arg.name).to_string());
     let args_struct_init = if encoded.is_empty() {
         "".to_string()
     } else {
@@ -421,7 +401,8 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
         .map(|b| b.to_string())
         .collect::<Vec<_>>()
         .join(", ");
-    let data_code = data_code(ix, idl, &ix_camel, &disc_str);
+    let pinocchio_data_code = data_code(ix, idl, &ix_camel, &disc_str, false);
+    let solana_data_code = data_code(ix, idl, &ix_camel, &disc_str, true);
 
     let has_optional_accounts = declared.iter().any(|a| a.optional.unwrap_or(false));
 
@@ -514,7 +495,7 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
             "            let send = |ix_data: &[u8]| -> crate::sdk_core_cpi::Result<()> {{\n\
              \x20               crate::sdk_core_cpi::cpi::invoke_signed_pinocchio_listed::<{{ {bound} }}>(&__cpi_self_handle, declared.iter().copied().chain(listed), ix_data, signer_seeds)\n\
              \x20           }};\n\
-             {data_code}\
+             {pinocchio_data_code}\
              \x20       }}\n"
         ));
     } else {
@@ -563,23 +544,20 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
          \x20               }};\n\
          \x20               crate::sdk_core_cpi::cpi::invoke_signed_pinocchio_paired_with_bounds::<{{ {bound} }}>(&instruction, account_handles, signer_seeds)\n\
          \x20           }};\n\
-         {data_code}\
+         {pinocchio_data_code}\
          \x20       }}\n"
         ));
     }
 
     // Solana CPI
     impl_body.push_str("        #[cfg(feature = \"solana\")]\n        {\n");
-    if has_optional_accounts {
-        impl_body.push_str("            let __cpi_self_handle: crate::sdk_core_cpi::CpiHandle = crate::sdk_core_cpi::ToCpiHandle::to_cpi_handle(self);\n");
-    }
     impl_body.push_str(&entries);
     impl_body.push_str(&format!(
         "            let program_id_address = self.address();\n\
          \x20           let send = |ix_data: &[u8]| -> crate::sdk_core_cpi::Result<()> {{\n\
          \x20               crate::sdk_core_cpi::cpi::invoke_signed_accounts::<{{ {bound} }}>(&program_id_address, &declared, listed, ix_data, signer_seeds)\n\
          \x20           }};\n\
-         {data_code}\
+         {solana_data_code}\
          \x20       }}\n"
     ));
 
@@ -591,7 +569,7 @@ pub fn generate_cpi_ix(ix: &IdlInstruction, idl: &Idl) -> String {
         &ix_snake,
         &params_signed,
         &args_struct_init,
-        &data_code,
+        &pinocchio_data_code,
         &signed_call_literal,
     ));
     cpi_content.push_str("}\n\n");
@@ -802,14 +780,11 @@ mod tests {
         let block = pinocchio_block(json!([{ "name": "amount", "type": "u64" }]));
         assert!(
             block.contains(
-                "with_data::<{ crate::sdk_core_cpi::cpi::wincode_stack_len::<ActCpiIxArgs>(1) }, ()>("
+                "with_wincode_data::<{ crate::sdk_core_cpi::cpi::wincode_stack_len::<ActCpiIxArgs>(1) }, _, ()>("
             ),
             "{block}"
         );
-        assert!(
-            block.contains("ix_data.write_wincode(&args, args_len)?;"),
-            "{block}"
-        );
+        assert!(!block.contains("STACK_DATA_LEN"), "{block}");
     }
 
     #[test]
@@ -849,28 +824,20 @@ mod tests {
             { "name": "title", "type": "string" }
         ]));
         assert!(block.contains(STACK_THEN_HEAP), "{block}");
-        assert!(
-            block
-                .contains("1 + (core::mem::size_of::<u64>()) + (4 + args.title.as_bytes().len()),"),
-            "{block}"
-        );
+        assert!(block.contains("ix_data.write_wincode(&args)?;"), "{block}");
         assert!(!block.contains("Vec"), "{block}");
     }
 
     #[test]
-    fn a_trailing_bytes_arg_is_sized_and_written_raw_after_the_other_args() {
+    fn a_trailing_bytes_arg_is_written_raw_after_the_other_args() {
         let block = pinocchio_block(json!([
             { "name": "tag", "type": "u64" },
             { "name": "payload", "type": "bytes" }
         ]));
         assert!(block.contains(STACK_THEN_HEAP), "{block}");
+        let wincode = &block[block.find("ix_data.write_wincode(&args)?;").unwrap()..];
         assert!(
-            block.contains("1 + (core::mem::size_of::<u64>()) + payload.len(),"),
-            "{block}"
-        );
-        assert!(block.contains("1 + args_len + payload.len(),"), "{block}");
-        assert!(
-            block.contains("ix_data.extend_from_slice(payload);"),
+            wincode.contains("ix_data.extend_from_slice(payload);"),
             "{block}"
         );
         assert!(!block.contains("bytes_of(&ix_wire)"), "{block}");
@@ -881,7 +848,6 @@ mod tests {
     fn a_lone_trailing_bytes_arg_is_the_discriminator_then_the_raw_bytes() {
         let block = pinocchio_block(json!([{ "name": "payload", "type": "bytes" }]));
         assert!(block.contains(STACK_THEN_HEAP), "{block}");
-        assert!(block.contains("1 + payload.len(),"), "{block}");
         assert!(
             block.contains("ix_data.extend_from_slice(payload);"),
             "{block}"

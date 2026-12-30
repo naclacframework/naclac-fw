@@ -81,3 +81,28 @@ fn a_later_repeat_does_not_hide_an_earlier_one() {
     let result = recorded.check(&[0; 4], &mask_of(&[3]));
     assert!(result == Err(NaclacError::ConstraintDuplicateAccount.err(3)));
 }
+
+/// Every pair of repeats over the first and last slots of each mask word.
+#[test]
+fn two_repeats_record_exactly_their_own_slots() {
+    const SLOTS: [u8; 9] = [0, 1, 63, 64, 127, 128, 191, 192, 254];
+    let pairs = || {
+        SLOTS
+            .into_iter()
+            .flat_map(|later| SLOTS.into_iter().map(move |earlier| (later, earlier)))
+    };
+    for first in pairs() {
+        for second in pairs() {
+            let mut duplicates = None;
+            DuplicateSlots::record_in(&mut duplicates, first.0, first.1);
+            DuplicateSlots::record_in(&mut duplicates, second.0, second.1);
+            let recorded = duplicates.unwrap();
+            for slot in 0..=u8::MAX {
+                let later = slot == first.0 || slot == second.0;
+                let earlier = slot == first.1 || slot == second.1;
+                assert!(recorded.repeats.get(slot) == later);
+                assert!(recorded.involves(slot) == (later || earlier));
+            }
+        }
+    }
+}

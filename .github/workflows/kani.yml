@@ -7,6 +7,11 @@ name: Kani
 
 on:
   workflow_dispatch:
+    inputs:
+      cbmc_args:
+        description: Extra CBMC arguments, such as --no-simplify (empty adds none)
+        required: false
+        default: ""
 
 env:
   CARGO_TERM_COLOR: always
@@ -109,4 +114,4 @@ jobs:
       - uses: model-checking/kani-github-action@v1
         with:
           working-directory: ${{ matrix.crate }}
-          args: --no-default-features ${{ matrix.options }} --harness ${{ matrix.harness }} -Z concrete-playback --concrete-playback=print
+          args: --no-default-features ${{ matrix.options }} --harness ${{ matrix.harness }} -Z concrete-playback --concrete-playback=print ${{ inputs.cbmc_args && format('-Z unstable-options --cbmc-args {0}', inputs.cbmc_args) || '' }}
