@@ -2,9 +2,11 @@
 
 Prints a Markdown table of every measure, appends it to the job summary, and
 exits with an error when any measure differs or exists on one side only.
+`show-example` prints the measures of one build, with nothing to compare.
 
     compare_programs.py bench <previous.json> <current.json>
     compare_programs.py examples <previous directory> <current directory>
+    compare_programs.py show-example <directory>
 
 A bench report is the harness's results.json. An examples directory holds the
 built `.so` files and the `cu.md` of `naclac profile --output`.
@@ -54,10 +56,28 @@ def example_measures(directory):
     return measures
 
 
+def publish(table):
+    print(table)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as output:
+            output.write(table + "\n")
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "show-example":
+        lines = ["| Program | Measure | Now |", "|---|---|---|"]
+        for (program, measure), value in example_measures(sys.argv[2]).items():
+            lines.append(f"| {program} | {measure} | {value} |")
+        publish("\n".join(lines))
+        return
+
     loaders = {"bench": bench_measures, "examples": example_measures}
     if len(sys.argv) != 4 or sys.argv[1] not in loaders:
-        sys.exit("Usage: compare_programs.py bench|examples <previous> <current>")
+        sys.exit(
+            "Usage: compare_programs.py bench|examples <previous> <current>\n"
+            "       compare_programs.py show-example <directory>"
+        )
     load = loaders[sys.argv[1]]
     previous, current = load(sys.argv[2]), load(sys.argv[3])
     if not previous or not current:
@@ -78,12 +98,7 @@ def main():
         )
 
     verdict = f"{changed} of {len(lines) - 2} measures changed."
-    table = "\n".join([verdict, "", *lines])
-    print(table)
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with open(summary, "a", encoding="utf-8") as output:
-            output.write(table + "\n")
+    publish("\n".join([verdict, "", *lines]))
     if changed:
         print(f"::error::{verdict} Check whether the change is intended.")
         sys.exit(1)

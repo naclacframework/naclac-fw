@@ -31,3 +31,21 @@ error[E0277]: the trait bound `AccountView: NaclacAccount` is not satisfied
             UncheckedAccount
             naclac_lang::prelude::Account<T>
             naclac_lang::prelude::Signer
+
+error[E0277]: the trait bound `AccountView: ToCpiHandle<'_>` is not satisfied
+ --> tests/fail/pinocchio-bytemuck/205_pinocchio_account_type_field.rs:6:10
+  |
+6 | #[derive(Accounts)]
+  |          ^^^^^^^^ the trait `ToCpiHandle<'_>` is not implemented for `AccountView`
+  |
+  = help: the following other types implement trait `ToCpiHandle<'a>`:
+            Interface<T>
+            InterfaceAccount<T>
+            Loaded<T>
+            Migration<Old, New>
+            Program<T>
+            SystemAccount
+            UncheckedAccount
+            naclac_lang::prelude::Account<T>
+            naclac_lang::prelude::Signer
+  = note: this error originates in the derive macro `Accounts` (in Nightly builds, run with -Z macro-backtrace for more info)

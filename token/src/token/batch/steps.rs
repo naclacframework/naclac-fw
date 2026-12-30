@@ -3,11 +3,9 @@
 //! `cpi_handles()` gives only for a `mut` account.
 
 use {
-    super::{
-        list::{BatchAccount, List},
-        BatchSteps,
-    },
+    super::{bytes::Bytes, BatchSteps},
     crate::{
+        cpi::CpiList,
         prelude::{msg, Address, CpiHandle, CpiHandleMut, CpiSigner, Result},
         token::{
             initialize_account_data, initialize_mint_data,
@@ -23,24 +21,19 @@ use {
 };
 
 #[inline(always)]
-fn writable<'a>(handle: &CpiHandleMut<'a>) -> (CpiHandle<'a>, Role) {
-    (**handle, Role::Writable)
+fn writable<'s>(handle: &'s CpiHandleMut<'_>) -> (&'s CpiHandle<'s>, Role) {
+    let handle: &CpiHandle<'s> = handle;
+    (handle, Role::Writable)
 }
 
 #[inline(always)]
-fn readonly<'a>(handle: &CpiHandle<'a>) -> (CpiHandle<'a>, Role) {
-    (*handle, Role::Readonly)
+fn readonly<'s>(handle: &'s CpiHandle<'_>) -> (&'s CpiHandle<'s>, Role) {
+    (handle, Role::Readonly)
 }
 
 #[inline(always)]
-fn signer<'a>(handle: &CpiHandle<'a>) -> (CpiHandle<'a>, Role) {
-    (*handle, Role::ReadonlySigner)
-}
-
-#[inline(always)]
-fn batch_account((handle, role): (CpiHandle<'_>, Role)) -> BatchAccount<'_> {
-    let (is_signer, is_writable) = role.flags();
-    (handle, is_writable, is_signer)
+fn signer<'s>(handle: &'s CpiHandle<'_>) -> (&'s CpiHandle<'s>, Role) {
+    (handle, Role::ReadonlySigner)
 }
 
 /// `data` with its length, the form of the encoders whose length varies.
@@ -68,20 +61,21 @@ macro_rules! impl_step {
             }
 
             #[inline(always)]
-            fn write_accounts<'s>(
-                &'s self,
-                accounts: &mut List<'_, BatchAccount<'s>>,
-            ) -> Result<()> {
-                $(accounts.push(batch_account($role(self.$account)))?;)+
+            fn write_accounts<'s>(&'s self, accounts: &mut CpiList<'_, 's>) -> Result<()> {
+                $(
+                    let (handle, role) = $role(self.$account);
+                    let (is_signer, is_writable) = role.flags();
+                    accounts.push(handle, is_writable, is_signer)?;
+                )+
                 Ok(())
             }
 
             #[inline(always)]
-            fn write_data(&self, list: &mut List<'_, u8>) -> Result<()> {
+            fn write_data(&self, bytes: &mut Bytes<'_>) -> Result<()> {
                 let $this = self;
                 let (data, len) = $data;
-                list.extend(&[Self::ACCOUNTS as u8, len as u8])?;
-                list.extend(&data[..len])
+                bytes.extend(&[Self::ACCOUNTS as u8, len as u8])?;
+                bytes.extend(&data[..len])
             }
 
             fn send_each(
@@ -92,7 +86,9 @@ macro_rules! impl_step {
                 msg!(concat!("batch step: ", stringify!($step)));
                 let $this = self;
                 let (data, len) = $data;
-                send(program, [$($role(self.$account)),+], &data[..len], signer_seeds)
+                let accounts = [$($role(self.$account)),+];
+                let accounts = accounts.map(|(handle, role)| (*handle, role));
+                send(program, accounts, &data[..len], signer_seeds)
             }
         }
     };

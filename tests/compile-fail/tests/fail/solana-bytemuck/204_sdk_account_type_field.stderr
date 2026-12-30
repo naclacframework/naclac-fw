@@ -51,6 +51,24 @@ error[E0277]: the trait bound `AccountInfo<'static>: ToUncheckedAccount` is not 
           and $N others
   = note: this error originates in the derive macro `Accounts` (in Nightly builds, run with -Z macro-backtrace for more info)
 
+error[E0277]: the trait bound `AccountInfo<'static>: ToCpiHandle<'_>` is not satisfied
+ --> tests/fail/solana-bytemuck/204_sdk_account_type_field.rs:6:10
+  |
+6 | #[derive(Accounts)]
+  |          ^^^^^^^^ the trait `ToCpiHandle<'_>` is not implemented for `AccountInfo<'static>`
+  |
+  = help: the following other types implement trait `ToCpiHandle<'a>`:
+            Box<T>
+            Interface<T>
+            InterfaceAccount<T>
+            Loaded<T>
+            Migration<Old, New>
+            Program<T>
+            Signer
+            SystemAccount
+          and $N others
+  = note: this error originates in the derive macro `Accounts` (in Nightly builds, run with -Z macro-backtrace for more info)
+
 error[E0277]: the trait bound `AccountInfo<'static>: NaclacAccount` is not satisfied
  --> tests/fail/solana-bytemuck/204_sdk_account_type_field.rs:8:9
   |

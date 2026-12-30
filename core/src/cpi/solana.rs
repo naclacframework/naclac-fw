@@ -221,7 +221,7 @@ pub fn invoke_signed_paired<const N: usize>(
 /// Copies `handle` bitwise as SDK `AccountInfo`; `slot` must never be dropped
 /// because it aliases `Rc` counts without incrementing them.
 #[inline(always)]
-fn copy_account_into(
+pub(super) fn copy_account_into(
     slot: &mut MaybeUninit<solana_account_info::AccountInfo<'_>>,
     handle: &crate::prelude::CpiHandle<'_>,
 ) {

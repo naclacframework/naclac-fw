@@ -1,7 +1,7 @@
 //! `batch`: several token instructions sent to the token program in one CPI. The steps are a
 //! type, so the room for their accounts and data is chosen when compiling.
 
-mod list;
+mod bytes;
 mod steps;
 
 pub use steps::*;
@@ -9,18 +9,23 @@ pub use steps::*;
 use {
     super::invoke::BATCH,
     crate::{
-        cpi::{HEAP_CPI, MAX_CPI_ACCOUNTS, STACK_DATA_LEN},
+        cpi::{CpiInfo, CpiList, CpiMeta, HEAP_CPI, MAX_CPI_ACCOUNTS, STACK_DATA_LEN},
         prelude::{CpiHandle, CpiSigner, ProgramError, Result, Vec},
     },
+    bytes::Bytes,
     core::mem::MaybeUninit,
-    list::{BatchAccount, List},
 };
 
 /// The most accounts the runtime takes in one instruction, whose accounts it numbers in a `u8`.
 const MAX_INSTRUCTION_ACCOUNTS: usize = 255;
 
-/// Room for instruction data that shares a stack frame with the batch's accounts.
-const INLINE_DATA_LEN: usize = 1024;
+/// The most accounts and the most data of a batch built in its caller's own stack frame, where the
+/// compiler sees the handles and writes the accounts without reading them back.
+const INLINE_ACCOUNTS: usize = 16;
+const INLINE_DATA_LEN: usize = 128;
+
+/// Room for the data of a batch that shares one stack frame with all of its accounts.
+const SMALL_DATA_LEN: usize = 512;
 
 /// The token instructions of one `batch` call: a `*Step`, an array of steps, an `Option` whose
 /// `None` sends nothing, or a tuple of up to 12 of any of these.
@@ -41,10 +46,10 @@ pub trait BatchSteps {
     fn sends_nothing(&self) -> bool;
 
     #[doc(hidden)]
-    fn write_accounts<'s>(&'s self, accounts: &mut List<'_, BatchAccount<'s>>) -> Result<()>;
+    fn write_accounts<'s>(&'s self, accounts: &mut CpiList<'_, 's>) -> Result<()>;
 
     #[doc(hidden)]
-    fn write_data(&self, data: &mut List<'_, u8>) -> Result<()>;
+    fn write_data(&self, data: &mut Bytes<'_>) -> Result<()>;
 
     /// Logs each step's name and sends it as a CPI of its own.
     #[doc(hidden)]
@@ -64,7 +69,7 @@ impl<S: BatchSteps> BatchSteps for Option<S> {
     }
 
     #[inline(always)]
-    fn write_accounts<'s>(&'s self, accounts: &mut List<'_, BatchAccount<'s>>) -> Result<()> {
+    fn write_accounts<'s>(&'s self, accounts: &mut CpiList<'_, 's>) -> Result<()> {
         match self {
             Some(steps) => steps.write_accounts(accounts),
             None => Ok(()),
@@ -72,7 +77,7 @@ impl<S: BatchSteps> BatchSteps for Option<S> {
     }
 
     #[inline(always)]
-    fn write_data(&self, data: &mut List<'_, u8>) -> Result<()> {
+    fn write_data(&self, data: &mut Bytes<'_>) -> Result<()> {
         match self {
             Some(steps) => steps.write_data(data),
             None => Ok(()),
@@ -97,7 +102,7 @@ impl<S: BatchSteps, const N: usize> BatchSteps for [S; N] {
     }
 
     #[inline(always)]
-    fn write_accounts<'s>(&'s self, accounts: &mut List<'_, BatchAccount<'s>>) -> Result<()> {
+    fn write_accounts<'s>(&'s self, accounts: &mut CpiList<'_, 's>) -> Result<()> {
         for steps in self {
             steps.write_accounts(accounts)?;
         }
@@ -105,7 +110,7 @@ impl<S: BatchSteps, const N: usize> BatchSteps for [S; N] {
     }
 
     #[inline(always)]
-    fn write_data(&self, data: &mut List<'_, u8>) -> Result<()> {
+    fn write_data(&self, data: &mut Bytes<'_>) -> Result<()> {
         for steps in self {
             steps.write_data(data)?;
         }
@@ -142,16 +147,13 @@ macro_rules! impl_tuple {
             }
 
             #[inline(always)]
-            fn write_accounts<'s>(
-                &'s self,
-                accounts: &mut List<'_, BatchAccount<'s>>,
-            ) -> Result<()> {
+            fn write_accounts<'s>(&'s self, accounts: &mut CpiList<'_, 's>) -> Result<()> {
                 $(self.$index.write_accounts(accounts)?;)+
                 Ok(())
             }
 
             #[inline(always)]
-            fn write_data(&self, data: &mut List<'_, u8>) -> Result<()> {
+            fn write_data(&self, data: &mut Bytes<'_>) -> Result<()> {
                 $(self.$index.write_data(data)?;)+
                 Ok(())
             }
@@ -207,56 +209,16 @@ pub(super) fn send_batch<S: BatchSteps>(
     if cfg!(feature = "debug-mode") {
         return steps.send_each(program, signer_seeds);
     }
-    if const { S::ACCOUNTS <= 16 } {
-        send_on_stack::<S, 16>(program, steps, signer_seeds)
-    } else if const { S::ACCOUNTS <= 32 } {
-        send_on_stack::<S, 32>(program, steps, signer_seeds)
-    } else if const { S::ACCOUNTS <= MAX_CPI_ACCOUNTS } {
-        send_on_stack::<S, MAX_CPI_ACCOUNTS>(program, steps, signer_seeds)
-    } else {
-        send_on_heap(program, steps, signer_seeds)
-    }
-}
-
-#[inline(never)]
-fn send_on_stack<S: BatchSteps, const SLOTS: usize>(
-    program: CpiHandle<'_>,
-    steps: &S,
-    signer_seeds: &[CpiSigner<'_, '_>],
-) -> Result<()> {
-    let mut room = [const { MaybeUninit::uninit() }; SLOTS];
-    send_with_room::<S, SLOTS>(program, steps, &mut room, signer_seeds)
-}
-
-#[inline(never)]
-fn send_on_heap<S: BatchSteps>(
-    program: CpiHandle<'_>,
-    steps: &S,
-    signer_seeds: &[CpiSigner<'_, '_>],
-) -> Result<()> {
-    let mut room = Vec::with_capacity(S::ACCOUNTS);
-    send_with_room::<S, MAX_CPI_ACCOUNTS>(program, steps, room.spare_capacity_mut(), signer_seeds)
-}
-
-/// Lists the accounts in `room` and sends the batch. Its data is in the caller's frame, in a frame
-/// of its own up to `STACK_DATA_LEN` bytes, and on the heap above that.
-#[inline(always)]
-fn send_with_room<'s, S: BatchSteps, const SLOTS: usize>(
-    program: CpiHandle<'_>,
-    steps: &'s S,
-    room: &mut [MaybeUninit<BatchAccount<'s>>],
-    signer_seeds: &[CpiSigner<'_, '_>],
-) -> Result<()> {
-    let mut accounts = List::new(room);
-    steps.write_accounts(&mut accounts)?;
-    let accounts = accounts.written();
-    if const { data_len::<S>() <= INLINE_DATA_LEN } {
-        let mut data = [const { MaybeUninit::uninit() }; INLINE_DATA_LEN];
-        send_data::<S, SLOTS>(program, steps, accounts, &mut data, signer_seeds)
+    if const { S::ACCOUNTS <= 8 && data_len::<S>() <= INLINE_DATA_LEN } {
+        build_and_send::<S, 8, INLINE_DATA_LEN>(program, steps, signer_seeds)
+    } else if const { S::ACCOUNTS <= INLINE_ACCOUNTS && data_len::<S>() <= INLINE_DATA_LEN } {
+        build_and_send::<S, INLINE_ACCOUNTS, INLINE_DATA_LEN>(program, steps, signer_seeds)
+    } else if const { S::ACCOUNTS <= 32 && data_len::<S>() <= SMALL_DATA_LEN } {
+        send_small(program, steps, signer_seeds)
     } else if const { data_len::<S>() <= STACK_DATA_LEN } {
-        send_long_data::<S, SLOTS>(program, steps, accounts, signer_seeds)
+        send_with_stack_data(program, steps, signer_seeds)
     } else {
-        send_heap_data::<S, SLOTS>(program, steps, accounts, signer_seeds)
+        send_with_heap_data(program, steps, signer_seeds)
     }
 }
 
@@ -265,62 +227,106 @@ const fn data_len<S: BatchSteps>() -> usize {
     S::DATA_LEN + 1
 }
 
-#[inline(never)]
-fn send_long_data<S: BatchSteps, const SLOTS: usize>(
+/// Builds and sends a batch of at most `SLOTS` accounts and `DATA` bytes in the frame of the
+/// function it is inlined into.
+#[inline(always)]
+fn build_and_send<S: BatchSteps, const SLOTS: usize, const DATA: usize>(
     program: CpiHandle<'_>,
     steps: &S,
-    accounts: &[BatchAccount<'_>],
+    signer_seeds: &[CpiSigner<'_, '_>],
+) -> Result<()> {
+    let mut metas = [const { MaybeUninit::uninit() }; SLOTS];
+    let mut infos = [const { MaybeUninit::uninit() }; SLOTS];
+    let mut data = [const { MaybeUninit::uninit() }; DATA];
+    let accounts = CpiList::new(&mut metas, &mut infos);
+    fill_and_send(program, steps, accounts, &mut data, signer_seeds)
+}
+
+#[inline(never)]
+fn send_small<S: BatchSteps>(
+    program: CpiHandle<'_>,
+    steps: &S,
+    signer_seeds: &[CpiSigner<'_, '_>],
+) -> Result<()> {
+    build_and_send::<S, 32, SMALL_DATA_LEN>(program, steps, signer_seeds)
+}
+
+#[inline(never)]
+fn send_with_stack_data<S: BatchSteps>(
+    program: CpiHandle<'_>,
+    steps: &S,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
     let mut data = [const { MaybeUninit::uninit() }; STACK_DATA_LEN];
-    send_data::<S, SLOTS>(program, steps, accounts, &mut data, signer_seeds)
+    send_large(program, steps, &mut data, signer_seeds)
 }
 
 #[inline(never)]
-fn send_heap_data<S: BatchSteps, const SLOTS: usize>(
+fn send_with_heap_data<S: BatchSteps>(
     program: CpiHandle<'_>,
     steps: &S,
-    accounts: &[BatchAccount<'_>],
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
     let mut data = Vec::with_capacity(data_len::<S>());
-    let room = data.spare_capacity_mut();
-    send_data::<S, SLOTS>(program, steps, accounts, room, signer_seeds)
+    send_large(program, steps, data.spare_capacity_mut(), signer_seeds)
+}
+
+/// Sends a batch whose accounts are on the stack up to `MAX_CPI_ACCOUNTS`, and on the heap above.
+#[inline(always)]
+fn send_large<S: BatchSteps>(
+    program: CpiHandle<'_>,
+    steps: &S,
+    data: &mut [MaybeUninit<u8>],
+    signer_seeds: &[CpiSigner<'_, '_>],
+) -> Result<()> {
+    if const { S::ACCOUNTS <= MAX_CPI_ACCOUNTS } {
+        return send_with_stack_metas(program, steps, data, signer_seeds);
+    }
+    let mut metas = Vec::with_capacity(S::ACCOUNTS);
+    let mut infos = Vec::with_capacity(S::ACCOUNTS);
+    let accounts = CpiList::new(metas.spare_capacity_mut(), infos.spare_capacity_mut());
+    fill_and_send(program, steps, accounts, data, signer_seeds)
+}
+
+#[inline(never)]
+fn send_with_stack_metas<S: BatchSteps>(
+    program: CpiHandle<'_>,
+    steps: &S,
+    data: &mut [MaybeUninit<u8>],
+    signer_seeds: &[CpiSigner<'_, '_>],
+) -> Result<()> {
+    let mut metas = [const { MaybeUninit::uninit() }; MAX_CPI_ACCOUNTS];
+    send_with_stack_infos(program, steps, &mut metas, data, signer_seeds)
+}
+
+/// Holds the infos of `MAX_CPI_ACCOUNTS` accounts, which do not fit one frame with their metas.
+#[inline(never)]
+fn send_with_stack_infos<'s, S: BatchSteps>(
+    program: CpiHandle<'_>,
+    steps: &'s S,
+    metas: &mut [MaybeUninit<CpiMeta<'s>>],
+    data: &mut [MaybeUninit<u8>],
+    signer_seeds: &[CpiSigner<'_, '_>],
+) -> Result<()> {
+    let mut infos = [const { MaybeUninit::<CpiInfo<'s>>::uninit() }; MAX_CPI_ACCOUNTS];
+    let accounts = CpiList::new(metas, &mut infos);
+    fill_and_send(program, steps, accounts, data, signer_seeds)
 }
 
 #[inline(always)]
-fn send_data<S: BatchSteps, const SLOTS: usize>(
+fn fill_and_send<'s, S: BatchSteps>(
     program: CpiHandle<'_>,
-    steps: &S,
-    accounts: &[BatchAccount<'_>],
-    room: &mut [MaybeUninit<u8>],
+    steps: &'s S,
+    mut accounts: CpiList<'_, 's>,
+    data: &mut [MaybeUninit<u8>],
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let mut data = List::new(room);
+    let mut data = Bytes::new(data);
     data.push(BATCH)?;
     steps.write_data(&mut data)?;
-    let data = data.written();
-
-    #[cfg(not(feature = "pinocchio"))]
-    {
-        crate::cpi::invoke_signed_accounts::<SLOTS>(
-            program.info.key,
-            accounts,
-            core::iter::empty(),
-            data,
-            signer_seeds,
-        )
-    }
-
-    #[cfg(feature = "pinocchio")]
-    {
-        crate::cpi::invoke_signed_pinocchio_listed::<SLOTS>(
-            &program,
-            accounts.iter().copied(),
-            data,
-            signer_seeds,
-        )
-    }
+    steps.write_accounts(&mut accounts)?;
+    // SAFETY: the accounts were checked by the line above, and nothing borrows one after it.
+    unsafe { accounts.invoke(&program, data.written(), signer_seeds) }
 }
 
 #[cfg(test)]

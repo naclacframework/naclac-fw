@@ -70,15 +70,22 @@ pub fn pay_from_vault(
 /// closes the vault, returning its rent to the sponsor. Fails when the vault
 /// holds less than `amount`.
 pub fn pay_bettor(accounts: &mut BetPayoutAccounts, amount: u64, is_last_bet: bool) -> Result {
+    if !is_last_bet {
+        return pay_from_vault(
+            &accounts.token_program,
+            &accounts.pool,
+            &mut accounts.pool_vault,
+            &accounts.token_mint,
+            &mut accounts.user_token_account,
+            amount,
+        );
+    }
+
     let left = accounts
         .pool_vault
         .amount()
         .checked_sub(amount)
         .ok_or(CustomError::InsufficientLiquidity)?;
-    if amount == 0 && !is_last_bet {
-        return Ok(());
-    }
-
     let decimals = accounts.token_mint.decimals();
     let bump = accounts.pool.bump;
 
@@ -92,7 +99,7 @@ pub fn pay_bettor(accounts: &mut BetPayoutAccounts, amount: u64, is_last_bet: bo
             amount,
             decimals,
         });
-        let pay_treasury = (is_last_bet && left > 0).then_some(TransferCheckedStep {
+        let pay_treasury = (left > 0).then_some(TransferCheckedStep {
             from: &cpi.pool_vault,
             mint: &cpi.token_mint,
             to: &cpi.treasury_token_account,
@@ -100,11 +107,11 @@ pub fn pay_bettor(accounts: &mut BetPayoutAccounts, amount: u64, is_last_bet: bo
             amount: left,
             decimals,
         });
-        let close_vault = is_last_bet.then_some(CloseAccountStep {
+        let close_vault = CloseAccountStep {
             account: &cpi.pool_vault,
             destination: &cpi.sponsor,
             authority: &cpi.pool,
-        });
+        };
         cpi.token_program
             .batch_signed((pay_bettor, pay_treasury, close_vault), signer)
     })

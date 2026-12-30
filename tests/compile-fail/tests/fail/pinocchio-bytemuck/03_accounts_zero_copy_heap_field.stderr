@@ -67,3 +67,21 @@ error[E0277]: the trait bound `std::vec::Vec<u8>: NaclacAccount` is not satisfie
             UncheckedAccount
             naclac_lang::prelude::Account<T>
             naclac_lang::prelude::Signer
+
+error[E0277]: the trait bound `std::vec::Vec<u8>: ToCpiHandle<'_>` is not satisfied
+ --> tests/fail/pinocchio-bytemuck/03_accounts_zero_copy_heap_field.rs:7:10
+  |
+7 | #[derive(Accounts)]
+  |          ^^^^^^^^ the trait `ToCpiHandle<'_>` is not implemented for `std::vec::Vec<u8>`
+  |
+  = help: the following other types implement trait `ToCpiHandle<'a>`:
+            Interface<T>
+            InterfaceAccount<T>
+            Loaded<T>
+            Migration<Old, New>
+            Program<T>
+            SystemAccount
+            UncheckedAccount
+            naclac_lang::prelude::Account<T>
+            naclac_lang::prelude::Signer
+  = note: this error originates in the derive macro `Accounts` (in Nightly builds, run with -Z macro-backtrace for more info)

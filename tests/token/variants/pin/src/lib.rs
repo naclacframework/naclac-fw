@@ -585,6 +585,10 @@ pub mod token {
         exercise_permissioned_burn::exercise_permissioned_burn(ctx, amount)
     }
 
+    pub fn compare_batch(ctx: Context<CompareBatch>, use_official: u8, amount: u64) -> Result {
+        compare_batch::compare_batch(ctx, use_official, amount)
+    }
+
     pub fn exercise_batch(ctx: Context<ExerciseBatch>, mode: u8, amount: u64) -> Result {
         exercise_batch::exercise_batch(ctx, mode, amount)
     }

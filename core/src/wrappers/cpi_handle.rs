@@ -82,7 +82,11 @@ impl CpiHandle<'_> {
 
     #[inline(always)]
     fn is_lent(&self) -> bool {
-        self.lent == self.info.raw()
+        let account = self.info.raw();
+        // SAFETY: it points to an account of the input, which is never at address zero. With this
+        // the compiler drops the check for a handle it sees made without a borrow.
+        unsafe { core::hint::assert_unchecked(!account.is_null()) };
+        self.lent == account
     }
 
     /// Fails with `AccountBorrowFailed` if a CPI may not write to this account.

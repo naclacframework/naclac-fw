@@ -4,7 +4,7 @@
 use {
     super::*,
     crate::{
-        prelude::{CpiHandleMut, ToAddress},
+        prelude::CpiHandleMut,
         test_support::{account, key},
         token::AuthorityType,
     },
@@ -17,17 +17,17 @@ type Meta = ([u8; 32], bool, bool);
 
 /// The accounts and the data `steps` would send.
 fn written<S: BatchSteps>(steps: &S) -> (Vec<Meta>, Vec<u8>) {
-    let mut accounts = Vec::with_capacity(S::ACCOUNTS);
-    let mut accounts = List::new(accounts.spare_capacity_mut());
+    let mut metas = Vec::with_capacity(S::ACCOUNTS);
+    let mut infos = Vec::with_capacity(S::ACCOUNTS);
+    let mut accounts = CpiList::new(metas.spare_capacity_mut(), infos.spare_capacity_mut());
     steps.write_accounts(&mut accounts).unwrap();
-    let accounts = accounts.written().iter();
-    let accounts = accounts.map(|(handle, is_writable, is_signer)| {
-        let address = ToAddress::address(handle).to_bytes();
-        (address, *is_signer, *is_writable)
+    let accounts = accounts.sent().map(|(address, is_writable, is_signer)| {
+        let address = address.to_bytes();
+        (address, is_signer, is_writable)
     });
 
     let mut data = Vec::with_capacity(S::DATA_LEN);
-    let mut data = List::new(data.spare_capacity_mut());
+    let mut data = Bytes::new(data.spare_capacity_mut());
     steps.write_data(&mut data).unwrap();
     (accounts.collect(), data.written().to_vec())
 }
@@ -299,15 +299,15 @@ fn a_batch_with_no_step_to_send_is_refused() {
 }
 
 #[test]
-fn a_full_list_refuses_more_and_keeps_what_it_has() {
+fn full_data_refuses_more_and_keeps_what_it_has() {
     let mut room = [MaybeUninit::uninit(); 3];
-    let mut list = List::new(&mut room);
-    list.push(1u8).unwrap();
-    assert!(list.extend(&[2, 3, 4]).is_err());
-    assert!(list.written() == [1]);
-    list.extend(&[2, 3]).unwrap();
-    assert!(list.push(4).is_err());
-    assert!(list.written() == [1, 2, 3]);
+    let mut bytes = Bytes::new(&mut room);
+    bytes.push(1).unwrap();
+    assert!(bytes.extend(&[2, 3, 4]).is_err());
+    assert!(bytes.written() == [1]);
+    bytes.extend(&[2, 3]).unwrap();
+    assert!(bytes.push(4).is_err());
+    assert!(bytes.written() == [1, 2, 3]);
 }
 
 #[test]
