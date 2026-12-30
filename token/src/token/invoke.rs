@@ -204,51 +204,10 @@ pub(crate) fn send_as<const N: usize>(
     send(program, accounts, data, signer_seeds)
 }
 
-/// [`send`] for an account count known at run time: the first `count` of
-/// `accounts`.
-#[cfg(not(feature = "pinocchio"))]
-pub(crate) fn send_counted<const N: usize>(
-    program: CpiHandle<'_>,
-    accounts: &[(CpiHandle<'_>, Role); N],
-    count: usize,
-    data: &[u8],
-    signer_seeds: &[CpiSigner<'_, '_>],
-) -> Result<()> {
-    let listed = accounts[..count].iter().map(|&(handle, role)| {
-        let (is_signer, is_writable) = role.flags();
-        (handle, is_writable, is_signer)
-    });
-    crate::cpi::invoke_signed_accounts::<N>(&program.address(), &[], listed, data, signer_seeds)
-}
-
-/// [`send`] for an account count known at run time: the first `count` of
-/// `accounts`.
-#[cfg(feature = "pinocchio")]
-pub(crate) fn send_counted<const N: usize>(
-    program: CpiHandle<'_>,
-    accounts: &[(CpiHandle<'_>, Role); N],
-    count: usize,
-    data: &[u8],
-    signer_seeds: &[CpiSigner<'_, '_>],
-) -> Result<()> {
-    let handles: [CpiHandle<'_>; N] = core::array::from_fn(|i| accounts[i].0);
-    let metas: [InstructionAccount<'_>; N] =
-        core::array::from_fn(|i| accounts[i].1.meta(handles[i].info.view.address()));
-    let instruction = pinocchio::instruction::InstructionView {
-        program_id: program.info.view.address(),
-        accounts: &metas[..count],
-        data,
-    };
-    crate::cpi::invoke_signed_pinocchio_handles_with_bounds::<N>(
-        &instruction,
-        &handles[..count],
-        signer_seeds,
-    )
-}
-
 /// [`send_as`] followed by `tail`, each passed as writable if its handle can write and never
-/// as a signer. Past `MAX_CPI_ACCOUNTS` accounts in all, the call is built on the heap.
-#[cfg(not(feature = "pinocchio"))]
+/// as a signer. Past `MAX_CPI_ACCOUNTS` accounts in all, the call is built on the heap, which
+/// on pinocchio takes the `cpi-heap` feature.
+#[inline(always)]
 pub(crate) fn send_with_tail<const H: usize>(
     program: CpiHandle<'_>,
     handles: [CpiHandle<'_>; H],
@@ -257,46 +216,77 @@ pub(crate) fn send_with_tail<const H: usize>(
     data: &[u8],
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let head: [(CpiHandle<'_>, bool, bool); H] = core::array::from_fn(|i| {
+    send_listed::<H, MAX_CPI_ACCOUNTS>(program, handles, roles, tail, tail_role, data, signer_seeds)
+}
+
+/// [`send_as`] followed by `tail`, each passed as writable and never as a signer. `SLOTS` is
+/// the most accounts in all, which the caller enforces.
+#[inline(always)]
+pub(crate) fn send_with_writable_tail<const H: usize, const SLOTS: usize>(
+    program: CpiHandle<'_>,
+    handles: [CpiHandle<'_>; H],
+    roles: [Role; H],
+    tail: &[CpiHandle<'_>],
+    data: &[u8],
+    signer_seeds: &[CpiSigner<'_, '_>],
+) -> Result<()> {
+    send_listed::<H, SLOTS>(
+        program,
+        handles,
+        roles,
+        tail,
+        |_| Role::Writable,
+        data,
+        signer_seeds,
+    )
+}
+
+/// Sends `handles` with `roles`, then `tail` with the role `tail_role_of` gives each. Only the
+/// accounts sent are written, and `SLOTS` of them have room on the stack.
+#[cfg(not(feature = "pinocchio"))]
+#[inline(always)]
+fn send_listed<'a, const H: usize, const SLOTS: usize>(
+    program: CpiHandle<'_>,
+    handles: [CpiHandle<'a>; H],
+    roles: [Role; H],
+    tail: &[CpiHandle<'a>],
+    tail_role_of: impl Fn(CpiHandle<'a>) -> Role + Copy,
+    data: &[u8],
+    signer_seeds: &[CpiSigner<'_, '_>],
+) -> Result<()> {
+    let head: [(CpiHandle<'a>, bool, bool); H] = core::array::from_fn(|i| {
         let (is_signer, is_writable) = roles[i].flags();
         (handles[i], is_writable, is_signer)
     });
-    let tail = tail.iter().map(|&handle| {
-        let (is_signer, is_writable) = tail_role(handle).flags();
+    let tail = tail.iter().map(move |&handle| {
+        let (is_signer, is_writable) = tail_role_of(handle).flags();
         (handle, is_writable, is_signer)
     });
-    crate::cpi::invoke_signed_accounts::<MAX_CPI_ACCOUNTS>(
-        &program.address(),
-        &head,
-        tail,
-        data,
-        signer_seeds,
-    )
+    crate::cpi::invoke_signed_accounts::<SLOTS>(&program.address(), &head, tail, data, signer_seeds)
 }
 
-/// [`send_as`] followed by `tail`, each passed as writable if its handle can write and never
-/// as a signer. Past `MAX_CPI_ACCOUNTS` accounts in all, it takes the `cpi-heap` feature.
+/// Sends `handles` with `roles`, then `tail` with the role `tail_role_of` gives each. Only the
+/// accounts sent are written, and `SLOTS` of them have room on the stack.
 #[cfg(feature = "pinocchio")]
-pub(crate) fn send_with_tail<const H: usize>(
+#[inline(always)]
+fn send_listed<'a, const H: usize, const SLOTS: usize>(
     program: CpiHandle<'_>,
-    handles: [CpiHandle<'_>; H],
+    handles: [CpiHandle<'a>; H],
     roles: [Role; H],
-    tail: &[CpiHandle<'_>],
+    tail: &[CpiHandle<'a>],
+    tail_role_of: impl Fn(CpiHandle<'a>) -> Role + Copy,
     data: &[u8],
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let head: [(CpiHandle<'_>, Role); H] = core::array::from_fn(|i| (handles[i], roles[i]));
-    let tail = tail.iter().map(|&handle| (handle, tail_role(handle)));
+    let head: [(CpiHandle<'a>, Role); H] = core::array::from_fn(|i| (handles[i], roles[i]));
+    let tail = tail
+        .iter()
+        .map(move |&handle| (handle, tail_role_of(handle)));
     let accounts = head.into_iter().chain(tail).map(|(handle, role)| {
         let (is_signer, is_writable) = role.flags();
         (handle, is_writable, is_signer)
     });
-    crate::cpi::invoke_signed_pinocchio_listed::<MAX_CPI_ACCOUNTS>(
-        &program,
-        accounts,
-        data,
-        signer_seeds,
-    )
+    crate::cpi::invoke_signed_pinocchio_listed::<SLOTS>(&program, accounts, data, signer_seeds)
 }
 
 /// The role of an account passed after an instruction's own.

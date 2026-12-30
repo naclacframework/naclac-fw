@@ -266,11 +266,7 @@ fn invoke_signed_slice(
         return Err(crate::prelude::ProgramError::InvalidArgument);
     }
 
-    let mut metas = [StableAccountMeta {
-        pubkey: program_id,
-        is_signer: false,
-        is_writable: false,
-    }; MAX_PAIRED_ACCOUNTS];
+    let mut metas = [const { MaybeUninit::<StableAccountMeta>::uninit() }; MAX_PAIRED_ACCOUNTS];
     let mut infos = [const { MaybeUninit::<solana_account_info::AccountInfo<'_>>::uninit() };
         MAX_PAIRED_ACCOUNTS + 1];
 
@@ -278,14 +274,14 @@ fn invoke_signed_slice(
         if account.is_writable {
             account.handle.check_writable()?;
         }
-        *meta = StableAccountMeta {
+        meta.write(StableAccountMeta {
             pubkey: *account.handle.info.key,
             is_signer: account.is_signer,
             is_writable: account.is_writable,
-        };
+        });
         copy_account_into(info, &account.handle);
     }
-    let (Some(metas), Some(program_slot)) = (metas.get(..count), infos.get_mut(count)) else {
+    let Some(program_slot) = infos.get_mut(count) else {
         return Err(crate::prelude::ProgramError::InvalidArgument);
     };
     let info_count = match program {
@@ -303,6 +299,9 @@ fn invoke_signed_slice(
             info_count,
         )
     };
+    // SAFETY: `count` is at most the length of `metas`, and the loop wrote that many.
+    let metas =
+        unsafe { core::slice::from_raw_parts(metas.as_ptr().cast::<StableAccountMeta>(), count) };
     invoke_signed_raw(
         &StableInstruction::new(program_id, metas, data),
         infos,

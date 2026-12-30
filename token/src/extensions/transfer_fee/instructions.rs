@@ -5,7 +5,7 @@ use {
     crate::{
         prelude::{Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Result},
         token::{
-            invoke::{send_counted, Role},
+            invoke::{send_with_writable_tail, Role},
             TRANSFER_CHECKED_ROLES,
         },
     },
@@ -153,12 +153,14 @@ pub(super) fn harvest_withheld_tokens_to_mint(
     if sources.len() > MAX_TRANSFER_FEE_SOURCE_ACCOUNTS {
         return Err(NaclacError::TooManyExtraAccounts.into());
     }
-    let mut accounts =
-        [(CpiHandle::from(mint), Role::Writable); MAX_TRANSFER_FEE_SOURCE_ACCOUNTS + 1];
-    for (slot, source) in accounts[1..].iter_mut().zip(sources) {
-        *slot = (*source, Role::Writable);
-    }
-    send_counted(program, &accounts, sources.len() + 1, &HARVEST_DATA, &[])
+    send_with_writable_tail::<1, { MAX_TRANSFER_FEE_SOURCE_ACCOUNTS + 1 }>(
+        program,
+        [mint.into()],
+        [Role::Writable],
+        sources,
+        &HARVEST_DATA,
+        &[],
+    )
 }
 
 #[inline(never)]
@@ -191,12 +193,13 @@ pub(super) fn withdraw_withheld_tokens_from_accounts_signed(
     if sources.len() > MAX_TRANSFER_FEE_SOURCE_ACCOUNTS {
         return Err(NaclacError::TooManyExtraAccounts.into());
     }
-    let mut accounts = [(mint, Role::Readonly); MAX_TRANSFER_FEE_SOURCE_ACCOUNTS + 3];
-    accounts[1] = (destination.into(), Role::Writable);
-    accounts[2] = (authority, Role::ReadonlySigner);
-    for (slot, source) in accounts[3..].iter_mut().zip(sources) {
-        *slot = (*source, Role::Writable);
-    }
     let data = withdraw_from_accounts_data(sources.len() as u8);
-    send_counted(program, &accounts, sources.len() + 3, &data, signer_seeds)
+    send_with_writable_tail::<3, { MAX_TRANSFER_FEE_SOURCE_ACCOUNTS + 3 }>(
+        program,
+        [mint, destination.into(), authority],
+        [Role::Readonly, Role::Writable, Role::ReadonlySigner],
+        sources,
+        &data,
+        signer_seeds,
+    )
 }

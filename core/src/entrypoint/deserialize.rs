@@ -188,9 +188,7 @@ unsafe fn write_repeat(
     }
     let original = (*accounts.add(earlier)).clone();
     if original.key != program_id {
-        duplicates
-            .get_or_insert_with(DuplicateSlots::default)
-            .record(slot as u8, earlier as u8);
+        DuplicateSlots::record_in(duplicates, slot as u8, earlier as u8);
     }
     accounts.add(slot).write(original);
     true
@@ -233,9 +231,7 @@ pub unsafe fn deserialize<'a>(input: *mut u8, _ix_data: *const u8) -> Option<Des
             // SAFETY: slots `0..slot` are written, and `marker` is one of them.
             let original = (*slots.add(marker as usize)).clone();
             slots.add(slot).write(original);
-            duplicates
-                .get_or_insert_with(DuplicateSlots::default)
-                .record(slot as u8, marker);
+            DuplicateSlots::record_in(&mut duplicates, slot as u8, marker);
             record = record.add(size_of::<u64>());
         }
     }

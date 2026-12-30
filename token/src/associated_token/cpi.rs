@@ -3,7 +3,7 @@
 
 use crate::{
     prelude::{CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Result},
-    token::invoke::{send_as, send_counted, Role},
+    token::invoke::{send_as, send_with_writable_tail, Role},
 };
 
 /// The most accounts `create_idempotent_with_extra_accounts_signed` appends.
@@ -101,18 +101,11 @@ pub(crate) fn create_idempotent_with_extra_accounts_signed(
     if extra_accounts.len() > MAX_ATA_CREATE_EXTRA_ACCOUNTS {
         return Err(NaclacError::TooManyExtraAccounts.into());
     }
-    let handles = accounts.into_handles();
-    let mut all = [(handles[0], Role::Writable); MAX_ATA_CREATE_EXTRA_ACCOUNTS + 6];
-    for (slot, account) in all.iter_mut().zip(handles.into_iter().zip(CREATE_ROLES)) {
-        *slot = account;
-    }
-    for (slot, extra) in all[6..].iter_mut().zip(extra_accounts) {
-        *slot = (*extra, Role::Writable);
-    }
-    send_counted(
+    send_with_writable_tail::<6, { MAX_ATA_CREATE_EXTRA_ACCOUNTS + 6 }>(
         program,
-        &all,
-        extra_accounts.len() + 6,
+        accounts.into_handles(),
+        CREATE_ROLES,
+        extra_accounts,
         &CREATE_IDEMPOTENT,
         signer_seeds,
     )
