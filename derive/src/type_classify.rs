@@ -136,6 +136,21 @@ pub(crate) fn is_deprecated_pubkey(ty: &Type) -> bool {
     is_exactly(ty, "Pubkey")
 }
 
+/// True for an integer, a float, a `bool`, an `Address`, or an array of these: a type whose
+/// Borsh encoding is never longer than the type is in memory.
+pub(crate) fn is_fixed_size_scalar(ty: &Type) -> bool {
+    const SCALARS: [&str; 16] = [
+        "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize",
+        "f32", "f64", "bool", "Address",
+    ];
+    match ty {
+        Type::Array(array) => is_fixed_size_scalar(&array.elem),
+        Type::Group(group) => is_fixed_size_scalar(&group.elem),
+        Type::Paren(paren) => is_fixed_size_scalar(&paren.elem),
+        _ => SCALARS.iter().any(|name| is_exactly(ty, name)),
+    }
+}
+
 /// True if `ty` is `&[u8]`.
 pub(crate) fn is_byte_slice_ref(ty: &Type) -> bool {
     if let Type::Reference(r) = ty {

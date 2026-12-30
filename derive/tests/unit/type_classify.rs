@@ -1,10 +1,30 @@
 //! Unit tests for `src/type_classify.rs`.
 
 use {
-    super::{account_inner_type, migration_types},
+    super::{account_inner_type, is_fixed_size_scalar, migration_types},
     quote::ToTokens,
     syn::{parse_str, Type},
 };
+
+#[test]
+fn only_scalars_and_arrays_of_them_have_a_fixed_size() {
+    for (ty, expected) in [
+        ("u64", true),
+        ("bool", true),
+        ("Address", true),
+        ("[u8; 32]", true),
+        ("[[u16; 2]; 3]", true),
+        ("Vec<u8>", false),
+        ("String", false),
+        ("Option<u64>", false),
+        ("[String; 2]", false),
+        ("&'static str", false),
+        ("Stats", false),
+    ] {
+        let parsed: Type = parse_str(ty).unwrap();
+        assert_eq!(is_fixed_size_scalar(&parsed), expected, "{ty}");
+    }
+}
 
 fn inner(ty: &str) -> Option<String> {
     let ty: Type = parse_str(ty).unwrap();

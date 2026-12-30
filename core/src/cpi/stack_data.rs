@@ -10,8 +10,8 @@ use {
 pub const STACK_DATA_LEN: usize = 3072;
 
 /// The longest stack room that may be part of the calling function's own frame.
-#[cfg(feature = "wincode")]
-const INLINE_DATA_LEN: usize = 1024;
+#[cfg(any(feature = "borsh", feature = "wincode"))]
+pub(crate) const INLINE_DATA_LEN: usize = 1024;
 
 /// Bytes appended one after another: on the stack while they number at most `N`, and all of
 /// them on the heap above that. Only the bytes appended are ever written.

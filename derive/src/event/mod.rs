@@ -105,6 +105,15 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             }
         }
     });
+    let fixed_size = ast
+        .fields
+        .iter()
+        .all(|field| crate::type_classify::is_fixed_size_scalar(&field.ty));
+    let borsh_frame_len = if fixed_size {
+        quote! { naclac_lang::event::fixed_frame_len::<#struct_name>() }
+    } else {
+        quote! { naclac_lang::cpi::STACK_DATA_LEN }
+    };
     let disc_len = disc_bytes.len();
     let layout_checks =
         crate::pod_struct_checks::generate(struct_name, &ast.fields, &zero_copy_cfg);
@@ -160,15 +169,19 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         #borsh_cfg
         impl #struct_name {
             pub fn emit(&self) {
-                naclac_lang::event::emit_event(self, #disc_tokens);
+                naclac_lang::event::emit_event::<{ #borsh_frame_len }, _>(self, #disc_tokens);
             }
         }
 
         #borsh_cfg
         impl naclac_lang::prelude::EventCpiPayload for #struct_name {
-            #[inline(never)]
             fn with_cpi_payload<R>(&self, tag: &[u8], send: impl FnOnce(&[u8]) -> R) -> R {
-                naclac_lang::event::with_event_frame(tag, #disc_tokens, self, send)
+                naclac_lang::event::with_event_frame::<{ #borsh_frame_len }, _, _>(
+                    tag,
+                    #disc_tokens,
+                    self,
+                    send,
+                )
             }
         }
 

@@ -15,21 +15,29 @@ pub use {
 };
 
 #[cfg(feature = "borsh")]
-pub fn emit_event<T: crate::borsh::BorshSerialize>(event: &T, discriminator: &[u8]) {
-    borsh::emit(event, discriminator);
+pub use borsh::fixed_frame_len;
+
+/// Logs `discriminator` and Borsh-encoded `event`. `N` is the stack room of its frame: the
+/// event's [`fixed_frame_len`], or `STACK_DATA_LEN` where its length is known only at run time.
+#[cfg(feature = "borsh")]
+pub fn emit_event<const N: usize, T: crate::borsh::BorshSerialize>(
+    event: &T,
+    discriminator: &[u8],
+) {
+    borsh::emit::<N, T>(event, discriminator);
 }
 
-/// Calls `send` with `tag`, `discriminator`, and Borsh-encoded `event` as one contiguous slice.
-/// It takes `STACK_DATA_LEN` bytes of the caller's own stack frame.
+/// Calls `send` with `tag`, `discriminator`, and Borsh-encoded `event` as one contiguous slice;
+/// `N` is as for [`emit_event`].
 #[cfg(feature = "borsh")]
 #[inline(always)]
-pub fn with_event_frame<T: crate::borsh::BorshSerialize, R>(
+pub fn with_event_frame<const N: usize, T: crate::borsh::BorshSerialize, R>(
     tag: &[u8],
     discriminator: &[u8],
     event: &T,
     send: impl FnOnce(&[u8]) -> R,
 ) -> R {
-    borsh::with_frame(tag, discriminator, event, send)
+    borsh::with_frame::<N, T, R>(tag, discriminator, event, send)
 }
 
 #[cfg(feature = "wincode")]

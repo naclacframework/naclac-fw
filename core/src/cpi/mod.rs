@@ -29,6 +29,8 @@ pub use {
     stack_data::{with_data, DataBuf, STACK_DATA_LEN},
 };
 
+#[cfg(feature = "borsh")]
+pub(crate) use stack_data::INLINE_DATA_LEN;
 #[cfg(feature = "wincode")]
 pub use stack_data::{wincode_stack_len, with_wincode_data};
 

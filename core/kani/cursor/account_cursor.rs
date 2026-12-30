@@ -333,47 +333,29 @@ fn prove_the_slow_path_rejects_a_forbidden_second_repeat() {
     check_forbidden_repeat(1);
 }
 
-/// `DuplicateSlots::record_in` with the first repeat recorded before it is stored. Kani loses a
-/// record written through a slot number it does not know into a value inside an `Option`, so the
-/// proof of a whole walk uses this one. [`prove_every_recorded_repeat_is_checked`] proves
-/// `record_in` itself, for the same slots.
-fn record_before_storing(duplicates: &mut Option<DuplicateSlots>, later: u8, earlier: u8) {
-    match duplicates {
-        Some(recorded) => recorded.record(later, earlier),
-        None => {
-            let mut first = DuplicateSlots::default();
-            first.record(later, earlier);
-            *duplicates = Some(first);
-        }
-    }
-}
-
 /// The slow path's record keeping on its own, without any account memory: two repeats, each
-/// recorded only when it counts, are refused exactly when a recorded one is forbidden. Every
-/// choice of repeats is a case of its own, so that each slot number is known.
+/// recorded only when it counts, are refused exactly when a recorded one is forbidden.
 #[kani::proof]
-#[kani::unwind(17)]
+#[kani::unwind(6)]
 fn prove_every_recorded_repeat_is_checked() {
-    for case in 0..16u8 {
-        let mut_mask: [u64; 4] = kani::any();
-        let unique_mask: [u64; 4] = kani::any();
-        let mut duplicates: Option<DuplicateSlots> = None;
-        let mut forbidden = false;
-        for slot in 2..4u8 {
-            let choice = case >> (2 * (slot - 2));
-            let named = choice & 1;
-            if choice & 2 != 0 {
-                DuplicateSlots::record_in(&mut duplicates, slot, named);
-                let mutable = (mut_mask[0] >> slot | mut_mask[0] >> named) & 1 == 1;
-                forbidden |= mutable || unique_mask[0] >> slot & 1 == 1;
-            }
+    let mut_mask: [u64; 4] = kani::any();
+    let unique_mask: [u64; 4] = kani::any();
+    let mut duplicates: Option<DuplicateSlots> = None;
+    let mut forbidden = false;
+    for slot in 2..4u8 {
+        let named: u8 = kani::any();
+        kani::assume(named < 2);
+        if kani::any() {
+            DuplicateSlots::record_in(&mut duplicates, slot, named);
+            let mutable = (mut_mask[0] >> slot | mut_mask[0] >> named) & 1 == 1;
+            forbidden |= mutable || unique_mask[0] >> slot & 1 == 1;
         }
-        let refused = match &duplicates {
-            Some(duplicates) => duplicates.check(&mut_mask, &unique_mask).is_err(),
-            None => false,
-        };
-        assert!(refused == forbidden);
     }
+    let refused = match &duplicates {
+        Some(duplicates) => duplicates.check(&mut_mask, &unique_mask).is_err(),
+        None => false,
+    };
+    assert!(refused == forbidden);
 }
 
 /// Recording a repeat keeps every slot recorded before it.
@@ -392,7 +374,6 @@ fn prove_a_second_record_keeps_the_first() {
 /// The slow path refuses two repeats in one walk exactly when one of them is forbidden.
 #[kani::proof]
 #[kani::unwind(34)]
-#[kani::stub(crate::cursor::DuplicateSlots::record_in, record_before_storing)]
 fn prove_the_slow_path_checks_both_repeats_of_one_walk() {
     let repeats = Repeats::any();
     let mut loaded = Loaded::any(repeats);

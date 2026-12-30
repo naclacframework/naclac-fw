@@ -78,21 +78,17 @@ pub fn invoke_signed_pinocchio_listed<'a, const SLOTS: usize>(
     data: &[u8],
     signers: &[CpiSigner<'_, '_>],
 ) -> crate::prelude::Result<()> {
-    if accounts.clone().count() > SLOTS {
-        return invoke_listed_above_stack(program, accounts, data, signers);
-    }
-
     let mut handles =
         [const { core::mem::MaybeUninit::<crate::prelude::CpiHandle<'a>>::uninit() }; SLOTS];
     let mut count = 0;
-    handles
-        .iter_mut()
-        .zip(accounts.clone())
-        .for_each(|(slot, (handle, _, _))| {
-            slot.write(handle);
-            count += 1;
-        });
-    // SAFETY: the closure above wrote the first `count` slots.
+    for (handle, _, _) in accounts.clone() {
+        let Some(slot) = handles.get_mut(count) else {
+            return invoke_listed_above_stack(program, accounts, data, signers);
+        };
+        slot.write(handle);
+        count += 1;
+    }
+    // SAFETY: the loop above wrote the first `count` slots.
     let handles = unsafe {
         core::slice::from_raw_parts(
             handles.as_ptr() as *const crate::prelude::CpiHandle<'a>,
