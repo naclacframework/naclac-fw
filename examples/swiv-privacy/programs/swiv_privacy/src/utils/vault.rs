@@ -2,7 +2,7 @@
 //! pool's accounts once it holds no entitlements.
 
 use {
-    crate::{errors::CustomError, state::Pool},
+    crate::{errors::CustomError, groups::BetPayoutAccounts, state::Pool},
     naclac_lang::prelude::*,
 };
 
@@ -65,28 +65,48 @@ pub fn pay_from_vault(
     })
 }
 
-/// Sends every token left in the vault to the treasury, then closes the vault
-/// and returns its rent to `rent_to`.
-pub fn empty_vault(
-    token_program: &Program<Token>,
-    pool: &Account<Pool>,
-    vault: &mut Account<TokenAccount>,
-    mint: &Account<Mint>,
-    treasury: &mut Account<TokenAccount>,
-    rent_to: &mut Signer,
-) -> Result {
-    let remaining = vault.amount();
-    pay_from_vault(token_program, pool, vault, mint, treasury, remaining)?;
+/// Transfers `amount` out of the pool vault to the bettor, signed by the pool
+/// PDA. For the pool's last bet it also sends what is left to the treasury and
+/// closes the vault, returning its rent to the sponsor. Fails when the vault
+/// holds less than `amount`.
+pub fn pay_bettor(accounts: &mut BetPayoutAccounts, amount: u64, is_last_bet: bool) -> Result {
+    let left = accounts
+        .pool_vault
+        .amount()
+        .checked_sub(amount)
+        .ok_or(CustomError::InsufficientLiquidity)?;
+    if amount == 0 && !is_last_bet {
+        return Ok(());
+    }
 
-    pool.with_signer_seeds(|signer| {
-        token_program.close_account_signed(
-            CloseAccountAccounts {
-                account: vault,
-                destination: rent_to,
-                authority: pool,
-            },
-            signer,
-        )
+    let decimals = accounts.token_mint.decimals();
+    let bump = accounts.pool.bump;
+
+    accounts.with_pool_signer(bump, |accounts, signer| {
+        let cpi = accounts.cpi_handles();
+        let pay_bettor = (amount > 0).then_some(TransferCheckedStep {
+            from: &cpi.pool_vault,
+            mint: &cpi.token_mint,
+            to: &cpi.user_token_account,
+            authority: &cpi.pool,
+            amount,
+            decimals,
+        });
+        let pay_treasury = (is_last_bet && left > 0).then_some(TransferCheckedStep {
+            from: &cpi.pool_vault,
+            mint: &cpi.token_mint,
+            to: &cpi.treasury_token_account,
+            authority: &cpi.pool,
+            amount: left,
+            decimals,
+        });
+        let close_vault = is_last_bet.then_some(CloseAccountStep {
+            account: &cpi.pool_vault,
+            destination: &cpi.sponsor,
+            authority: &cpi.pool,
+        });
+        cpi.token_program
+            .batch_signed((pay_bettor, pay_treasury, close_vault), signer)
     })
 }
 

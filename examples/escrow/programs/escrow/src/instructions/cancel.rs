@@ -41,25 +41,25 @@ pub struct Cancel {
 pub fn cancel(ctx: Context<Cancel>, id: u64) -> Result {
     ctx.accounts
         .with_escrow_state_signer(id, ctx.bumps.escrow_state, |accounts, signer| {
+            let amount = accounts.escrow_state.amount_a;
             let decimals = accounts.mint_a.decimals();
-            accounts.token_program.transfer_checked_signed(
-                TransferCheckedAccounts {
-                    from: &mut accounts.vault_token_account,
-                    mint: &accounts.mint_a,
-                    to: &mut accounts.maker_token_account_a,
-                    authority: &accounts.escrow_state,
-                },
-                accounts.escrow_state.amount_a,
-                decimals,
-                signer,
-            )?;
-
-            accounts.token_program.close_account_signed(
-                CloseAccountAccounts {
-                    account: &mut accounts.vault_token_account,
-                    destination: &mut accounts.maker,
-                    authority: &accounts.escrow_state,
-                },
+            let cpi = accounts.cpi_handles();
+            cpi.token_program.batch_signed(
+                (
+                    TransferCheckedStep {
+                        from: &cpi.vault_token_account,
+                        mint: &cpi.mint_a,
+                        to: &cpi.maker_token_account_a,
+                        authority: &cpi.escrow_state,
+                        amount,
+                        decimals,
+                    },
+                    CloseAccountStep {
+                        account: &cpi.vault_token_account,
+                        destination: &cpi.maker,
+                        authority: &cpi.escrow_state,
+                    },
+                ),
                 signer,
             )
         })?;

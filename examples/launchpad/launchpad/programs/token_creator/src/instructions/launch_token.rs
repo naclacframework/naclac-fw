@@ -127,23 +127,22 @@ pub fn launch_token(ctx: Context<LaunchToken>, args: LaunchTokenArgs) -> Result 
 
     ctx.accounts
         .with_launch_record_signer(args, ctx.bumps.launch_record, |accounts, signer| {
-            accounts.token_program.mint_to_signed(
-                MintToAccounts {
-                    mint: &mut accounts.mint,
-                    to: &mut accounts.payer_token_account,
-                    authority: &accounts.launch_record,
-                },
-                amount_token_total,
-                signer,
-            )?;
-
-            accounts.token_program.set_authority_signed(
-                SetAuthorityAccounts {
-                    account_or_mint: &mut accounts.mint,
-                    current_authority: &accounts.launch_record,
-                },
-                AuthorityType::MintTokens,
-                None,
+            let cpi = accounts.cpi_handles();
+            cpi.token_program.batch_signed(
+                (
+                    MintToStep {
+                        mint: &cpi.mint,
+                        to: &cpi.payer_token_account,
+                        authority: &cpi.launch_record,
+                        amount: amount_token_total,
+                    },
+                    SetAuthorityStep {
+                        account_or_mint: &cpi.mint,
+                        current_authority: &cpi.launch_record,
+                        authority_type: AuthorityType::MintTokens,
+                        new_authority: None,
+                    },
+                ),
                 signer,
             )
         })?;

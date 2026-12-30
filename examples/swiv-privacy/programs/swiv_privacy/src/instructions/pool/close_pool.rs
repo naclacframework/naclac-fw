@@ -6,7 +6,6 @@ use {
         constants::SEED_POOL_VAULT,
         errors::CustomError,
         state::{Pool, PoolStatus, Protocol},
-        utils::vault::empty_vault,
     },
     naclac_lang::prelude::*,
 };
@@ -72,12 +71,26 @@ pub fn close_pool(ctx: Context<ClosePool>) -> Result {
         CustomError::SettlementTooEarly
     );
 
-    empty_vault(
-        &accounts.token_program,
-        &accounts.pool,
-        &mut accounts.pool_vault,
-        &accounts.token_mint,
-        &mut accounts.treasury_token_account,
-        &mut accounts.sponsor,
-    )
+    let left = accounts.pool_vault.amount();
+    let decimals = accounts.token_mint.decimals();
+    let bump = accounts.pool.bump;
+
+    accounts.with_pool_signer(bump, |accounts, signer| {
+        let cpi = accounts.cpi_handles();
+        let pay_treasury = (left > 0).then_some(TransferCheckedStep {
+            from: &cpi.pool_vault,
+            mint: &cpi.token_mint,
+            to: &cpi.treasury_token_account,
+            authority: &cpi.pool,
+            amount: left,
+            decimals,
+        });
+        let close_vault = CloseAccountStep {
+            account: &cpi.pool_vault,
+            destination: &cpi.sponsor,
+            authority: &cpi.pool,
+        };
+        cpi.token_program
+            .batch_signed((pay_treasury, close_vault), signer)
+    })
 }

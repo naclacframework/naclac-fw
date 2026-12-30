@@ -10,7 +10,7 @@ use {
         state::{Bet, BetStatus, Pool, PoolStatus, Protocol, Stake},
         utils::{
             pool::payout_amount,
-            vault::{close_pool_account, empty_vault, pay_from_vault},
+            vault::{close_pool_account, pay_bettor},
         },
     },
     naclac_lang::prelude::*,
@@ -54,22 +54,16 @@ pub fn claim_reward(ctx: Context<ClaimReward>) -> Result {
         CustomError::InsufficientLiquidity
     );
 
-    pay_from_vault(
-        &accounts.token_program,
-        &accounts.pool,
-        &mut accounts.pool_vault,
-        &accounts.token_mint,
-        &mut accounts.user_token_account,
-        amount,
-    )?;
-
-    accounts.bet.status.set(BetStatus::Claimed);
-
-    let pool = &mut accounts.pool;
-    pool.remaining_participants = pool
+    let remaining_participants = pool
         .remaining_participants
         .checked_sub(1)
         .ok_or(CustomError::MathOverflow)?;
+    let is_last_bet = remaining_participants == 0;
+
+    pay_bettor(accounts, amount, is_last_bet)?;
+
+    accounts.bet.status.set(BetStatus::Claimed);
+    accounts.pool.remaining_participants = remaining_participants;
 
     emit!(RewardClaimed {
         bet_address: accounts.bet.address(),
@@ -77,16 +71,8 @@ pub fn claim_reward(ctx: Context<ClaimReward>) -> Result {
         amount,
     });
 
-    if accounts.pool.remaining_participants == 0 {
-        empty_vault(
-            &accounts.token_program,
-            &accounts.pool,
-            &mut accounts.pool_vault,
-            &accounts.token_mint,
-            &mut accounts.treasury_token_account,
-            &mut accounts.sponsor,
-        )?;
-        close_pool_account(&mut accounts.pool,&accounts.sponsor)?;
+    if is_last_bet {
+        close_pool_account(&mut accounts.pool, &accounts.sponsor)?;
     }
 
     Ok(())

@@ -59,39 +59,39 @@ pub struct Take {
 }
 
 pub fn take(ctx: Context<Take>, id: u64) -> Result {
-    let decimals_b = ctx.accounts.mint_b.decimals();
-    ctx.accounts.token_program.transfer_checked(
-        TransferCheckedAccounts {
-            from: &mut ctx.accounts.taker_token_account_b,
-            mint: &ctx.accounts.mint_b,
-            to: &mut ctx.accounts.maker_token_account_b,
-            authority: &ctx.accounts.taker,
-        },
-        ctx.accounts.escrow_state.amount_b,
-        decimals_b,
-    )?;
 
     ctx.accounts
         .with_escrow_state_signer(id, ctx.bumps.escrow_state, |accounts, signer| {
+            let amount_a = accounts.escrow_state.amount_a;
+            let amount_b = accounts.escrow_state.amount_b;
             let decimals_a = accounts.mint_a.decimals();
-            accounts.token_program.transfer_checked_signed(
-                TransferCheckedAccounts {
-                    from: &mut accounts.vault_token_account,
-                    mint: &accounts.mint_a,
-                    to: &mut accounts.taker_token_account_a,
-                    authority: &accounts.escrow_state,
-                },
-                accounts.escrow_state.amount_a,
-                decimals_a,
-                signer,
-            )?;
-
-            accounts.token_program.close_account_signed(
-                CloseAccountAccounts {
-                    account: &mut accounts.vault_token_account,
-                    destination: &mut accounts.maker,
-                    authority: &accounts.escrow_state,
-                },
+            let decimals_b = accounts.mint_b.decimals();
+            let cpi = accounts.cpi_handles();
+            
+            cpi.token_program.batch_signed(
+                (
+                    TransferCheckedStep {
+                        from: &cpi.taker_token_account_b,
+                        mint: &cpi.mint_b,
+                        to: &cpi.maker_token_account_b,
+                        authority: &cpi.taker,
+                        amount: amount_b,
+                        decimals: decimals_b,
+                    },
+                    TransferCheckedStep {
+                        from: &cpi.vault_token_account,
+                        mint: &cpi.mint_a,
+                        to: &cpi.taker_token_account_a,
+                        authority: &cpi.escrow_state,
+                        amount: amount_a,
+                        decimals: decimals_a,
+                    },
+                    CloseAccountStep {
+                        account: &cpi.vault_token_account,
+                        destination: &cpi.maker,
+                        authority: &cpi.escrow_state,
+                    },
+                ),
                 signer,
             )
         })?;

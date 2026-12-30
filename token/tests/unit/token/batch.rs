@@ -168,7 +168,7 @@ fn a_step_that_changes_an_account_is_the_official_instruction() {
     let b = [2u8; 32].into();
     let c = [3u8; 32].into();
     let (new, owner) = (key(2), key(3));
-    let (first, second)= (&handle_mut(1), &handle_mut(2));
+    let (first, second) = (&handle_mut(1), &handle_mut(2));
     let (mint, authority) = (&handle(2), &handle(3));
 
     assert_step(

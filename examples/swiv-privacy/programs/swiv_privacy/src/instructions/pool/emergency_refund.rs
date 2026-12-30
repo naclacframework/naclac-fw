@@ -9,7 +9,7 @@ use {
         events::BetRefunded,
         groups::BetPayoutAccounts,
         state::{Bet, BetStatus, Pool, PoolStatus, Protocol, Stake},
-        utils::vault::{close_pool_account, empty_vault, pay_from_vault},
+        utils::vault::{close_pool_account, pay_bettor},
     },
     naclac_lang::prelude::*,
 };
@@ -64,14 +64,14 @@ pub fn emergency_refund(ctx: Context<EmergencyRefund>) -> Result {
 
     let amount = accounts.stake.amount;
 
-    pay_from_vault(
-        &accounts.token_program,
-        &accounts.pool,
-        &mut accounts.pool_vault,
-        &accounts.token_mint,
-        &mut accounts.user_token_account,
-        amount,
-    )?;
+    let remaining_participants = accounts
+        .pool
+        .remaining_participants
+        .checked_sub(1)
+        .ok_or(CustomError::MathOverflow)?;
+    let is_last_bet = remaining_participants == 0;
+
+    pay_bettor(accounts, amount, is_last_bet)?;
 
     let pool = &mut accounts.pool;
     pool.total_staked = pool
@@ -82,10 +82,7 @@ pub fn emergency_refund(ctx: Context<EmergencyRefund>) -> Result {
         .total_participants
         .checked_sub(1)
         .ok_or(CustomError::MathOverflow)?;
-    pool.remaining_participants = pool
-        .remaining_participants
-        .checked_sub(1)
-        .ok_or(CustomError::MathOverflow)?;
+    pool.remaining_participants = remaining_participants;
 
     accounts.bet.status.set(BetStatus::Claimed);
 
@@ -96,16 +93,8 @@ pub fn emergency_refund(ctx: Context<EmergencyRefund>) -> Result {
         is_emergency: Bool::TRUE,
     });
 
-    if accounts.pool.remaining_participants == 0 {
-        empty_vault(
-            &accounts.token_program,
-            &accounts.pool,
-            &mut accounts.pool_vault,
-            &accounts.token_mint,
-            &mut accounts.treasury_token_account,
-            &mut accounts.sponsor,
-        )?;
-        close_pool_account(&mut accounts.pool,&accounts.sponsor)?;
+    if is_last_bet {
+        close_pool_account(&mut accounts.pool, &accounts.sponsor)?;
     }
 
     Ok(())

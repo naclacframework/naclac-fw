@@ -120,11 +120,21 @@ impl<S: BatchSteps, const N: usize> BatchSteps for [S; N] {
     }
 }
 
+const fn sum<const N: usize>(parts: [usize; N]) -> usize {
+    let mut total = 0;
+    let mut index = 0;
+    while index < N {
+        total += parts[index];
+        index += 1;
+    }
+    total
+}
+
 macro_rules! impl_tuple {
     ($($steps:ident $index:tt),+) => {
         impl<$($steps: BatchSteps),+> BatchSteps for ($($steps,)+) {
-            const ACCOUNTS: usize = $($steps::ACCOUNTS)++;
-            const DATA_LEN: usize = $($steps::DATA_LEN)++;
+            const ACCOUNTS: usize = sum([$($steps::ACCOUNTS),+]);
+            const DATA_LEN: usize = sum([$($steps::DATA_LEN),+]);
 
             #[inline(always)]
             fn sends_nothing(&self) -> bool {
