@@ -13,7 +13,7 @@ fn prove_instruction_data_layout() {
     let has_freeze: bool = kani::any();
     let freeze_authority = has_freeze.then_some(&freeze_address);
 
-    let data = instruction_data(decimals, &mint_authority, freeze_authority);
+    let data = initialize_mint_data(decimals, &mint_authority, freeze_authority);
     assert!(data[0] == INITIALIZE_MINT2);
     assert!(data[1] == decimals);
     assert!(data[2..34] == authority);

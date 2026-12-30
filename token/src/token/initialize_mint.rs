@@ -19,7 +19,7 @@ pub(crate) fn initialize_mint(
     mint_authority: &Address,
     freeze_authority: Option<&Address>,
 ) -> Result<()> {
-    let data = instruction_data(decimals, mint_authority, freeze_authority);
+    let data = initialize_mint_data(decimals, mint_authority, freeze_authority);
 
     #[cfg(not(feature = "pinocchio"))]
     {
@@ -41,7 +41,7 @@ pub(crate) fn initialize_mint(
 
 /// `[INITIALIZE_MINT2, decimals, mint_authority, freeze tag, freeze_authority]`.
 /// With no freeze authority the tag and the 32 bytes after it are zero.
-fn instruction_data(
+pub(crate) fn initialize_mint_data(
     decimals: u8,
     mint_authority: &Address,
     freeze_authority: Option<&Address>,

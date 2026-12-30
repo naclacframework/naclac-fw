@@ -13,7 +13,7 @@ fn the_instruction_data_is_what_both_token_programs_build() {
     let account = [1u8; 32].into();
     let mint = [2u8; 32].into();
     let owner = [0xAB; 32].into();
-    let ours = instruction_data(&key(0xAB));
+    let ours = initialize_account_data(&key(0xAB));
     let classic_data = classic::initialize_account3(&CLASSIC_ID, &account, &mint, &owner)
         .unwrap()
         .data;

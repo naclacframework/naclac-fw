@@ -45,6 +45,7 @@ pub(super) const INITIALIZE_ACCOUNT3: u8 = 18;
 pub(super) const INITIALIZE_MINT2: u8 = 20;
 pub(super) const WITHDRAW_EXCESS_LAMPORTS: u8 = 38;
 pub(super) const UNWRAP_LAMPORTS: u8 = 45;
+pub(super) const BATCH: u8 = 255;
 
 /// Sends `data` to `program` with `accounts`, whose entry `i` must be the
 /// account of `handles[i]`.

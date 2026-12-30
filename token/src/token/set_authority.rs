@@ -65,7 +65,7 @@ pub(crate) fn send_set_authority(
     new_authority: Option<&Address>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let (data, len) = instruction_data(authority_type, new_authority);
+    let (data, len) = set_authority_data(authority_type, new_authority);
 
     #[cfg(not(feature = "pinocchio"))]
     {
@@ -94,7 +94,10 @@ pub(crate) fn send_set_authority(
 
 /// The instruction data and how many of its 35 bytes are used: 3 when the
 /// authority is cleared, 35 when it is set to a new address.
-fn instruction_data(authority_type: u8, new_authority: Option<&Address>) -> ([u8; 35], usize) {
+pub(crate) fn set_authority_data(
+    authority_type: u8,
+    new_authority: Option<&Address>,
+) -> ([u8; 35], usize) {
     let mut data = [0u8; 35];
     data[0] = SET_AUTHORITY;
     data[1] = authority_type;

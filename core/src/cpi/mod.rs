@@ -24,7 +24,9 @@ pub use {
     account_meta::AccountMeta,
     data_buffer::CpiDataBuffer,
     heap_buffer::CpiHeapBuffer,
-    limits::{cpi_account_bound, cpi_account_count_fits, cpi_account_slots, MAX_CPI_ACCOUNTS},
+    limits::{
+        cpi_account_bound, cpi_account_count_fits, cpi_account_slots, HEAP_CPI, MAX_CPI_ACCOUNTS,
+    },
     signer::{CpiSigner, SignerSeeds},
     stack_data::{with_data, DataBuf, STACK_DATA_LEN},
 };

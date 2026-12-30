@@ -148,6 +148,10 @@ pub mod token_zc {
         exercise_transfer_checked_with_hook::exercise_transfer_checked_with_hook(ctx, amount, decimals)
     }
 
+    pub fn exercise_batch(ctx: Context<ExerciseBatch>, mode: u8, amount: u64) -> Result {
+        exercise_batch::exercise_batch(ctx, mode, amount)
+    }
+
     pub fn exercise_checked_calls(ctx: Context<ExerciseCheckedCalls>, decimals: u8) -> Result {
         exercise_checked_calls::exercise_checked_calls(ctx, decimals)
     }

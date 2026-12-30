@@ -67,7 +67,7 @@ jobs:
         env:
           MIRIFLAGS: -Zmiri-ignore-leaks
         run: |
-          cargo miri test -p naclac-token --no-default-features --features ${{ matrix.features }} --lib -- miri::
+          cargo miri test -p naclac-token --no-default-features --features ${{ matrix.features }} --lib -- miri:: token::batch::
 
   pod:
     name: miri (pod)

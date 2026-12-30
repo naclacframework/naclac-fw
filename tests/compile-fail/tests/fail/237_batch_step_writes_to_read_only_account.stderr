@@ -1,0 +1,8 @@
+error[E0308]: mismatched types
+  --> tests/fail/237_batch_step_writes_to_read_only_account.rs:19:17
+   |
+19 |         source: &cpi.vault,
+   |                 ^^^^^^^^^^ expected `&CpiHandleMut<'_>`, found `&CpiHandle<'_>`
+   |
+   = note: expected reference `&CpiHandleMut<'_>`
+              found reference `&CpiHandle<'_>`

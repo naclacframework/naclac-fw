@@ -28,6 +28,7 @@ pinocchio = ["dep:pinocchio", "dep:bytemuck", "naclac-core/pinocchio"]
 bytemuck = ["naclac-core/bytemuck"]
 borsh = ["naclac-core/borsh"]
 wincode = ["naclac-core/wincode"]
+debug-mode = ["naclac-core/debug-mode"]
 idl-build = ["dep:naclac-idl"]
 
 [lints]

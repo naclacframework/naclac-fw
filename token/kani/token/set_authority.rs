@@ -10,7 +10,7 @@ fn prove_instruction_data_layout() {
     let new_address = Address::new_from_array(new);
     let has_new: bool = kani::any();
 
-    let (data, len) = instruction_data(authority_type, has_new.then_some(&new_address));
+    let (data, len) = set_authority_data(authority_type, has_new.then_some(&new_address));
     assert!(data[0] == SET_AUTHORITY);
     assert!(data[1] == authority_type);
     assert!(data[2] == u8::from(has_new));

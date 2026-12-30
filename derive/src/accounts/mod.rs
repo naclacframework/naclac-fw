@@ -4,6 +4,7 @@
 
 mod account_metas;
 mod bumps;
+mod cpi_handles;
 pub(crate) mod field;
 mod field_loaders;
 mod group;
@@ -234,6 +235,9 @@ fn expand_struct(
     let loadable_impls = loadable::loadable_impls(&shared, &variants);
     let account_helper_impls = account_metas::account_helper_impls(&shared);
     let signer_helper_fns = signer_helpers::signer_helpers(&parsed_fields, &args);
+    let cpi_handles = cpi_handles::build(&ast.vis, struct_name, &parsed_fields);
+    let cpi_handles_struct_def = &cpi_handles.struct_def;
+    let cpi_handles_method = &cpi_handles.method;
 
     let zc_size_guard_consts = &variants.zero_copy.size_guard_consts;
     let borsh_size_guard_consts = &variants.borsh.size_guard_consts;
@@ -254,6 +258,7 @@ fn expand_struct(
 
     Ok(quote! {
         #bumps_struct_def
+        #cpi_handles_struct_def
 
         impl #impl_generics naclac_lang::prelude::EventCpiAccounts for #struct_name #ty_generics #where_clause {
             const NEEDS_EVENT_CPI: bool = #needs_event_cpi;
@@ -273,6 +278,7 @@ fn expand_struct(
             #pinocchio_fns
             #teardown_fn
             #signer_helper_fns
+            #cpi_handles_method
         }
 
         #declared_count_guard

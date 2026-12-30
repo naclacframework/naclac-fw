@@ -361,6 +361,19 @@ pub trait TokenCpi {
         A: ToCpiHandleMut<'a>,
         B: ToCpiHandleMut<'a>,
         C: ToCpiHandle<'a>;
+
+    /// Sends every step in one CPI, in order: if one fails, they all do. The accounts come from
+    /// `cpi_handles()` on the Accounts struct. With the `debug-mode` feature each step is logged
+    /// and sent in a CPI of its own, so the logs show which one failed.
+    fn batch<S: BatchSteps>(&self, steps: S) -> Result<()> {
+        self.batch_signed(steps, &[])
+    }
+
+    fn batch_signed<S: BatchSteps>(
+        &self,
+        steps: S,
+        signer_seeds: &[CpiSigner<'_, '_>],
+    ) -> Result<()>;
 }
 
 macro_rules! impl_token_cpi_helpers {
@@ -921,6 +934,15 @@ macro_rules! impl_token_cpi_helpers {
                     amount,
                     signer_seeds,
                 )
+            }
+
+            #[inline(always)]
+            fn batch_signed<S: BatchSteps>(
+                &self,
+                steps: S,
+                signer_seeds: &[CpiSigner<'_, '_>],
+            ) -> Result<()> {
+                batch::send_batch(self.to_cpi_handle(), &steps, signer_seeds)
             }
         }
     };

@@ -15,7 +15,7 @@ fn the_instruction_data_starts_with_what_both_token_programs_build() {
     let freeze = [0xAB; 32].into();
     for has_freeze in [false, true] {
         let ours_freeze = key(0xAB);
-        let ours = instruction_data(6, &key(2), has_freeze.then_some(&ours_freeze));
+        let ours = initialize_mint_data(6, &key(2), has_freeze.then_some(&ours_freeze));
         let freeze_authority = has_freeze.then_some(&freeze);
         let classic_data =
             classic::initialize_mint2(&CLASSIC_ID, &mint, &authority, freeze_authority, 6)

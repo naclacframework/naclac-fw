@@ -12,6 +12,7 @@
 mod accounts;
 mod approve;
 mod approve_checked;
+mod batch;
 mod burn;
 mod burn_checked;
 mod close_account;
@@ -31,7 +32,7 @@ mod unwrap_lamports;
 mod withdraw_excess_lamports;
 
 pub use crate::state::{Mint, TokenAccount};
-pub use {accounts::*, set_authority::*, sync_native::*, token_cpi::*};
+pub use {accounts::*, batch::*, set_authority::*, sync_native::*, token_cpi::*};
 
 pub(crate) use {
     approve::*, approve_checked::*, burn::*, burn_checked::*, close_account::*, freeze_account::*,

@@ -40,7 +40,7 @@ fn the_data_is_what_both_token_programs_build() {
     let new_authority = key(0xab);
     for authority_type in TYPES {
         for new in [None, Some(&new_authority)] {
-            let (data, len) = instruction_data(authority_type as u8, new);
+            let (data, len) = set_authority_data(authority_type as u8, new);
             let classic_data = classic::set_authority(
                 &CLASSIC_ID,
                 &account,
@@ -133,7 +133,7 @@ fn the_extension_authority_data_is_what_token_2022_builds() {
     let new_authority = key(0xab);
     for (authority_type, official) in EXTENSION_TYPES {
         for new in [None, Some(&new_authority)] {
-            let (data, len) = instruction_data(authority_type as u8, new);
+            let (data, len) = set_authority_data(authority_type as u8, new);
             let official_data = token_2022::set_authority(
                 &TOKEN_2022_ID,
                 &mint,

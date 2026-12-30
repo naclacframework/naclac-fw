@@ -17,11 +17,19 @@ pub struct CpiHandle<'a> {
     pub _phantom: PhantomData<&'a ()>,
 }
 
-/// `lent` is as in [`CpiHandle`].
+/// Dereferences to a [`CpiHandle`], so `&CpiHandleMut` is taken wherever `&CpiHandle` is.
 pub struct CpiHandleMut<'a> {
-    pub info: UncheckedAccount,
-    lent: *const (),
-    pub _phantom: PhantomData<&'a mut ()>,
+    handle: CpiHandle<'a>,
+    _phantom: PhantomData<&'a mut ()>,
+}
+
+impl<'a> core::ops::Deref for CpiHandleMut<'a> {
+    type Target = CpiHandle<'a>;
+
+    #[inline(always)]
+    fn deref(&self) -> &CpiHandle<'a> {
+        &self.handle
+    }
 }
 
 impl CpiHandle<'_> {
@@ -110,8 +118,7 @@ impl CpiHandleMut<'_> {
     #[inline(always)]
     pub fn new(info: UncheckedAccount) -> Self {
         Self {
-            info,
-            lent: core::ptr::null(),
+            handle: CpiHandle::new(info),
             _phantom: PhantomData,
         }
     }
@@ -122,8 +129,11 @@ impl CpiHandleMut<'_> {
     #[inline(always)]
     pub(crate) fn lending(info: UncheckedAccount, held: &UncheckedAccount) -> Self {
         Self {
-            info,
-            lent: held.raw(),
+            handle: CpiHandle {
+                info,
+                lent: held.raw(),
+                _phantom: PhantomData,
+            },
             _phantom: PhantomData,
         }
     }
@@ -132,8 +142,7 @@ impl CpiHandleMut<'_> {
     #[inline(always)]
     pub(crate) fn reborrow(&mut self) -> CpiHandleMut<'_> {
         CpiHandleMut {
-            info: self.info,
-            lent: self.lent,
+            handle: self.handle,
             _phantom: PhantomData,
         }
     }
@@ -141,11 +150,7 @@ impl CpiHandleMut<'_> {
     /// This account as a `CpiHandle`, for a CPI that takes its accounts by reference.
     #[inline(always)]
     pub fn as_handle(&self) -> CpiHandle<'_> {
-        CpiHandle {
-            info: self.info,
-            lent: self.lent,
-            _phantom: PhantomData,
-        }
+        self.handle
     }
 
     /// Resizes the account's data. Unlike `UncheckedAccount::resize`, this works on an account
@@ -165,11 +170,7 @@ impl CpiHandleMut<'_> {
 impl<'a> From<CpiHandleMut<'a>> for CpiHandle<'a> {
     #[inline(always)]
     fn from(handle: CpiHandleMut<'a>) -> Self {
-        Self {
-            info: handle.info,
-            lent: handle.lent,
-            _phantom: PhantomData,
-        }
+        handle.handle
     }
 }
 

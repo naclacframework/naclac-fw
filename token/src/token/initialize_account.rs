@@ -33,7 +33,7 @@ pub(crate) fn initialize_account_with_owner(
     mint: CpiHandle<'_>,
     owner: &Address,
 ) -> Result<()> {
-    let data = instruction_data(owner);
+    let data = initialize_account_data(owner);
 
     #[cfg(not(feature = "pinocchio"))]
     {
@@ -60,7 +60,7 @@ pub(crate) fn initialize_account_with_owner(
 }
 
 /// `[INITIALIZE_ACCOUNT3, owner]`.
-fn instruction_data(owner: &Address) -> [u8; 33] {
+pub(crate) fn initialize_account_data(owner: &Address) -> [u8; 33] {
     let mut data = [0u8; 33];
     data[0] = INITIALIZE_ACCOUNT3;
     let owner: &[u8] = owner.as_ref();

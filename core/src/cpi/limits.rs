@@ -5,6 +5,10 @@
 /// stack frame.
 pub const MAX_CPI_ACCOUNTS: usize = 64;
 
+/// Whether a CPI may have more than [`MAX_CPI_ACCOUNTS`] accounts, building its lists on the
+/// heap: always on `solana`, and with the `cpi-heap` feature on pinocchio.
+pub const HEAP_CPI: bool = cfg!(any(not(feature = "pinocchio"), feature = "cpi-heap"));
+
 /// Max accounts of a pinocchio helper that is inlined, whose account array is therefore in its
 /// caller's stack frame.
 #[cfg(feature = "pinocchio")]

@@ -449,6 +449,10 @@ pub mod token_borsh {
         exercise_permissioned_burn::exercise_permissioned_burn(ctx, amount)
     }
 
+    pub fn exercise_batch(ctx: Context<ExerciseBatch>, mode: u8, amount: u64) -> Result {
+        exercise_batch::exercise_batch(ctx, mode, amount)
+    }
+
     pub fn exercise_checked_calls(ctx: Context<ExerciseCheckedCalls>, decimals: u8) -> Result {
         exercise_checked_calls::exercise_checked_calls(ctx, decimals)
     }

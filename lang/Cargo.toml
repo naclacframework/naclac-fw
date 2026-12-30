@@ -37,7 +37,7 @@ token = ["dep:naclac-token"]
 # Metaplex Core support.
 metadata = ["dep:naclac-metadata"]
 
-debug-mode = ["naclac-core/debug-mode", "naclac-derive/debug-mode"]
+debug-mode = ["naclac-core/debug-mode", "naclac-derive/debug-mode", "naclac-token?/debug-mode"]
 borsh = ["naclac-core/borsh", "naclac-token?/borsh"]
 wincode = ["naclac-core/wincode", "naclac-token?/wincode"]
 idl-build = ["naclac-derive/idl-build", "dep:naclac-idl", "naclac-idl/idl-build", "naclac-core/idl-build", "naclac-token?/idl-build"]
