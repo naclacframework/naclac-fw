@@ -3,9 +3,13 @@
 //! `cpi_handles()` gives only for a `mut` account.
 
 use {
-    super::{bytes::Bytes, BatchSteps},
+    super::{
+        bytes::Bytes,
+        cover::{Cover, Place},
+        BatchSteps,
+    },
     crate::{
-        cpi::CpiList,
+        cpi::{Covered, CpiList},
         prelude::{msg, Address, CpiHandle, CpiHandleMut, CpiSigner, Result},
         token::{
             initialize_account_data, initialize_mint_data,
@@ -61,13 +65,33 @@ macro_rules! impl_step {
             }
 
             #[inline(always)]
-            fn write_accounts<'s>(&'s self, accounts: &mut CpiList<'_, 's>) -> Result<()> {
+            fn write_accounts<'s>(
+                &'s self,
+                mut place: Place,
+                batch: &impl Cover,
+                accounts: &mut CpiList<'_, 's>,
+            ) -> Result<()> {
                 $(
                     let (handle, role) = $role(self.$account);
                     let (is_signer, is_writable) = role.flags();
-                    accounts.push(handle, is_writable, is_signer)?;
+                    let covered = batch.cover(handle, place.take(1));
+                    accounts.push(handle, is_writable, is_signer, covered)?;
                 )+
                 Ok(())
+            }
+
+            #[inline(always)]
+            fn find(&self, wanted: &CpiHandle<'_>, mut place: Place, before: usize) -> Covered {
+                let mut covered = Covered::default();
+                $(
+                    let (handle, role) = $role(self.$account);
+                    if place.take(1).index < before && core::ptr::eq(handle, wanted) {
+                        let (_, is_writable) = role.flags();
+                        covered.info = true;
+                        covered.borrow_check |= is_writable;
+                    }
+                )+
+                covered
             }
 
             #[inline(always)]

@@ -2,6 +2,7 @@
 //! type, so the room for their accounts and data is chosen when compiling.
 
 mod bytes;
+mod cover;
 mod steps;
 
 pub use steps::*;
@@ -9,18 +10,19 @@ pub use steps::*;
 use {
     super::invoke::BATCH,
     crate::{
-        cpi::{CpiInfo, CpiList, CpiMeta, HEAP_CPI, MAX_CPI_ACCOUNTS, STACK_DATA_LEN},
+        cpi::{Covered, CpiInfo, CpiList, CpiMeta, HEAP_CPI, MAX_CPI_ACCOUNTS, STACK_DATA_LEN},
         prelude::{CpiHandle, CpiSigner, ProgramError, Result, Vec},
     },
     bytes::Bytes,
     core::mem::MaybeUninit,
+    cover::{Cover, Place, Unmatched, Whole},
 };
 
 /// The most accounts the runtime takes in one instruction, whose accounts it numbers in a `u8`.
 const MAX_INSTRUCTION_ACCOUNTS: usize = 255;
 
 /// The most accounts and the most data of a batch built in its caller's own stack frame, where the
-/// compiler sees the handles and writes the accounts without reading them back.
+/// compiler sees the handles.
 const INLINE_ACCOUNTS: usize = 16;
 const INLINE_DATA_LEN: usize = 128;
 
@@ -45,8 +47,20 @@ pub trait BatchSteps {
     #[doc(hidden)]
     fn sends_nothing(&self) -> bool;
 
+    /// Appends the accounts, the first of them at `place`. `batch` tells which of them another
+    /// step describes.
     #[doc(hidden)]
-    fn write_accounts<'s>(&'s self, accounts: &mut CpiList<'_, 's>) -> Result<()>;
+    fn write_accounts<'s>(
+        &'s self,
+        place: Place,
+        batch: &impl Cover,
+        accounts: &mut CpiList<'_, 's>,
+    ) -> Result<()>;
+
+    /// What the accounts that are certain to be sent, and are before the index `before`, do for
+    /// `wanted`. The first account of these steps is at `place`.
+    #[doc(hidden)]
+    fn find(&self, wanted: &CpiHandle<'_>, place: Place, before: usize) -> Covered;
 
     #[doc(hidden)]
     fn write_data(&self, data: &mut Bytes<'_>) -> Result<()>;
@@ -69,11 +83,21 @@ impl<S: BatchSteps> BatchSteps for Option<S> {
     }
 
     #[inline(always)]
-    fn write_accounts<'s>(&'s self, accounts: &mut CpiList<'_, 's>) -> Result<()> {
+    fn write_accounts<'s>(
+        &'s self,
+        place: Place,
+        batch: &impl Cover,
+        accounts: &mut CpiList<'_, 's>,
+    ) -> Result<()> {
         match self {
-            Some(steps) => steps.write_accounts(accounts),
+            Some(steps) => steps.write_accounts(place.uncertain(), batch, accounts),
             None => Ok(()),
         }
+    }
+
+    #[inline(always)]
+    fn find(&self, _wanted: &CpiHandle<'_>, _place: Place, _before: usize) -> Covered {
+        Covered::default()
     }
 
     #[inline(always)]
@@ -102,11 +126,22 @@ impl<S: BatchSteps, const N: usize> BatchSteps for [S; N] {
     }
 
     #[inline(always)]
-    fn write_accounts<'s>(&'s self, accounts: &mut CpiList<'_, 's>) -> Result<()> {
+    fn write_accounts<'s>(
+        &'s self,
+        place: Place,
+        batch: &impl Cover,
+        accounts: &mut CpiList<'_, 's>,
+    ) -> Result<()> {
         for steps in self {
-            steps.write_accounts(accounts)?;
+            steps.write_accounts(place.uncertain(), batch, accounts)?;
         }
         Ok(())
+    }
+
+    /// No other step relies on an array, whose accounts are not matched one by one.
+    #[inline(always)]
+    fn find(&self, _wanted: &CpiHandle<'_>, _place: Place, _before: usize) -> Covered {
+        Covered::default()
     }
 
     #[inline(always)]
@@ -147,9 +182,29 @@ macro_rules! impl_tuple {
             }
 
             #[inline(always)]
-            fn write_accounts<'s>(&'s self, accounts: &mut CpiList<'_, 's>) -> Result<()> {
-                $(self.$index.write_accounts(accounts)?;)+
+            fn write_accounts<'s>(
+                &'s self,
+                mut place: Place,
+                batch: &impl Cover,
+                accounts: &mut CpiList<'_, 's>,
+            ) -> Result<()> {
+                $(
+                    let steps = place.take($steps::ACCOUNTS);
+                    self.$index.write_accounts(steps, batch, accounts)?;
+                )+
                 Ok(())
+            }
+
+            #[inline(always)]
+            fn find(&self, wanted: &CpiHandle<'_>, mut place: Place, before: usize) -> Covered {
+                let mut covered = Covered::default();
+                $(
+                    let steps = place.take($steps::ACCOUNTS);
+                    let found = self.$index.find(wanted, steps, before);
+                    covered.info |= found.info;
+                    covered.borrow_check |= found.borrow_check;
+                )+
+                covered
             }
 
             #[inline(always)]
@@ -210,9 +265,10 @@ pub(super) fn send_batch<S: BatchSteps>(
         return steps.send_each(program, signer_seeds);
     }
     if const { S::ACCOUNTS <= 8 && data_len::<S>() <= INLINE_DATA_LEN } {
-        build_and_send::<S, 8, INLINE_DATA_LEN>(program, steps, signer_seeds)
+        build_and_send::<S, 8, INLINE_DATA_LEN>(program, steps, &Whole(steps), signer_seeds)
     } else if const { S::ACCOUNTS <= INLINE_ACCOUNTS && data_len::<S>() <= INLINE_DATA_LEN } {
-        build_and_send::<S, INLINE_ACCOUNTS, INLINE_DATA_LEN>(program, steps, signer_seeds)
+        let batch = Whole(steps);
+        build_and_send::<S, INLINE_ACCOUNTS, INLINE_DATA_LEN>(program, steps, &batch, signer_seeds)
     } else if const { S::ACCOUNTS <= 32 && data_len::<S>() <= SMALL_DATA_LEN } {
         send_small(program, steps, signer_seeds)
     } else if const { data_len::<S>() <= STACK_DATA_LEN } {
@@ -233,13 +289,14 @@ const fn data_len<S: BatchSteps>() -> usize {
 fn build_and_send<S: BatchSteps, const SLOTS: usize, const DATA: usize>(
     program: CpiHandle<'_>,
     steps: &S,
+    batch: &impl Cover,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
     let mut metas = [const { MaybeUninit::uninit() }; SLOTS];
     let mut infos = [const { MaybeUninit::uninit() }; SLOTS];
     let mut data = [const { MaybeUninit::uninit() }; DATA];
     let accounts = CpiList::new(&mut metas, &mut infos);
-    fill_and_send(program, steps, accounts, &mut data, signer_seeds)
+    fill_and_send(program, steps, batch, accounts, &mut data, signer_seeds)
 }
 
 #[inline(never)]
@@ -248,7 +305,7 @@ fn send_small<S: BatchSteps>(
     steps: &S,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    build_and_send::<S, 32, SMALL_DATA_LEN>(program, steps, signer_seeds)
+    build_and_send::<S, 32, SMALL_DATA_LEN>(program, steps, &Unmatched, signer_seeds)
 }
 
 #[inline(never)]
@@ -285,7 +342,7 @@ fn send_large<S: BatchSteps>(
     let mut metas = Vec::with_capacity(S::ACCOUNTS);
     let mut infos = Vec::with_capacity(S::ACCOUNTS);
     let accounts = CpiList::new(metas.spare_capacity_mut(), infos.spare_capacity_mut());
-    fill_and_send(program, steps, accounts, data, signer_seeds)
+    fill_and_send(program, steps, &Unmatched, accounts, data, signer_seeds)
 }
 
 #[inline(never)]
@@ -310,13 +367,14 @@ fn send_with_stack_infos<'s, S: BatchSteps>(
 ) -> Result<()> {
     let mut infos = [const { MaybeUninit::<CpiInfo<'s>>::uninit() }; MAX_CPI_ACCOUNTS];
     let accounts = CpiList::new(metas, &mut infos);
-    fill_and_send(program, steps, accounts, data, signer_seeds)
+    fill_and_send(program, steps, &Unmatched, accounts, data, signer_seeds)
 }
 
 #[inline(always)]
 fn fill_and_send<'s, S: BatchSteps>(
     program: CpiHandle<'_>,
     steps: &'s S,
+    batch: &impl Cover,
     mut accounts: CpiList<'_, 's>,
     data: &mut [MaybeUninit<u8>],
     signer_seeds: &[CpiSigner<'_, '_>],
@@ -324,8 +382,13 @@ fn fill_and_send<'s, S: BatchSteps>(
     let mut data = Bytes::new(data);
     data.push(BATCH)?;
     steps.write_data(&mut data)?;
-    steps.write_accounts(&mut accounts)?;
-    // SAFETY: the accounts were checked by the line above, and nothing borrows one after it.
+    let place = Place {
+        index: 0,
+        is_certain: true,
+    };
+    steps.write_accounts(place, batch, &mut accounts)?;
+    // SAFETY: the line above checked every account sent writable, as `Cover` leaves out a check
+    // only where another place makes it, and nothing borrows an account after it.
     unsafe { accounts.invoke(&program, data.written(), signer_seeds) }
 }
 

@@ -15,12 +15,19 @@ use {
 /// An account's address, whether it signs and whether it is writable.
 type Meta = ([u8; 32], bool, bool);
 
+const START: Place = Place {
+    index: 0,
+    is_certain: true,
+};
+
 /// The accounts and the data `steps` would send.
 fn written<S: BatchSteps>(steps: &S) -> (Vec<Meta>, Vec<u8>) {
     let mut metas = Vec::with_capacity(S::ACCOUNTS);
     let mut infos = Vec::with_capacity(S::ACCOUNTS);
     let mut accounts = CpiList::new(metas.spare_capacity_mut(), infos.spare_capacity_mut());
-    steps.write_accounts(&mut accounts).unwrap();
+    steps
+        .write_accounts(START, &Whole(steps), &mut accounts)
+        .unwrap();
     let accounts = accounts.sent().map(|(address, is_writable, is_signer)| {
         let address = address.to_bytes();
         (address, is_signer, is_writable)
@@ -282,6 +289,79 @@ fn steps_are_written_one_after_another_and_a_none_is_left_out() {
     assert!(accounts == [native, revoked[0], revoked[1], native, native]);
     assert!(data == [1, 1, 17, 2, 1, 5, 1, 1, 17, 1, 1, 17]);
     assert!(accounts_of(&steps) == 7);
+}
+
+/// How many accounts are described when `steps` are matched with each other, and when they are not.
+fn described<S: BatchSteps>(steps: &S) -> (usize, usize) {
+    fn count<S: BatchSteps>(steps: &S, batch: &impl Cover) -> usize {
+        let mut metas = Vec::with_capacity(S::ACCOUNTS);
+        let mut infos = Vec::with_capacity(S::ACCOUNTS);
+        let mut accounts = CpiList::new(metas.spare_capacity_mut(), infos.spare_capacity_mut());
+        steps.write_accounts(START, batch, &mut accounts).unwrap();
+        accounts.infos().len()
+    }
+    (count(steps, &Whole(steps)), count(steps, &Unmatched))
+}
+
+#[test]
+fn an_account_of_several_steps_is_described_once() {
+    let (vault, receiver) = (&handle_mut(1), &handle_mut(2));
+    let owner = &handle_mut(3);
+    let revoke = RevokeStep {
+        source: vault,
+        authority: owner,
+    };
+    let close = CloseAccountStep {
+        account: vault,
+        destination: receiver,
+        authority: owner,
+    };
+    assert!(described(&(revoke, close)) == (3, 5));
+    assert!(described(&(close, close, close)) == (3, 9));
+    assert!(described(&((revoke, revoke), close)) == (3, 7));
+}
+
+#[test]
+fn a_step_that_may_be_left_out_is_not_relied_on() {
+    let (vault, receiver) = (&handle_mut(1), &handle_mut(2));
+    let owner = &handle_mut(3);
+    let revoke = RevokeStep {
+        source: vault,
+        authority: owner,
+    };
+    let close = CloseAccountStep {
+        account: vault,
+        destination: receiver,
+        authority: owner,
+    };
+    assert!(described(&(Some(revoke), close)) == (3, 5));
+    assert!(described(&(None::<RevokeStep<'_>>, close)) == (3, 3));
+    assert!(described(&(Some(revoke), Some(close))) == (5, 5));
+    assert!(described(&([revoke; 2], close)) == (3, 7));
+    assert!(described(&[revoke; 2]) == (4, 4));
+}
+
+#[test]
+fn an_account_only_a_later_step_writes_to_is_still_checked() {
+    let account = account(key(1), key(9), &[]);
+    let vault = &CpiHandleMut::new(account);
+    let other = &handle_mut(2);
+    let _borrow = account.try_borrow_data().unwrap();
+    let steps = (
+        RevokeStep {
+            source: other,
+            authority: vault,
+        },
+        RevokeStep {
+            source: vault,
+            authority: other,
+        },
+    );
+    let mut metas = Vec::with_capacity(4);
+    let mut infos = Vec::with_capacity(4);
+    let mut accounts = CpiList::new(metas.spare_capacity_mut(), infos.spare_capacity_mut());
+    let written = steps.write_accounts(START, &Whole(&steps), &mut accounts);
+    assert!(written.is_err());
 }
 
 fn accounts_of<S: BatchSteps>(_: &S) -> usize {

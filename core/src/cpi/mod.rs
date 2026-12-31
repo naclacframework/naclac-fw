@@ -28,7 +28,7 @@ pub use {
     limits::{
         cpi_account_bound, cpi_account_count_fits, cpi_account_slots, HEAP_CPI, MAX_CPI_ACCOUNTS,
     },
-    list::{CpiInfo, CpiList, CpiMeta},
+    list::{Covered, CpiInfo, CpiList, CpiMeta},
     signer::{CpiSigner, SignerSeeds},
     stack_data::{with_data, DataBuf, STACK_DATA_LEN},
 };

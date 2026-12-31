@@ -1,8 +1,9 @@
-//! `CpiList`: the accounts of one CPI, each written once in the two records the runtime reads.
+//! `CpiList`: the accounts of one CPI, written straight into the records the runtime reads: one
+//! for each place an account has in the instruction, and one for each account.
 
 use {
     super::CpiSigner,
-    crate::prelude::{Address, CpiHandle, NaclacError, Result},
+    crate::prelude::{Address, CpiHandle, NaclacError, Result, UncheckedAccount},
     core::mem::MaybeUninit,
 };
 
@@ -33,14 +34,26 @@ pub type CpiInfo<'a> = ::pinocchio::cpi::CpiAccount<'a>;
 #[cfg(not(feature = "pinocchio"))]
 pub type CpiInfo<'a> = solana_account_info::AccountInfo<'a>;
 
+/// What another place of the same account in the instruction already does, so that this one need
+/// not.
+#[derive(Clone, Copy, Default)]
+#[doc(hidden)]
+pub struct Covered {
+    /// It writes the account's [`CpiInfo`].
+    pub info: bool,
+    /// It is sent writable, so it checks the borrow.
+    pub borrow_check: bool,
+}
+
 /// The accounts of one CPI, appended into room the caller owns.
 #[doc(hidden)]
 pub struct CpiList<'r, 'a> {
     metas: &'r mut [MaybeUninit<CpiMeta<'a>>],
     infos: &'r mut [MaybeUninit<CpiInfo<'a>>],
-    /// The first `len` entries of `metas` and of `infos` are written, and every account among
-    /// them that is sent writable had no borrow but one lent to its handle.
-    len: usize,
+    /// The first `metas_len` entries of `metas` are written.
+    metas_len: usize,
+    /// The first `infos_len` entries of `infos` are written.
+    infos_len: usize,
 }
 
 impl<'r, 'a> CpiList<'r, 'a> {
@@ -52,41 +65,52 @@ impl<'r, 'a> CpiList<'r, 'a> {
         Self {
             metas,
             infos,
-            len: 0,
+            metas_len: 0,
+            infos_len: 0,
         }
     }
 
     /// Appends an account. Fails when it is sent writable while borrowed, unless the borrow was
-    /// lent to the handle, and when the room is full.
+    /// lent to the handle, and when the room is full. `covered` leaves out what another push of
+    /// the same account does.
     #[inline(always)]
     pub fn push(
         &mut self,
         handle: &'a CpiHandle<'_>,
         is_writable: bool,
         is_signer: bool,
+        covered: Covered,
     ) -> Result<()> {
-        if is_writable {
+        if is_writable && !covered.borrow_check {
             handle.check_writable()?;
         }
-        let (Some(meta), Some(info)) = (self.metas.get_mut(self.len), self.infos.get_mut(self.len))
-        else {
+        let Some(meta) = self.metas.get_mut(self.metas_len) else {
             return Err(NaclacError::TooManyCpiAccounts.into());
         };
-        write_account(meta, info, handle, is_writable, is_signer);
-        self.len = self.len.wrapping_add(1);
+        write_meta(meta, handle, is_writable, is_signer);
+        self.metas_len = self.metas_len.wrapping_add(1);
+        if covered.info {
+            return Ok(());
+        }
+        let Some(info) = self.infos.get_mut(self.infos_len) else {
+            return Err(NaclacError::TooManyCpiAccounts.into());
+        };
+        write_info(handle.info, info);
+        self.infos_len = self.infos_len.wrapping_add(1);
         Ok(())
     }
 
     #[inline(always)]
     fn metas(&self) -> &[CpiMeta<'a>] {
-        // SAFETY: the first `len` entries are written.
-        unsafe { core::slice::from_raw_parts(self.metas.as_ptr().cast(), self.len) }
+        // SAFETY: the first `metas_len` entries are written.
+        unsafe { core::slice::from_raw_parts(self.metas.as_ptr().cast(), self.metas_len) }
     }
 
+    /// The records of the accounts, in the order of the pushes that wrote them.
     #[inline(always)]
-    fn infos(&self) -> &[CpiInfo<'a>] {
-        // SAFETY: the first `len` entries are written.
-        unsafe { core::slice::from_raw_parts(self.infos.as_ptr().cast(), self.len) }
+    pub fn infos(&self) -> &[CpiInfo<'a>] {
+        // SAFETY: the first `infos_len` entries are written.
+        unsafe { core::slice::from_raw_parts(self.infos.as_ptr().cast(), self.infos_len) }
     }
 
     /// The accounts so far, each with whether it is sent writable and as a signer.
@@ -98,7 +122,8 @@ impl<'r, 'a> CpiList<'r, 'a> {
     ///
     /// # Safety
     ///
-    /// No borrow of an account sent writable may have been taken since `push` checked it.
+    /// Every account sent writable was pushed at least once with its borrow checked, and no borrow
+    /// of it was taken since.
     #[cfg(feature = "pinocchio")]
     #[inline(always)]
     pub unsafe fn invoke(
@@ -115,8 +140,8 @@ impl<'r, 'a> CpiList<'r, 'a> {
             accounts,
             data,
         };
-        // SAFETY: `push` checked the borrow of every account sent writable, the caller took none
-        // since, and the two records of each account are at the same index.
+        // SAFETY: the caller upholds that no account sent writable is borrowed. The runtime finds
+        // each account's info by its address, and refuses the call when one is missing.
         unsafe {
             ::pinocchio::cpi::invoke_signed_unchecked(
                 &instruction,
@@ -131,7 +156,8 @@ impl<'r, 'a> CpiList<'r, 'a> {
     ///
     /// # Safety
     ///
-    /// No borrow of an account sent writable may have been taken since `push` checked it.
+    /// Every account sent writable was pushed at least once with its borrow checked, and no borrow
+    /// of it was taken since.
     #[cfg(not(feature = "pinocchio"))]
     #[inline(always)]
     pub unsafe fn invoke(
@@ -153,28 +179,23 @@ impl<'r, 'a> CpiList<'r, 'a> {
 
 #[cfg(feature = "pinocchio")]
 #[inline(always)]
-fn write_account<'a>(
+fn write_meta<'a>(
     meta: &mut MaybeUninit<CpiMeta<'a>>,
-    info: &mut MaybeUninit<CpiInfo<'a>>,
     handle: &'a CpiHandle<'_>,
     is_writable: bool,
     is_signer: bool,
 ) {
-    let view = &handle.info.view;
-    meta.write(CpiMeta(::pinocchio::instruction::InstructionAccount::new(
-        view.address(),
-        is_writable,
-        is_signer,
-    )));
-    CpiInfo::init_from_account_view(view, info);
+    let address = handle.info.view.address();
+    let record =
+        ::pinocchio::instruction::InstructionAccount::new(address, is_writable, is_signer);
+    meta.write(CpiMeta(record));
 }
 
 #[cfg(not(feature = "pinocchio"))]
 #[inline(always)]
-fn write_account<'a>(
-    meta: &mut MaybeUninit<CpiMeta<'a>>,
-    info: &mut MaybeUninit<CpiInfo<'a>>,
-    handle: &'a CpiHandle<'_>,
+fn write_meta(
+    meta: &mut MaybeUninit<CpiMeta<'_>>,
+    handle: &CpiHandle<'_>,
     is_writable: bool,
     is_signer: bool,
 ) {
@@ -184,7 +205,23 @@ fn write_account<'a>(
         is_writable,
     };
     meta.write(CpiMeta(record, PhantomData));
-    copy_account_into(info, handle);
+}
+
+/// Never inlined: it is the longest part of a push, so a program holds it once.
+#[cfg(feature = "pinocchio")]
+#[inline(never)]
+fn write_info(account: UncheckedAccount, info: &mut MaybeUninit<CpiInfo<'_>>) {
+    let info = info.as_mut_ptr().cast::<MaybeUninit<CpiInfo<'_>>>();
+    // SAFETY: the pointer comes from a mutable reference and the types differ only in lifetime.
+    // The record holds pointers into the input account, not a reference to `account`.
+    CpiInfo::init_from_account_view(&account.view, unsafe { &mut *info });
+}
+
+/// Never inlined: it is the longest part of a push, so a program holds it once.
+#[cfg(not(feature = "pinocchio"))]
+#[inline(never)]
+fn write_info(account: UncheckedAccount, info: &mut MaybeUninit<CpiInfo<'_>>) {
+    copy_account_into(info, &CpiHandle::new(account));
 }
 
 #[cfg(feature = "pinocchio")]
