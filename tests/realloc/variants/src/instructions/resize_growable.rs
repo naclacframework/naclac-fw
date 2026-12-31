@@ -17,8 +17,7 @@ pub struct ResizeGrowable {
         mut,
         seeds = [SEED_GROWABLE],
         bump,
-        realloc = new_space as usize,
-        realloc::payer = payer
+        realloc(space = new_space as usize, payer = payer),
     )]
     pub growable: Account<Growable>,
 

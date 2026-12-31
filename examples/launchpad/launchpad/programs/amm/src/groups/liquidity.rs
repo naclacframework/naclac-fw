@@ -21,51 +21,28 @@ pub struct LiquidityAccounts {
     )]
     pub pool_state: Account<PoolState>,
 
-    #[account(mint::token_program = token_program_a)]
+    #[account(mint(token_program = token_program_a))]
     pub token_a_mint: InterfaceAccount<Mint>,
 
-    #[account(mint::token_program = token_program_b)]
+    #[account(mint(token_program = token_program_b))]
     pub token_b_mint: InterfaceAccount<Mint>,
 
-    #[account(
-        mut,
-        token::mint = token_a_mint,
-        token::authority = pool_state,
-    )]
+    #[account(mut, token(mint = token_a_mint, authority = pool_state))]
     pub vault_a: InterfaceAccount<TokenAccount>,
 
-    #[account(
-        mut,
-        token::mint = token_b_mint,
-        token::authority = pool_state,
-    )]
+    #[account(mut, token(mint = token_b_mint, authority = pool_state))]
     pub vault_b: InterfaceAccount<TokenAccount>,
 
-    #[account(
-        mut,
-        mint::authority = pool_state,
-    )]
+    #[account(mut, mint(authority = pool_state))]
     pub lp_mint: Account<Mint>,
 
-    #[account(
-        mut,
-        token::mint = token_a_mint,
-        token::authority = user,
-    )]
+    #[account(mut, token(mint = token_a_mint, authority = user))]
     pub user_token_a: InterfaceAccount<TokenAccount>,
 
-    #[account(
-        mut,
-        token::mint = token_b_mint,
-        token::authority = user,
-    )]
+    #[account(mut, token(mint = token_b_mint, authority = user))]
     pub user_token_b: InterfaceAccount<TokenAccount>,
 
-    #[account(
-        mut,
-        token::mint = lp_mint,
-        token::authority = user,
-    )]
+    #[account(mut, token(mint = lp_mint, authority = user))]
     pub user_lp: Account<TokenAccount>,
 
     pub token_program_a: Interface<TokenInterface>,

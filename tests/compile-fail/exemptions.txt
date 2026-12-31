@@ -42,6 +42,8 @@ relation target '{}' on '{}' is optional || covered-by derive/tests/unit/account
 `owner = {}` on '{}' names an optional account || covered-by derive/tests/unit/accounts/field/checks/relational.rs::an_owner_target_that_is_optional_is_an_error
 this field names its token program more than once || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_field_names_its_token_program_once
 `#[instruction(..)]` arguments must be plain names || covered-by derive/tests/unit/accounts/ix_args.rs::an_argument_that_is_not_a_plain_name_is_rejected
+{described} needs a value. || covered-by derive/tests/unit/accounts/field/parser/keys.rs::a_value_is_required_or_refused_as_the_key_needs
+`{nested}` of `{first}` takes no keys of its own. || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_path_under_a_namespace_the_derive_defines_is_not_a_plugin
 `unsafe(..)` takes only `alias` || covered-by derive/tests/unit/accounts/field/parser/mod.rs::unsafe_takes_only_alias
 a signer slot built without a signer check must be a type with IS_SIGNER || reason reached only by a user type spelled `Signer` with a `from_verified_signer` and IS_SIGNER false; naclac's own `Signer` sets IS_SIGNER = true (core/src/wrappers/signer.rs).
 no address check is emitted for this field, so its type must check the program id || reason reached only by a user type spelled `Program` or `Interface` whose CHECKS_PROGRAM_ID is false; naclac's own wrappers set it true (core/src/wrappers/program.rs, interface.rs).
@@ -55,8 +57,8 @@ cannot write to an account loaded read-only. || covered-by core/tests/unit/wrapp
 `with_borrow_released` ended with the account's data still borrowed. || covered-by core/tests/unit/wrappers/data_borrow.rs::a_borrow_kept_past_the_closure_panics
 the program is out of heap memory. || covered-by core/tests/unit/heap.rs::an_allocation_that_does_not_fit_panics
 `close` and `realloc` can't be used on the same field || covered-by derive/tests/unit/accounts/field/parser/mod.rs::close_and_realloc_cannot_share_a_field
-`{key} = {named}` names an optional account || covered-by derive/tests/unit/accounts/field/parser/mod.rs::close_and_payers_need_a_required_account
-`realloc::payer` does nothing without || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_realloc_payer_without_a_size_is_rejected
+{key} names an optional account || covered-by derive/tests/unit/accounts/field/parser/mod.rs::close_and_payers_need_a_required_account
+`payer` of `realloc` does nothing without || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_realloc_payer_without_a_size_is_rejected
 `{key}` can't be used on a `Migration` field || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_migration_rejects_what_does_not_apply_to_it
 token and mint constraints can't be used on a `Migration` field || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_migration_rejects_what_does_not_apply_to_it
 a `Migration` field resizes the account to its new type || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_migration_needs_mut_and_a_payer

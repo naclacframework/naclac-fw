@@ -1,0 +1,5 @@
+error: Naclac Error: `bogus` is not a key of `realloc`. Valid keys: `space`, `payer`, `grow_only`, `any_of`.
+  --> tests/fail/grouped/187_realloc_unknown_key.rs:13:71
+   |
+13 |     #[account(mut, realloc(space = new_space as usize, payer = payer, bogus = true))]
+   |                                                                       ^^^^^

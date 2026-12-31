@@ -7,7 +7,7 @@ pub struct VaultTransfer {
     #[account(mut)]
     pub payer: Signer,
 
-    #[account(mint::token_program = token_program)]
+    #[account(mint(token_program = token_program))]
     pub mint: InterfaceAccount<Mint>,
 
     #[account(
@@ -18,17 +18,15 @@ pub struct VaultTransfer {
 
     #[account(
         mut,
-        token::mint = mint,
-        token::authority = vault_account,
-        token::token_program = token_program,
+        token(
+            mint = mint,
+            authority = vault_account,
+            token_program = token_program,
+        ),
     )]
     pub vault_token_account: InterfaceAccount<TokenAccount>,
 
-    #[account(
-        mut,
-        token::mint = mint,
-        token::token_program = token_program,
-    )]
+    #[account(mut, token(mint = mint, token_program = token_program))]
     pub user_token_account: InterfaceAccount<TokenAccount>,
 
     pub token_program: Interface<TokenInterface>,

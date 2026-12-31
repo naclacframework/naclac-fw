@@ -1,0 +1,5 @@
+error: Naclac Error: `bogus` is not a key of `mint`. Valid keys: `decimals`, `authority`, `freeze_authority`, `token_program`.
+  --> tests/fail/grouped/174_namespace_unknown_key.rs:10:20
+   |
+10 |     #[account(mint(bogus = owner))]
+   |                    ^^^^^

@@ -292,3 +292,7 @@ fn expand_struct(
         #idl_build_accounts_tokens
     })
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/accounts/both_styles.rs"]
+mod both_styles;

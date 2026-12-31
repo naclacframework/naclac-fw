@@ -11,14 +11,14 @@
 
 use {
     super::{ix_args::InstructionArgs, remaining},
-    crate::accounts::field::parser::FieldGroup,
+    crate::accounts::field::parser::{read_keys, FieldGroup, Key},
     proc_macro2::{Delimiter, Group, Ident, Span, TokenStream, TokenTree},
     quote::{format_ident, quote, ToTokens},
     syn::{
         ext::IdentExt,
         parse::{Parse, ParseStream},
         spanned::Spanned,
-        Attribute, Data, DeriveInput, Field, Fields, FieldsNamed, Meta, Path, PathArguments, Type,
+        Data, DeriveInput, Field, Fields, FieldsNamed, Meta, Path, PathArguments, Type,
     },
 };
 
@@ -115,20 +115,17 @@ fn group_fields(fields: &FieldsNamed) -> syn::Result<Vec<FieldGroup>> {
     Ok(groups)
 }
 
-/// The group a field stands for, or `None` for an account.
+/// The group a field stands for, or `None` for an account. A field whose keys can't be read is an
+/// account here: the field parser reports what is wrong with them.
 fn as_group(field: &Field) -> syn::Result<Option<FieldGroup>> {
-    let mut keys = 0;
-    let mut marked = false;
-    for list in field.attrs.iter().filter_map(account_list) {
-        for key in split_keys(list.clone()) {
-            keys += 1;
-            marked |= matches!(key.as_slice(), [TokenTree::Ident(ident)] if ident == "group");
-        }
-    }
-    if !marked {
+    let Ok(keys) = read_keys(&field.attrs) else {
+        return Ok(None);
+    };
+    let is_marker = |key: &Key| key.is("group") && !key.has_value();
+    if !keys.iter().any(is_marker) {
         return Ok(None);
     }
-    if keys > 1 {
+    if keys.len() > 1 {
         return Err(syn::Error::new_spanned(
             &field.ident,
             "Naclac Error: `#[account(group)]` takes no other key. Write the checks on the \
@@ -162,27 +159,6 @@ fn plain_path(ty: &Type) -> Option<&Path> {
         }
         _ => None,
     }
-}
-
-/// The tokens inside an `#[account(...)]` attribute.
-fn account_list(attr: &Attribute) -> Option<&TokenStream> {
-    match &attr.meta {
-        Meta::List(list) if list.path.is_ident("account") => Some(&list.tokens),
-        _ => None,
-    }
-}
-
-fn split_keys(list: TokenStream) -> Vec<Vec<TokenTree>> {
-    let mut keys = vec![Vec::new()];
-    for tree in list {
-        if is_punct(Some(&tree), ',') {
-            keys.push(Vec::new());
-        } else if let Some(key) = keys.last_mut() {
-            key.push(tree);
-        }
-    }
-    keys.retain(|key| !key.is_empty());
-    keys
 }
 
 /// The fields of a struct after its groups were put in place, and for each
@@ -253,7 +229,7 @@ pub(super) fn flatten(
         for attr in &mut field.attrs {
             if let Meta::List(list) = &mut attr.meta {
                 if list.path.is_ident("account") {
-                    list.tokens = flatten_paths(list.tokens.clone(), &members, None)?;
+                    list.tokens = flatten_paths(list.tokens.clone(), &members, false)?;
                 }
             }
         }
@@ -352,7 +328,8 @@ fn check_names(fields: &FieldsNamed, members: &[Member]) -> syn::Result<()> {
 }
 
 /// A group's checks name only its own accounts, so a group means the same in
-/// every struct that takes it.
+/// every struct that takes it. Keys that can't be read are left to the field
+/// parser, which reports what is wrong with them.
 fn check_scope(member: &Member, fields: &FieldsNamed, members: &[Member]) -> syn::Result<()> {
     let is_foreign = |name: &Ident| {
         !member.has(name)
@@ -360,20 +337,19 @@ fn check_scope(member: &Member, fields: &FieldsNamed, members: &[Member]) -> syn
                 || members.iter().any(|other| other.has(name)))
     };
     for account in &member.fields {
-        for list in account.attrs.iter().filter_map(account_list) {
-            for key in split_keys(list.clone()) {
-                let is_key = |tree: &TokenTree| !is_punct(Some(tree), '=');
-                let value: TokenStream = key.into_iter().skip_while(is_key).collect();
-                if let Some(name) = first_value_name(value, &is_foreign) {
-                    return Err(syn::Error::new_spanned(
-                        &member.group.ident,
-                        format!(
-                            "Naclac Error: a check in group `{}` names `{name}`, which is not an \
-                             account of the group. Move that account into the group.",
-                            member.group.ident
-                        ),
-                    ));
-                }
+        let Ok(keys) = read_keys(&account.attrs) else {
+            continue;
+        };
+        for value in keys.iter().flat_map(Key::exprs) {
+            if let Some(name) = first_value_name(value.to_token_stream(), &is_foreign) {
+                return Err(syn::Error::new_spanned(
+                    &member.group.ident,
+                    format!(
+                        "Naclac Error: a check in group `{}` names `{name}`, which is not an \
+                         account of the group. Move that account into the group.",
+                        member.group.ident
+                    ),
+                ));
             }
         }
     }
@@ -412,25 +388,25 @@ fn is_punct(tree: Option<&TokenTree>, wanted: char) -> bool {
 }
 
 /// Turns every `group.account` in the tokens of an `#[account(...)]` into
-/// `account`. `in_value` is `None` for the attribute's own list, where the names
-/// before each `=` are keys and not accounts.
+/// `account`. Unless `in_value`, the tokens are a list of keys, the attribute's
+/// own or a namespace's, where the names before each `=` are not accounts.
 fn flatten_paths(
     tokens: TokenStream,
     members: &[Member],
-    in_value: Option<bool>,
+    in_value: bool,
 ) -> syn::Result<TokenStream> {
     let trees: Vec<TokenTree> = tokens.into_iter().collect();
     let mut flat = Vec::new();
-    let mut value = in_value.unwrap_or(false);
+    let mut value = in_value;
     let mut at = 0;
     while let Some(tree) = trees.get(at) {
         at += 1;
-        if in_value.is_none() {
+        if !in_value {
             value = (value || is_punct(Some(tree), '=')) && !is_punct(Some(tree), ',');
         }
         match tree {
             TokenTree::Group(group) => {
-                let inner = flatten_paths(group.stream(), members, Some(value))?;
+                let inner = flatten_paths(group.stream(), members, value)?;
                 flat.push(regroup(group, inner));
                 continue;
             }

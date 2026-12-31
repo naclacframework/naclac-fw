@@ -1,5 +1,5 @@
-error: Naclac Error: `associated_token::token_program` is written more than once on this field; keep one.
-  --> tests/fail/172_ata_token_program_twice.rs:17:153
+error: Naclac Error: `token_program` of `associated_token` is written more than once on this field; keep one.
+  --> tests/fail/172_ata_token_program_twice.rs:23:27
    |
-17 | ...associated_token::token_program = token_program, associated_token::token_program = token_program)]
-   |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+23 |         associated_token::token_program = token_program
+   |                           ^^^^^^^^^^^^^

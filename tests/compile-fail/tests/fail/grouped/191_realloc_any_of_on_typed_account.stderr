@@ -1,0 +1,5 @@
+error: Naclac Error: `any_of` of `realloc` reads the account's raw bytes, so the field must be `UncheckedAccount`. Give a typed account one size instead.
+  --> tests/fail/grouped/191_realloc_any_of_on_typed_account.rs:13:18
+   |
+13 |     pub account: Account<FooData>,
+   |                  ^^^^^^^^^^^^^^^^

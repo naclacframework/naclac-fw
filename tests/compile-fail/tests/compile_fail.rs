@@ -10,8 +10,10 @@
 //! Each fixture directory (`tests/fail` and `tests/pass`) holds the fixtures
 //! of every configuration at its top level, and one sub-folder per narrower
 //! scope: `solana`, `pinocchio`, `bytemuck`, `borsh`, `wincode`, `heap`
-//! (Borsh and Wincode, where the check and its message are the same), and the
-//! five exact combinations such as `solana-bytemuck`. A run takes the top level
+//! (Borsh and Wincode, where the check and its message are the same), the five
+//! exact combinations such as `solana-bytemuck`, and `grouped`, which every
+//! ordinary configuration runs: the top-level fixtures with a key of a
+//! namespace, written in the grouped style. A run takes the top level
 //! plus every scope that matches its configuration. A fixture belongs in a
 //! scope when the check it exercises is emitted only there.
 //!
@@ -91,6 +93,7 @@ fn scopes() -> Vec<String> {
         return vec!["no-layout".to_string(), format!("{}-no-layout", runtime())];
     }
     let mut scopes = vec![
+        "grouped".to_string(),
         runtime().to_string(),
         layout().to_string(),
         format!("{}-{}", runtime(), layout()),

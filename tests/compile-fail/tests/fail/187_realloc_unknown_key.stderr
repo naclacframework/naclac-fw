@@ -1,5 +1,5 @@
-error: Naclac Error: `realloc::bogus` is not a constraint. Valid keys: `realloc::payer`, `realloc::grow_only`, `realloc::any_of`.
-  --> tests/fail/187_realloc_unknown_key.rs:13:74
+error: Naclac Error: `bogus` is not a key of `realloc`. Valid keys: `space`, `payer`, `grow_only`, `any_of`.
+  --> tests/fail/187_realloc_unknown_key.rs:13:83
    |
 13 |     #[account(mut, realloc = new_space as usize, realloc::payer = payer, realloc::bogus = true)]
-   |                                                                          ^^^^^^^^^^^^^^
+   |                                                                                   ^^^^^

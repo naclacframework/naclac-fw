@@ -12,8 +12,8 @@ use {
                 relational_field_index,
             },
             parser::{
-                has_safety_doc_comment, is_reserved_key, parse_relation, parse_value_with_error,
-                PluginConstraint, RelationConfig,
+                has_safety_doc_comment, is_reserved_key, read_keys, relation, PluginConstraint,
+                RelationConfig,
             },
         },
         type_classify,
@@ -25,7 +25,7 @@ use {
 
 const KEY_ERROR: &str = "Naclac Error: a `Remaining` field accepts only `mut`, `signer`, \
                          `executable`, `rent_exempt`, `owner = X`, `slots = N`, relations, \
-                         `token::*` and `mint::*` in `#[account(...)]`.";
+                         and the keys of `token` and `mint` in `#[account(...)]`.";
 
 /// The `Remaining<T>` field of a struct, which is not a declared account.
 pub(super) struct RemainingField {
@@ -133,76 +133,52 @@ pub(super) fn split(fields: &FieldsNamed) -> syn::Result<(FieldsNamed, Option<Re
     Ok((declared_fields, found))
 }
 
-/// The keys of the field's `#[account(...)]` attributes. Relations and the
-/// `token::`/`mint::` keys are read as on a declared field, and a key written
-/// twice is rejected as on a declared field.
+/// The keys of the field's `#[account(...)]` attributes, read as on a declared
+/// field.
 fn parse_attrs(attrs: &[syn::Attribute]) -> syn::Result<Attrs> {
     let mut parsed = Attrs::default();
-    let mut written_keys: Vec<String> = Vec::new();
-    for attr in attrs.iter().filter(|attr| attr.path().is_ident("account")) {
-        attr.parse_nested_meta(|meta| {
-            let path = &meta.path;
-            let written = path
-                .segments
-                .iter()
-                .map(|segment| segment.ident.to_string())
-                .collect::<Vec<_>>()
-                .join("::");
-            if written_keys.contains(&written) {
-                return Err(syn::Error::new_spanned(
-                    path,
-                    format!(
-                        "Naclac Error: `{written}` is written more than once on this field; \
-                         keep one."
-                    ),
-                ));
-            }
-            written_keys.push(written);
-            if path.is_ident("mut") {
-                parsed.mutable = true;
-            } else if path.is_ident("signer") {
-                parsed.signer = true;
-            } else if path.is_ident("executable") {
-                parsed.executable = true;
-            } else if path.is_ident("rent_exempt") {
-                parsed.rent_exempt = true;
-            } else if path.is_ident("owner") {
-                let (owner, error) = parse_value_with_error(&meta)?;
-                parsed.owner = Some(owner);
-                parsed.owner_error = error;
-            } else if path.is_ident("slots") {
-                parsed.slots = Some(meta.value()?.parse::<Expr>()?);
-            } else if let Some(namespace) = item_namespace(path) {
-                let mut namespace_path = path.clone();
-                namespace_path.segments.pop();
-                namespace_path.segments.pop_punct();
-                let constraint = PluginConstraint {
-                    namespace: namespace_path,
-                    key: path.segments[1].ident.clone(),
-                    value: meta.value()?.parse::<Expr>()?,
-                };
-                builtin_namespaces::validate_key(
-                    namespace,
-                    &constraint,
-                    &parsed.constraints,
-                    path,
-                )?;
-                parsed.constraints.push(constraint);
-            } else if path.get_ident().is_some() && !is_reserved_key(path) {
-                parsed.relations.push(parse_relation(path, &meta)?);
-            } else {
-                return Err(meta.error(KEY_ERROR));
-            }
-            Ok(())
-        })?;
+    for key in read_keys(attrs)? {
+        if let Some(path) = key.namespace.clone() {
+            let Some(namespace) = item_namespace(&path) else {
+                return Err(syn::Error::new_spanned(&path.segments[0], KEY_ERROR));
+            };
+            builtin_namespaces::validate_key(namespace, &key.name, &parsed.constraints)?;
+            parsed.constraints.push(PluginConstraint {
+                namespace: path,
+                key: key.name.clone(),
+                value: key.expr()?,
+            });
+        } else if key.is("mut") {
+            key.flag()?;
+            parsed.mutable = true;
+        } else if key.is("signer") {
+            key.flag()?;
+            parsed.signer = true;
+        } else if key.is("executable") {
+            key.flag()?;
+            parsed.executable = true;
+        } else if key.is("rent_exempt") {
+            key.flag()?;
+            parsed.rent_exempt = true;
+        } else if key.is("owner") {
+            let (owner, error) = key.expr_and_error()?;
+            parsed.owner = Some(owner);
+            parsed.owner_error = error;
+        } else if key.is("slots") {
+            parsed.slots = Some(key.expr()?);
+        } else if is_reserved_key(&key.name) {
+            return Err(syn::Error::new_spanned(&key.name, KEY_ERROR));
+        } else {
+            parsed.relations.push(relation(key)?);
+        }
     }
     Ok(parsed)
 }
 
-/// The builtin namespace a `namespace::key` path is written in, when it is one
-/// of `REMAINING_ITEM_NAMESPACES`.
+/// The builtin namespace `path` names, when it is one of
+/// `REMAINING_ITEM_NAMESPACES`.
 fn item_namespace(path: &syn::Path) -> Option<&'static builtin_namespaces::Namespace> {
-    if path.segments.len() != 2 {
+    if path.segments.len() != 1 {
         return None;
     }
     let name = path.segments[0].ident.to_string();
@@ -320,7 +296,7 @@ fn item_value_reference(value: &Expr, shared: &Shared) -> TokenStream {
     }
 }
 
-/// The field's `token::`/`mint::` checks on `__item`, in table order, built as
+/// The field's `token` and `mint` checks on `__item`, in table order, built as
 /// on a declared field.
 fn namespace_item_checks(shared: &Shared, field: &RemainingField) -> Vec<TokenStream> {
     let program_index =

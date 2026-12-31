@@ -1,0 +1,5 @@
+error: Naclac Error: `token_program` of `associated_token` is written more than once on this field; keep one.
+  --> tests/fail/grouped/172_ata_token_program_twice.rs:20:89
+   |
+20 |         associated_token(mint = mint, authority = owner, token_program = token_program, token_program = token_program),
+   |                                                                                         ^^^^^^^^^^^^^

@@ -1,12 +1,17 @@
 //! Parses the `#[account(...)]` attribute of each field of an Accounts struct
-//! into a `ParsedField` for the code generators. `attrs` reads the attribute
-//! text, `validate` rejects invalid combinations and fills defaults.
+//! into a `ParsedField` for the code generators. `keys` reads the attribute
+//! text, `attrs` sorts its keys, `validate` rejects invalid combinations and
+//! fills defaults.
 
 mod attrs;
+mod keys;
 mod validate;
 
-pub(crate) use attrs::{is_reserved_key, parse_relation, parse_value_with_error};
-pub(crate) use validate::has_safety_doc_comment;
+pub(crate) use {
+    attrs::{is_reserved_key, relation},
+    keys::{not_a_key, read_keys, Key},
+    validate::has_safety_doc_comment,
+};
 
 use {
     proc_macro2::TokenStream,
@@ -82,7 +87,7 @@ pub struct ParsedField {
     pub realloc: Option<ReallocConfig>,
     /// Extra accounts appended to an `init_if_needed` ATA-creation CPI.
     pub extra_accounts: Option<syn::ExprArray>,
-    /// `namespace::key = value` constraints (builtin or external), in written order.
+    /// The constraints of a namespace (builtin or external), in written order.
     pub plugin_constraints: Vec<PluginConstraint>,
     pub index: usize,
     /// True for `Option<T>`; `ty` already holds the unwrapped inner `T`.
@@ -120,7 +125,7 @@ pub fn access_of(expr: &impl quote::ToTokens, fields: &[ParsedField]) -> TokenSt
     }
 }
 
-/// One `namespace::key = value` constraint.
+/// One key of a namespace, such as `mint` of `token`, with its value.
 #[derive(Clone)]
 pub struct PluginConstraint {
     pub namespace: syn::Path,
@@ -148,7 +153,7 @@ pub enum ReallocSpace {
 pub struct ReallocConfig {
     pub space: ReallocSpace,
     pub payer: Ident,
-    /// Clamps `realloc::any_of` size so it never shrinks the account.
+    /// Clamps the size `any_of` gives so it never shrinks the account.
     pub grow_only: bool,
 }
 
@@ -207,7 +212,7 @@ pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>
         parsed_fields.push(parsed);
     }
 
-    // Force both endpoints of `close`/`realloc::payer` mutable before checking `dup`/`alias`.
+    // Force both endpoints of `close` and a `realloc` payer mutable before checking `dup`/`alias`.
     let mut extra_mut_targets: Vec<Ident> = Vec::new();
     for field in &parsed_fields {
         if let Some(dest) = &field.close_destination {
@@ -235,11 +240,11 @@ pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>
         if field.parse_error.is_some() {
             continue;
         }
-        let close = field.close_destination.as_ref().map(|to| ("close", to));
+        let close = field.close_destination.as_ref().map(|to| ("`close`", to));
         let realloc_payer = field
             .realloc
             .as_ref()
-            .map(|realloc| ("realloc::payer", &realloc.payer));
+            .map(|realloc| ("`payer` of `realloc`", &realloc.payer));
         let init_payer = field
             .init_config
             .as_ref()
@@ -247,7 +252,7 @@ pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>
                 syn::Expr::Path(path) => path.path.get_ident(),
                 _ => None,
             })
-            .map(|payer| ("payer", payer));
+            .map(|payer| ("`payer`", payer));
         let optional = [close, realloc_payer, init_payer]
             .into_iter()
             .flatten()
@@ -256,8 +261,8 @@ pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>
             field.parse_error = Some(syn::Error::new_spanned(
                 named,
                 format!(
-                    "Naclac Error: `{key} = {named}` names an optional account, which may be \
-                     absent. Make `{named}` a required account."
+                    "Naclac Error: {key} names an optional account, which may be absent. Make \
+                     `{named}` a required account."
                 ),
             ));
             continue;
@@ -265,8 +270,8 @@ pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>
         if field.is_dup && field.is_mut {
             field.parse_error = Some(syn::Error::new_spanned(
                 &field.ident,
-                "Naclac Error: a `dup` field is read-only, but `close` or `realloc::payer` writes \
-                 this one. Use `unsafe(alias)` for a mutable duplicate.",
+                "Naclac Error: a `dup` field is read-only, but `close` or the `payer` of `realloc` \
+                 writes this one. Use `unsafe(alias)` for a mutable duplicate.",
             ));
         }
         if field.is_alias && !field.is_mut {

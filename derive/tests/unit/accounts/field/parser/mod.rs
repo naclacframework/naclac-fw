@@ -25,18 +25,18 @@ fn error_of(fields: &str) -> String {
 fn a_misspelled_key_is_rejected_instead_of_dropping_the_check() {
     let message = error_of("#[account(mut, token::authorty = vault)] a: Account<TokenAccount>");
     assert!(
-        message.contains("`token::authorty` is not a constraint"),
+        message.contains("`authorty` is not a key of `token`"),
         "{message}"
     );
-    assert!(message.contains("`token::authority`"), "{message}");
+    assert!(message.contains("`authority`"), "{message}");
     let message = error_of("#[account(mint::decimal = 6)] m: Account<Mint>");
     assert!(
-        message.contains("`mint::decimal` is not a constraint"),
+        message.contains("`decimal` is not a key of `mint`"),
         "{message}"
     );
     let message = error_of("#[account(associated_token::owner = o)] t: Account<TokenAccount>");
     assert!(
-        message.contains("`associated_token::owner` is not a constraint"),
+        message.contains("`owner` is not a key of `associated_token`"),
         "{message}"
     );
 }
@@ -57,10 +57,10 @@ fn each_namespace_names_its_token_program() {
 
 #[test]
 fn the_bare_program_key_points_to_token_program() {
-    let message = error_of("#[account(token::program = tp)] a: Account<TokenAccount>");
-    assert!(message.contains("`token::token_program`"), "{message}");
-    let message = error_of("#[account(mint::program = tp)] m: Account<Mint>");
-    assert!(message.contains("`mint::token_program`"), "{message}");
+    for attr in ["token::program = tp", "mint(program = tp)"] {
+        let message = error_of(&format!("#[account({attr})] a: UncheckedAccount"));
+        assert!(message.contains("Write `token_program` to"), "{message}");
+    }
 }
 
 fn plugin_keys(field: &ParsedField) -> Vec<(String, String)> {
@@ -106,11 +106,13 @@ fn a_qualified_namespace_keeps_its_whole_path() {
 
 #[test]
 fn a_path_under_a_namespace_the_derive_defines_is_not_a_plugin() {
-    let message = error_of("#[account(token::mint::extra = m)] a: Account<TokenAccount>");
-    assert!(
-        message.contains("`token::mint::extra` is not a constraint"),
-        "{message}"
-    );
+    for attr in ["token::mint::extra = m", "token(mint(extra = m))"] {
+        let message = error_of(&format!("#[account({attr})] a: Account<TokenAccount>"));
+        assert!(
+            message.contains("`mint` of `token` takes no keys of its own"),
+            "{message}"
+        );
+    }
 }
 
 #[test]
@@ -210,7 +212,7 @@ fn realloc_zero_is_not_a_constraint() {
         "#[account(mut, realloc = 8, realloc::payer = p, realloc::zero = true)] a: Account<A>",
     );
     assert!(
-        message.contains("`realloc::zero` is not a constraint"),
+        message.contains("`zero` is not a key of `realloc`"),
         "{message}"
     );
 }
@@ -219,7 +221,7 @@ fn realloc_zero_is_not_a_constraint() {
 fn realloc_any_of_needs_an_unchecked_account_field() {
     let message =
         error_of("#[account(mut, realloc::any_of = [A], realloc::payer = p)] a: Account<A>");
-    assert!(message.contains("must be `UncheckedAccount`"), "{message}");
+    assert!(message.contains("be `UncheckedAccount`"), "{message}");
 }
 
 #[test]
@@ -228,10 +230,10 @@ fn an_unknown_realloc_key_lists_the_valid_ones() {
         "#[account(mut, realloc = 8, realloc::payer = p, realloc::bogus = true)] a: Account<A>",
     );
     assert!(
-        message.contains("`realloc::bogus` is not a constraint"),
+        message.contains("`bogus` is not a key of `realloc`"),
         "{message}"
     );
-    assert!(message.contains("`realloc::payer`"), "{message}");
+    assert!(message.contains("`payer`"), "{message}");
 }
 
 #[test]
@@ -335,16 +337,17 @@ fn close_and_realloc_cannot_share_a_field() {
 #[test]
 fn close_and_payers_need_a_required_account() {
     for (key, attrs) in [
-        ("close", "close = p"),
-        ("realloc::payer", "realloc = 8, realloc::payer = p"),
-        ("payer", "init, payer = p"),
-        ("payer", "init_if_needed, payer = p"),
-        ("payer", "init_unchecked, payer = p"),
+        ("`close`", "close = p"),
+        ("`payer` of `realloc`", "realloc = 8, realloc::payer = p"),
+        ("`payer` of `realloc`", "realloc(space = 8, payer = p)"),
+        ("`payer`", "init, payer = p"),
+        ("`payer`", "init_if_needed, payer = p"),
+        ("`payer`", "init_unchecked, payer = p"),
     ] {
         let optional = format!("#[account({attrs})] a: Account<A>, p: Option<Signer>");
         let message = error_of(&optional);
         assert!(
-            message.contains(&format!("`{key} = p` names an optional account")),
+            message.contains(&format!("Error: {key} names an optional account")),
             "{message}"
         );
         let required = format!("#[account({attrs})] a: Account<A>, p: Signer");
@@ -356,7 +359,7 @@ fn close_and_payers_need_a_required_account() {
 fn a_realloc_payer_without_a_size_is_rejected() {
     let message = error_of("#[account(mut, realloc::payer = p)] a: Account<A>, p: Signer");
     assert!(
-        message.contains("`realloc::payer` does nothing without"),
+        message.contains("`payer` of `realloc` does nothing"),
         "{message}"
     );
 }
@@ -388,7 +391,7 @@ fn a_migration_needs_mut_and_a_payer() {
             "#[account({attrs})] a: Migration<A, B>, p: Signer"
         ));
         assert!(
-            message.contains("needs `mut` and `realloc::payer = <account>`"),
+            message.contains("needs `mut` and a `payer` in `realloc`"),
             "{attrs}: {message}"
         );
     }
@@ -404,7 +407,7 @@ fn a_migration_rejects_what_does_not_apply_to_it() {
         ("dup", "dup"),
         ("unsafe(alias)", "mut, unsafe(alias)"),
         ("owner", "mut, owner = p"),
-        ("realloc::any_of", "mut, realloc::any_of = [A]"),
+        ("any_of", "mut, realloc::any_of = [A]"),
     ] {
         let message = error_of(&format!(
             "#[account({attrs})] a: Migration<A, B>, p: Signer"

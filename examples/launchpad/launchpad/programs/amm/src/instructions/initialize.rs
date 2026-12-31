@@ -23,10 +23,10 @@ pub struct Initialize {
     #[account(mut)]
     pub payer: Signer,
 
-    #[account(mint::token_program = token_program_a)]
+    #[account(mint(token_program = token_program_a))]
     pub token_a_mint: InterfaceAccount<Mint>,
 
-    #[account(mint::token_program = token_program_b)]
+    #[account(mint(token_program = token_program_b))]
     pub token_b_mint: InterfaceAccount<Mint>,
 
     #[account(
@@ -45,9 +45,11 @@ pub struct Initialize {
         payer = payer,
         seeds = LpMintSeeds::seeds(pool_state.address()),
         bump,
-        mint::decimals = LP_DECIMALS,
-        mint::authority = pool_state,
-        mint::token_program = lp_token_program,
+        mint(
+            decimals = LP_DECIMALS,
+            authority = pool_state,
+            token_program = lp_token_program,
+        ),
     )]
     pub lp_mint: UncheckedAccount,
 
@@ -60,9 +62,11 @@ pub struct Initialize {
         payer = payer,
         seeds = VaultSeeds::seeds(pool_state.address(), token_a_mint.address()),
         bump,
-        token::mint = token_a_mint,
-        token::authority = pool_state,
-        token::token_program = token_program_a,
+        token(
+            mint = token_a_mint,
+            authority = pool_state,
+            token_program = token_program_a,
+        ),
     )]
     pub vault_a: UncheckedAccount,
 
@@ -72,24 +76,18 @@ pub struct Initialize {
         payer = payer,
         seeds = VaultSeeds::seeds(pool_state.address(), token_b_mint.address()),
         bump,
-        token::mint = token_b_mint,
-        token::authority = pool_state,
-        token::token_program = token_program_b,
+        token(
+            mint = token_b_mint,
+            authority = pool_state,
+            token_program = token_program_b,
+        ),
     )]
     pub vault_b: UncheckedAccount,
 
-    #[account(
-        mut,
-        token::mint = token_a_mint,
-        token::authority = payer,
-    )]
+    #[account(mut, token(mint = token_a_mint, authority = payer))]
     pub depositor_token_a: InterfaceAccount<TokenAccount>,
 
-    #[account(
-        mut,
-        token::mint = token_b_mint,
-        token::authority = payer,
-    )]
+    #[account(mut, token(mint = token_b_mint, authority = payer))]
     pub depositor_token_b: InterfaceAccount<TokenAccount>,
 
     /// SAFETY: `init` + `associated_token::*` below have the Associated Token
@@ -99,9 +97,11 @@ pub struct Initialize {
     #[account(
         init,
         payer = payer,
-        associated_token::mint = lp_mint,
-        associated_token::authority = payer,
-        associated_token::token_program = lp_token_program,
+        associated_token(
+            mint = lp_mint,
+            authority = payer,
+            token_program = lp_token_program,
+        ),
     )]
     pub depositor_lp: UncheckedAccount,
 

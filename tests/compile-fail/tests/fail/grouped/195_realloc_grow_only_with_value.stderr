@@ -1,0 +1,5 @@
+error: expected `,`
+  --> tests/fail/grouped/195_realloc_grow_only_with_value.rs:14:73
+   |
+14 |     #[account(mut, realloc(any_of = [FooData], payer = payer, grow_only = true))]
+   |                                                                         ^

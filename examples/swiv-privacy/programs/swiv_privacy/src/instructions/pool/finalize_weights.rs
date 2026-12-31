@@ -25,11 +25,7 @@ pub struct FinalizeWeights {
     #[account(group)]
     pub staked: PoolVaultAccounts,
 
-    #[account(
-        mut,
-        token::mint = staked.token_mint,
-        token::authority = protocol.treasury_wallet,
-    )]
+    #[account(mut, token(mint = staked.token_mint, authority = protocol.treasury_wallet))]
     pub treasury_token_account: Account<TokenAccount>,
 
     pub token_program: Program<Token>,

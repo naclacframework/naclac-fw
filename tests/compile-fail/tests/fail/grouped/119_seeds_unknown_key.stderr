@@ -1,0 +1,5 @@
+error: Naclac Error: `bogus` is not a key of `seeds`. Valid keys: `program`.
+ --> tests/fail/grouped/119_seeds_unknown_key.rs:9:45
+  |
+9 |     #[account(seeds = [b"foo"], bump, seeds(bogus = 1))]
+  |                                             ^^^^^

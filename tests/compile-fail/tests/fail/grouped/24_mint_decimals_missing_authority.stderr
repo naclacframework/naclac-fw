@@ -1,0 +1,5 @@
+error: Naclac Error: `mint` needs `authority` next to `decimals`.
+  --> tests/fail/grouped/24_mint_decimals_missing_authority.rs:24:9
+   |
+24 |     pub mint: UncheckedAccount,
+   |         ^^^^

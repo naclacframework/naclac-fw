@@ -43,8 +43,7 @@ pub struct CreatePool {
         payer = created_by,
         seeds = [SEED_POOL_VAULT, pool.address().as_ref()],
         bump,
-        token::mint = token_mint,
-        token::authority = pool,
+        token(mint = token_mint, authority = pool),
     )]
     pub pool_vault: Account<TokenAccount>,
 

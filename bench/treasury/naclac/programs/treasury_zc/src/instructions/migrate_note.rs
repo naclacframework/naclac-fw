@@ -8,7 +8,7 @@ pub struct MigrateNote {
     #[account(mut)]
     pub authority: Signer,
 
-    #[account(mut, authority = authority, realloc::payer = authority)]
+    #[account(mut, authority = authority, realloc(payer = authority))]
     pub note: Migration<Note, NoteV2>,
 
     pub system_program: Program<System>,

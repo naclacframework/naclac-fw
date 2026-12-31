@@ -10,11 +10,7 @@ pub struct CheckVaultConstraints {
     pub mint: Account<Mint>,
     pub mint_authority: Account<MintAuthority>,
 
-    #[account(
-        mut,
-        token::mint = mint,
-        token::authority = mint_authority,
-    )]
+    #[account(mut, token(mint = mint, authority = mint_authority))]
     pub vault: Account<TokenAccount>,
 }
 

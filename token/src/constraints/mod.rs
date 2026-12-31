@@ -21,7 +21,7 @@ use crate::{prelude::Loaded, wrappers::HoldsBorrow};
 /// constraint checks at runtime. On any other type, such as a program's own account, its bytes
 /// would be read as `D`.
 #[diagnostic::on_unimplemented(
-    message = "Naclac Error: `{Self}` can't take this constraint. Put `token::` on a token account (or `associated_token::`), `mint::` on a mint (`Account`/`InterfaceAccount`), or use `UncheckedAccount`."
+    message = "Naclac Error: `{Self}` can't take this constraint. Put `token` on a token account (or `associated_token`), `mint` on a mint (`Account`/`InterfaceAccount`), or use `UncheckedAccount`."
 )]
 pub trait ConstraintTarget<D> {}
 

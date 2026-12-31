@@ -1,0 +1,5 @@
+error: Naclac Error: `any_of` of `realloc` takes a list of bare type paths, e.g. `[Global]`.
+  --> tests/fail/grouped/117_realloc_any_of_entries.rs:13:38
+   |
+13 |     #[account(mut, realloc(any_of = [1], payer = payer))]
+   |                                      ^

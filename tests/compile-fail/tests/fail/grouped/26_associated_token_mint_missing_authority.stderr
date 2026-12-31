@@ -1,0 +1,5 @@
+error: Naclac Error: `associated_token` needs `authority` next to `mint`.
+  --> tests/fail/grouped/26_associated_token_mint_missing_authority.rs:21:9
+   |
+21 |     pub vault: UncheckedAccount,
+   |         ^^^^^

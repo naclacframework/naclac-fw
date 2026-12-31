@@ -27,9 +27,11 @@ pub struct CreateMintWithFreeze {
         payer = payer,
         seeds = [SEED_MINT, &id.to_le_bytes()],
         bump,
-        mint::decimals = decimals,
-        mint::authority = mint_authority,
-        mint::freeze_authority = mint_authority,
+        mint(
+            decimals = decimals,
+            authority = mint_authority,
+            freeze_authority = mint_authority,
+        ),
     )]
     pub mint: UncheckedAccount,
 

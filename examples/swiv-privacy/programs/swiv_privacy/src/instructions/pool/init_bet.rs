@@ -31,11 +31,7 @@ pub struct InitBet {
     #[account(group)]
     pub staked: PoolVaultAccounts,
 
-    #[account(
-        mut,
-        token::mint = staked.token_mint,
-        token::authority = user,
-    )]
+    #[account(mut, token(mint = staked.token_mint, authority = user))]
     pub user_token_account: Account<TokenAccount>,
 
     #[account(

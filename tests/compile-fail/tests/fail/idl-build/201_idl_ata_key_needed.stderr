@@ -1,4 +1,4 @@
-error: Naclac Error: `associated_token::mint` is needed to describe this account's address in the IDL.
+error: Naclac Error: `associated_token` needs `mint` to describe this account's address in the IDL.
   --> tests/fail/idl-build/201_idl_ata_key_needed.rs:18:9
    |
 18 |     pub vault: Account<TokenAccount>,

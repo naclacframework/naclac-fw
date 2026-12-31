@@ -1,8 +1,8 @@
-//! Builtin constraint namespaces (`token::`, `mint::`, `associated_token::`).
+//! Builtin constraint namespaces (`token`, `mint`, `associated_token`).
 //! Unlisted namespaces resolve in the program's own scope.
 
 use {
-    crate::accounts::field::parser::{ParsedField, PluginConstraint},
+    crate::accounts::field::parser::{not_a_key, ParsedField, PluginConstraint},
     proc_macro2::{Ident, TokenStream},
     quote::quote,
 };
@@ -114,11 +114,10 @@ const TOKEN_PROGRAM: Filled = Filled {
     key: TOKEN_PROGRAM_KEY,
     from: &["Token", "Token2022", "TokenInterface"],
     missing: "Naclac Error: this `init` needs a token program: add a `Program<Token>` field, or \
-              name one with `token::token_program`, `mint::token_program` or \
-              `associated_token::token_program`.",
+              name one with `token_program` in `token`, `mint` or `associated_token`.",
     ambiguous: "Naclac Error: more than one field could be this account's token program \
-                ({fields}); choose one with `token::token_program`, `mint::token_program` or \
-                `associated_token::token_program`.",
+                ({fields}); choose one with `token_program` in `token`, `mint` or \
+                `associated_token`.",
 };
 
 const TOKEN_PROGRAM_NOT_A_FIELD: &str = "Naclac Error: the token program must name a field of \
@@ -135,9 +134,12 @@ const ASSOCIATED_TOKEN_PROGRAM: Filled = Filled {
 };
 
 const TOKEN_PROGRAM_HINT: Option<(&str, &str)> =
-    Some(("program", "token_program` to name the token program."));
+    Some(("program", " Write `token_program` to name the token program."));
 
 const ASSOCIATED_TOKEN_PROGRAM_ID_PATH: &str = "naclac_lang::prelude::ASSOCIATED_TOKEN_PROGRAM_ID";
+
+const ATA_AUTHORITY_MISSING: &str =
+    "Naclac Error: `associated_token` needs `authority` next to `mint`.";
 
 pub(crate) const NAMESPACES: &[Namespace] = &[
     Namespace {
@@ -159,8 +161,7 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
             trigger: "mint",
             required: &[Required {
                 key: "authority",
-                message: "Naclac Error: `token::authority` must be specified alongside \
-                          `token::mint`.",
+                message: "Naclac Error: `token` needs `authority` next to `mint`.",
             }],
             filled: &[&TOKEN_PROGRAM],
             forbidden: &[],
@@ -187,8 +188,7 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
             trigger: "decimals",
             required: &[Required {
                 key: "authority",
-                message: "Naclac Error: `mint::authority` must be specified alongside \
-                          `mint::decimals`.",
+                message: "Naclac Error: `mint` needs `authority` next to `decimals`.",
             }],
             filled: &[&TOKEN_PROGRAM],
             forbidden: &[],
@@ -217,17 +217,11 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
             together: &[
                 Required {
                     key: "mint",
-                    message: "Naclac Error: `associated_token::mint` needs \
-                              `associated_token::authority`. Example: \
-                              #[account(associated_token::mint = mint, \
-                              associated_token::authority = owner)]",
+                    message: "Naclac Error: `associated_token` needs `mint` next to `authority`.",
                 },
                 Required {
                     key: "authority",
-                    message: "Naclac Error: `associated_token::authority` needs \
-                              `associated_token::mint`. Example: \
-                              #[account(associated_token::mint = mint, \
-                              associated_token::authority = owner)]",
+                    message: ATA_AUTHORITY_MISSING,
                 },
             ],
             filled: &[&TOKEN_PROGRAM],
@@ -238,13 +232,12 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
             trigger: "mint",
             required: &[Required {
                 key: "authority",
-                message: "Naclac Error: `associated_token::authority` must be specified \
-                          alongside `associated_token::mint`.",
+                message: ATA_AUTHORITY_MISSING,
             }],
             filled: &[&TOKEN_PROGRAM, &ASSOCIATED_TOKEN_PROGRAM],
             forbidden: &[Required {
                 key: "bump",
-                message: "Naclac Error: `associated_token::bump` on `{field}` is never read: \
+                message: "Naclac Error: `bump` of `associated_token` on `{field}` is never read: \
                           `init`/`init_if_needed` ATAs are verified by the Associated Token \
                           Program itself. Remove it.",
             }],
@@ -253,7 +246,7 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
                  `init_if_needed`; plain `init` doesn't support it.",
             ),
             rejects_init_unchecked: Some(
-                "Naclac Error: `init_unchecked` isn't supported on `associated_token::mint` \
+                "Naclac Error: `init_unchecked` isn't supported on `associated_token` \
                  fields, as the Associated Token Program creates the account. Use `init` or \
                  `init_if_needed`.",
             ),
@@ -273,7 +266,7 @@ const CREATION_ORDER: [&str; 3] = ["mint", "token", "associated_token"];
 /// accepts them creates.
 pub(crate) const EXTRA_ACCOUNTS_ELSEWHERE: &str =
     "Naclac Error: `extra_accounts` is only supported on an `init_if_needed` field with \
-     `associated_token::mint`; `mint::`, `token::` and plain `init` don't use it.";
+     `associated_token`; `mint`, `token` and plain `init` don't use it.";
 
 /// The program id a `Program<T>` field must have, for the `T` naclac's
 /// token crate defines.
@@ -386,41 +379,23 @@ fn written_token_program_in(constraints: &[PluginConstraint]) -> Option<&syn::Ex
 }
 
 /// Rejects a key `namespace` does not define, and a second token program
-/// on the same field, before `constraint` is recorded.
+/// on the same field, before the constraint is recorded.
 pub(crate) fn validate_key(
     namespace: &Namespace,
-    constraint: &PluginConstraint,
+    key: &Ident,
     recorded: &[PluginConstraint],
-    path: &syn::Path,
 ) -> syn::Result<()> {
-    let key = constraint.key.to_string();
-    if !namespace.keys.contains(&key.as_str()) {
-        return Err(unknown_key_error(path, namespace, &key));
+    if !namespace.keys.iter().any(|valid| key == valid) {
+        let hint = match namespace.key_hint {
+            Some((slip, hint)) if key == slip => hint,
+            _ => "",
+        };
+        return Err(not_a_key(key, namespace.name, namespace.keys, hint));
     }
     if key == TOKEN_PROGRAM_KEY && written_token_program_in(recorded).is_some() {
-        return Err(syn::Error::new_spanned(path, TOKEN_PROGRAM_TWICE));
+        return Err(syn::Error::new_spanned(key, TOKEN_PROGRAM_TWICE));
     }
     Ok(())
-}
-
-/// Every unknown key is rejected, so a misspelled constraint can never
-/// compile into a missing check.
-fn unknown_key_error(path: &syn::Path, namespace: &Namespace, key: &str) -> syn::Error {
-    let name = namespace.name;
-    let list = namespace
-        .keys
-        .iter()
-        .map(|k| format!("`{name}::{k}`"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let hint = match namespace.key_hint {
-        Some((slip, suggestion)) if slip == key => format!(" Write `{name}::{suggestion}"),
-        _ => String::new(),
-    };
-    syn::Error::new_spanned(
-        path,
-        format!("Naclac Error: `{name}::{key}` is not a constraint. Valid keys: {list}.{hint}"),
-    )
 }
 
 /// The error for `init_unchecked` on a field a namespace creates that does
@@ -512,7 +487,7 @@ pub(crate) fn idl_pda(
                         return Err(syn::Error::new_spanned(
                             &field.ident,
                             format!(
-                                "Naclac Error: `{}::{key}` is needed to describe this account's \
+                                "Naclac Error: `{}` needs `{key}` to describe this account's \
                                  address in the IDL.",
                                 namespace.name
                             ),

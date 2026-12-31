@@ -1,0 +1,5 @@
+error: Naclac Error: `authority` of `mint` is written more than once on this field; keep one.
+  --> tests/fail/grouped/239_key_in_both_styles.rs:10:39
+   |
+10 |     #[account(mint(authority = owner, authority = owner))]
+   |                                       ^^^^^^^^^

@@ -50,23 +50,14 @@ pub struct BetPayoutAccounts {
         mut,
         seeds = [SEED_POOL_VAULT, pool.address().as_ref()],
         bump,
-        token::mint = token_mint,
-        token::authority = pool,
+        token(mint = token_mint, authority = pool),
     )]
     pub pool_vault: Account<TokenAccount>,
 
-    #[account(
-        mut,
-        token::mint = token_mint,
-        token::authority = user,
-    )]
+    #[account(mut, token(mint = token_mint, authority = user))]
     pub user_token_account: Account<TokenAccount>,
 
-    #[account(
-        mut,
-        token::mint = token_mint,
-        token::authority = protocol.treasury_wallet,
-    )]
+    #[account(mut, token(mint = token_mint, authority = protocol.treasury_wallet))]
     pub treasury_token_account: Account<TokenAccount>,
 
     pub token_program: Program<Token>,

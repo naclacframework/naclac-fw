@@ -26,32 +26,16 @@ pub struct Take {
     )]
     pub escrow_state: Account<EscrowState>,
 
-    #[account(
-        mut,
-        token::mint = mint_a,
-        token::authority = escrow_state,
-    )]
+    #[account(mut, token(mint = mint_a, authority = escrow_state))]
     pub vault_token_account: Account<TokenAccount>,
 
-    #[account(
-        mut,
-        token::mint = mint_a,
-        token::authority = taker,
-    )]
+    #[account(mut, token(mint = mint_a, authority = taker))]
     pub taker_token_account_a: Account<TokenAccount>,
 
-    #[account(
-        mut,
-        token::mint = mint_b,
-        token::authority = taker,
-    )]
+    #[account(mut, token(mint = mint_b, authority = taker))]
     pub taker_token_account_b: Account<TokenAccount>,
 
-    #[account(
-        mut,
-        token::mint = mint_b,
-        token::authority = maker,
-    )]
+    #[account(mut, token(mint = mint_b, authority = maker))]
     pub maker_token_account_b: Account<TokenAccount>,
 
     pub token_program: Program<Token>,

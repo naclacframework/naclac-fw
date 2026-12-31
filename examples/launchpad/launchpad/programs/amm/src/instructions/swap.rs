@@ -21,34 +21,22 @@ pub struct Swap {
     )]
     pub pool_state: Account<PoolState>,
 
-    #[account(mint::token_program = token_program_a)]
+    #[account(mint(token_program = token_program_a))]
     pub token_a_mint: InterfaceAccount<Mint>,
 
-    #[account(mint::token_program = token_program_b)]
+    #[account(mint(token_program = token_program_b))]
     pub token_b_mint: InterfaceAccount<Mint>,
 
-    #[account(
-        mut,
-        token::authority = pool_state,
-    )]
+    #[account(mut, token(authority = pool_state))]
     pub pool_source_vault: InterfaceAccount<TokenAccount>,
 
-    #[account(
-        mut,
-        token::authority = pool_state,
-    )]
+    #[account(mut, token(authority = pool_state))]
     pub pool_destination_vault: InterfaceAccount<TokenAccount>,
 
-    #[account(
-        mut,
-        token::authority = user,
-    )]
+    #[account(mut, token(authority = user))]
     pub user_source_token: InterfaceAccount<TokenAccount>,
 
-    #[account(
-        mut,
-        token::authority = user,
-    )]
+    #[account(mut, token(authority = user))]
     pub user_destination_token: InterfaceAccount<TokenAccount>,
 
     pub token_program_a: Interface<TokenInterface>,

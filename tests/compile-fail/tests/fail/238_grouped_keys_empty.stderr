@@ -1,0 +1,5 @@
+error: Naclac Error: `mint` has no keys in its parentheses. Write them inside, or remove it.
+  --> tests/fail/238_grouped_keys_empty.rs:10:15
+   |
+10 |     #[account(mint())]
+   |               ^^^^

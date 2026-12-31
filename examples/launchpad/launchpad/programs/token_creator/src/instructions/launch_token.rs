@@ -47,9 +47,11 @@ pub struct LaunchToken {
         payer = payer,
         seeds = LaunchMintSeeds::seeds(payer.address(), args.id),
         bump,
-        mint::decimals = args.decimals,
-        mint::authority = launch_record,
-        mint::token_program = token_program,
+        mint(
+            decimals = args.decimals,
+            authority = launch_record,
+            token_program = token_program,
+        ),
     )]
     pub mint: UncheckedAccount,
 
@@ -60,9 +62,11 @@ pub struct LaunchToken {
     #[account(
         init,
         payer = payer,
-        associated_token::mint = mint,
-        associated_token::authority = payer,
-        associated_token::token_program = token_program,
+        associated_token(
+            mint = mint,
+            authority = payer,
+            token_program = token_program,
+        ),
     )]
     pub payer_token_account: UncheckedAccount,
 

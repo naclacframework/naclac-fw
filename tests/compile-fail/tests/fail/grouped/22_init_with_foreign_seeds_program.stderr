@@ -1,0 +1,5 @@
+error: Naclac Error: `init`/`init_if_needed`/`init_unchecked` can't be combined with the `program` of `seeds`, as creation always signs as this program. Remove it.
+  --> tests/fail/grouped/22_init_with_foreign_seeds_program.rs:21:9
+   |
+21 |     pub account: Account<FooData>,
+   |         ^^^^^^^

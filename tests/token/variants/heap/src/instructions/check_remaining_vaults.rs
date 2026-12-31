@@ -23,7 +23,7 @@ pub struct CheckRemainingVaultsUnchecked {
 
     /// SAFETY: each item is checked by the `token::` constraints below, which
     /// also require it to be owned by the Token or Token-2022 program.
-    #[account(token::mint = mint, token::authority = mint_authority)]
+    #[account(token(mint = mint, authority = mint_authority))]
     pub vaults: Remaining<UncheckedAccount>,
 }
 

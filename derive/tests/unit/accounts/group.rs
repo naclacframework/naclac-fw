@@ -180,6 +180,11 @@ fn a_groups_checks_name_only_its_own_accounts() {
         &["struct Inner { #[account(address = owner.address())] key: Signer }"],
     );
     assert!(message.contains("a check in group `inner` names `owner`"));
+    for foreign in ["token::authority = owner", "mut, token(authority = owner)"] {
+        let inner = format!("struct Inner {{ #[account({foreign})] key: Signer }}");
+        let message = error_of(outer, &[&inner]);
+        assert!(message.contains("names `owner`"), "{foreign}: {message}");
+    }
     let own = "struct Inner { #[account(mut, owner = OWNER, owner::key = key)] key: Signer }";
     assert!(try_flatten(outer, &[own]).is_ok());
 }

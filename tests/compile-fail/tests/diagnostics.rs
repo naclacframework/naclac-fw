@@ -60,7 +60,7 @@ fn a_vec_field_without_max_len_fails_where_space_is_used() {
 #[test]
 fn a_token_constraint_on_a_program_account_is_rejected() {
     let stderr = check_fails("token_constraint_on_program_account");
-    let refused = "can't take this constraint. Put `token::` on a token account";
+    let refused = "can't take this constraint. Put `token` on a token account";
     assert!(stderr.matches(refused).count() >= 3, "{stderr}");
 }
 

@@ -25,7 +25,7 @@ pub(super) fn tokens(ctx: &InitCtx, namespace: &Namespace, create: &Create) -> T
 
     if let Some(space) = &ctx.init_config.space {
         let message = format!(
-            "Naclac Error: `space` on `{}` is never read: `{}::` sets the size of the account it \
+            "Naclac Error: `space` on `{}` is never read: `{}` sets the size of the account it \
              creates. Remove it.",
             field.ident, namespace.name
         );

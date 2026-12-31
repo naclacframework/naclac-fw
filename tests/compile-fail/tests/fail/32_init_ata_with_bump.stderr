@@ -1,4 +1,4 @@
-error: Naclac Error: `associated_token::bump` on `vault` is never read: `init`/`init_if_needed` ATAs are verified by the Associated Token Program itself. Remove it.
+error: Naclac Error: `bump` of `associated_token` on `vault` is never read: `init`/`init_if_needed` ATAs are verified by the Associated Token Program itself. Remove it.
   --> tests/fail/32_init_ata_with_bump.rs:32:34
    |
 32 |         associated_token::bump = args.vault_bump,

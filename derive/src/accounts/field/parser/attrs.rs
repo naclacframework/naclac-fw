@@ -1,14 +1,14 @@
-//! Reads the raw `#[account(...)]` keys of one field into `RawAttrs`, before
-//! any combination is validated.
+//! Sorts the keys of one field into `RawAttrs`, before any combination is
+//! validated.
 
 use {
-    super::{PdaBump, PdaSeeds, PluginConstraint, RelationConfig},
+    super::{
+        keys::{not_a_key, read_keys, Key},
+        PdaBump, PdaSeeds, PluginConstraint, RelationConfig,
+    },
     crate::accounts::field::builtin_namespaces,
-    syn::Ident,
+    syn::{Ident, Path},
 };
-
-/// Derive-owned namespaces; unknown keys under these error instead of matching plugins.
-const CORE_NAMESPACES: [&str; 2] = ["realloc", "seeds"];
 
 fn parse_pda_seeds(expr: syn::Expr) -> syn::Result<PdaSeeds> {
     match expr {
@@ -34,10 +34,6 @@ fn is_seeds_function(func: &syn::Expr) -> bool {
             .is_some_and(|segment| segment.ident == "seeds")
 }
 
-fn is_builtin_namespace(segment: &syn::PathSegment) -> bool {
-    builtin_namespaces::namespace(&segment.ident.to_string()).is_some()
-}
-
 const RESERVED_KEYS: [&str; 19] = [
     "signer",
     "mut",
@@ -60,53 +56,22 @@ const RESERVED_KEYS: [&str; 19] = [
     "extra_accounts",
 ];
 
-/// True for derive-owned keys so they are never treated as relations or plugins.
-pub(crate) fn is_reserved_key(path: &syn::Path) -> bool {
-    if let Some(ident) = path.get_ident() {
-        return RESERVED_KEYS.iter().any(|key| ident == key);
-    }
-    if path.segments.len() != 2 {
-        return false;
-    }
-    let first = &path.segments[0];
-    if is_builtin_namespace(first) || first.ident == "realloc" {
-        return true;
-    }
-    first.ident == "seeds" && path.segments[1].ident == "program"
+/// True for the derive's own keys, which are never relations.
+pub(crate) fn is_reserved_key(name: &Ident) -> bool {
+    RESERVED_KEYS.iter().any(|key| name == key)
 }
 
-/// Parses the `value` or `value @ Error` after a key.
-pub(crate) fn parse_value_with_error(
-    meta: &syn::meta::ParseNestedMeta,
-) -> syn::Result<(syn::Expr, Option<syn::Expr>)> {
-    let input = meta.value()?;
-    let value = input.parse()?;
-    if !input.peek(syn::Token![@]) {
-        return Ok((value, None));
-    }
-    input.parse::<syn::Token![@]>()?;
-    Ok((value, Some(input.parse()?)))
-}
-
-/// Parses `name = target` or `name = target @ Error`.
-pub(crate) fn parse_relation(
-    path: &syn::Path,
-    meta: &syn::meta::ParseNestedMeta,
-) -> syn::Result<RelationConfig> {
-    let field = path.get_ident().cloned().ok_or_else(|| {
-        syn::Error::new_spanned(
-            path,
-            "Naclac Error: expected a field name for this relation constraint.",
-        )
-    })?;
-    if field == "has_one" {
+/// The relation `name = target` or `name = target @ Error`.
+pub(crate) fn relation(key: Key) -> syn::Result<RelationConfig> {
+    if key.name == "has_one" {
         return Err(syn::Error::new_spanned(
-            path,
+            &key.name,
             "Naclac Error: `has_one` is not supported; name the field instead, e.g. \
              `#[account(maker = maker)]`.",
         ));
     }
-    let (target, custom_error) = parse_value_with_error(meta)?;
+    let field = key.name.clone();
+    let (target, custom_error) = key.expr_and_error()?;
     Ok(RelationConfig {
         field,
         target,
@@ -114,6 +79,25 @@ pub(crate) fn parse_relation(
     })
 }
 
+/// The types of `any_of`, a list of bare type paths.
+fn type_list(list: syn::ExprArray) -> syn::Result<Vec<syn::Type>> {
+    let mut types = Vec::with_capacity(list.elems.len());
+    for elem in list.elems {
+        match elem {
+            syn::Expr::Path(path) => types.push(syn::parse2(quote::quote! { #path })?),
+            other => {
+                return Err(syn::Error::new_spanned(
+                    other,
+                    "Naclac Error: `any_of` of `realloc` takes a list of bare type paths, e.g. \
+                     `[Global]`.",
+                ));
+            }
+        }
+    }
+    Ok(types)
+}
+
+#[derive(Default)]
 pub(super) struct RawAttrs {
     pub(super) is_signer: bool,
     pub(super) is_mut: bool,
@@ -122,7 +106,7 @@ pub(super) struct RawAttrs {
     pub(super) is_executable: bool,
     pub(super) is_rent_exempt: bool,
     pub(super) pda_program: Option<syn::Expr>,
-    pub(super) pda_seed: Option<super::PdaSeeds>,
+    pub(super) pda_seed: Option<PdaSeeds>,
     pub(super) pda_bump: Option<PdaBump>,
     pub(super) is_init: bool,
     pub(super) is_init_if_needed: bool,
@@ -132,8 +116,8 @@ pub(super) struct RawAttrs {
     pub(super) init_space: Option<syn::Expr>,
     pub(super) realloc_space: Option<syn::Expr>,
     pub(super) realloc_any_of: Option<Vec<syn::Type>>,
-    pub(super) realloc_grow_only: bool,
-    pub(super) realloc_grow_only_path: Option<syn::Path>,
+    /// The written `grow_only` of `realloc`.
+    pub(super) realloc_grow_only: Option<Ident>,
     pub(super) realloc_payer: Option<Ident>,
     pub(super) relations: Vec<RelationConfig>,
     pub(super) owner: Option<syn::Expr>,
@@ -146,302 +130,119 @@ pub(super) struct RawAttrs {
 
 impl RawAttrs {
     pub(super) fn parse(field_attrs: &[syn::Attribute]) -> syn::Result<RawAttrs> {
-        let mut is_signer = false;
-        let mut is_mut = false;
-        let mut is_alias = false;
-        let mut is_dup = false;
-        let mut is_executable = false;
-        let mut is_rent_exempt = false;
-        let mut pda_program = None;
-        let mut pda_seed = None;
-        let mut pda_bump = None;
-        let mut is_init = false;
-        let mut is_init_if_needed = false;
-        let mut is_init_unchecked = false;
-        let mut close_destination = None;
-        let mut init_payer: Option<syn::Expr> = None;
-        let mut init_space: Option<syn::Expr> = None;
-        let mut realloc_space: Option<syn::Expr> = None;
-        let mut realloc_any_of: Option<Vec<syn::Type>> = None;
-        let mut realloc_grow_only = false;
-        let mut realloc_grow_only_path: Option<syn::Path> = None;
-        let mut realloc_payer: Option<Ident> = None;
-        let mut relations = Vec::new();
-        let mut owner = None;
-        let mut owner_error = None;
-        let mut address = None;
-        let mut address_error = None;
-        let mut extra_accounts: Option<syn::ExprArray> = None;
-        let mut plugin_constraints: Vec<PluginConstraint> = Vec::new();
-        let mut written_keys: Vec<String> = Vec::new();
-
-        for attr in field_attrs {
-            if attr.path().is_ident("account") {
-                attr.parse_nested_meta(|meta| {
-                        let written = meta
-                            .path
-                            .segments
-                            .iter()
-                            .map(|segment| segment.ident.to_string())
-                            .collect::<Vec<_>>()
-                            .join("::");
-                        if written_keys.contains(&written) {
-                            return Err(syn::Error::new_spanned(
-                                &meta.path,
-                                format!(
-                                    "Naclac Error: `{written}` is written more than once on \
-                                     this field; keep one."
-                                ),
-                            ));
-                        }
-                        written_keys.push(written);
-                        if meta.path.is_ident("signer") {
-                            is_signer = true;
-                            return Ok(());
-                        }
-                        if meta.path.is_ident("mut") {
-                            is_mut = true;
-                            return Ok(());
-                        }
-                        if meta.path.is_ident("dup") {
-                            is_dup = true;
-                            return Ok(());
-                        }
-                        if meta.path.is_ident("executable") {
-                            is_executable = true;
-                            return Ok(());
-                        }
-                        if meta.path.is_ident("rent_exempt") {
-                            is_rent_exempt = true;
-                            return Ok(());
-                        }
-                        if meta.path.is_ident("unsafe") {
-                            let content;
-                            syn::parenthesized!(content in meta.input);
-                            let inner: syn::Ident = content.parse()?;
-                            if inner != "alias" || !content.is_empty() {
-                                return Err(syn::Error::new_spanned(
-                                    &meta.path,
-                                    "Naclac Error: `unsafe(..)` takes only `alias`; write \
-                                     `unsafe(alias)`.",
-                                ));
-                            }
-                            is_alias = true;
-                            return Ok(());
-                        }
-                        if meta.path.is_ident("alias") {
-                            return Err(syn::Error::new_spanned(
-                                &meta.path,
-                                "Naclac Error: bare `alias` is rejected; write `unsafe(alias)` \
-                                 to opt out of duplicate-mutable-account protection.",
-                            ));
-                        }
-                        if meta.path.is_ident("init") {
-                            is_mut = true;
-                            is_init = true;
-                            return Ok(());
-                        }
-                        if meta.path.is_ident("init_if_needed") {
-                            is_mut = true;
-                            is_init_if_needed = true;
-                            return Ok(());
-                        }
-                        if meta.path.is_ident("init_unchecked") {
-                            is_mut = true;
-                            is_init_unchecked = true;
-                            return Ok(());
-                        }
-
-                        let path = &meta.path;
-                        let is_reserved = is_reserved_key(path);
-
-                        if !is_reserved && path.segments.len() >= 2 {
-                            let mut namespace = path.clone();
-                            let Some(last) = namespace.segments.pop() else {
-                                return Err(meta.error("expected a constraint name"));
-                            };
-                            let key = last.ident;
-                            namespace.segments.pop_punct();
-                            if CORE_NAMESPACES.iter().any(|n| namespace.segments[0].ident == n)
-                                || is_builtin_namespace(&namespace.segments[0])
-                            {
-                                let written = path
-                                    .segments
-                                    .iter()
-                                    .map(|segment| segment.ident.to_string())
-                                    .collect::<Vec<_>>()
-                                    .join("::");
-                                return Err(syn::Error::new_spanned(
-                                    path,
-                                    format!("Naclac Error: `{written}` is not a constraint."),
-                                ));
-                            }
-                            let value = meta.value()?.parse::<syn::Expr>()?;
-                            plugin_constraints.push(PluginConstraint {
-                                namespace,
-                                key,
-                                value,
-                            });
-                            return Ok(());
-                        }
-
-                        if !is_reserved {
-                            relations.push(parse_relation(path, &meta)?);
-                            return Ok(());
-                        }
-                        if meta.path.is_ident("owner") {
-                            let (value, error) = parse_value_with_error(&meta)?;
-                            owner = Some(value);
-                            owner_error = error;
-                            return Ok(());
-                        }
-                        if meta.path.is_ident("address") {
-                            let (value, error) = parse_value_with_error(&meta)?;
-                            address = Some(value);
-                            address_error = error;
-                            return Ok(());
-                        }
-
-                        if meta.path.is_ident("seeds") {
-                            pda_seed = Some(parse_pda_seeds(meta.value()?.parse::<syn::Expr>()?)?);
-                            return Ok(());
-                        }
-
-                        if meta.path.is_ident("extra_accounts") {
-                            extra_accounts = Some(meta.value()?.parse::<syn::ExprArray>()?);
-                            return Ok(());
-                        }
-
-                        if meta.path.segments.len() == 2
-                            && meta.path.segments[0].ident == "seeds"
-                            && meta.path.segments[1].ident == "program"
-                        {
-                            pda_program = Some(meta.value()?.parse::<syn::Expr>()?);
-                            return Ok(());
-                        }
-
-                        if meta.path.segments.len() == 2 {
-                            let name = meta.path.segments[0].ident.to_string();
-                            if let Some(namespace) = builtin_namespaces::namespace(&name) {
-                                let mut namespace_path = meta.path.clone();
-                                let Some(last) = namespace_path.segments.pop() else {
-                                    return Err(meta.error("expected a constraint name"));
-                                };
-                                namespace_path.segments.pop_punct();
-                                let constraint = PluginConstraint {
-                                    namespace: namespace_path,
-                                    key: last.ident,
-                                    value: meta.value()?.parse::<syn::Expr>()?,
-                                };
-                                builtin_namespaces::validate_key(
-                                    namespace,
-                                    &constraint,
-                                    &plugin_constraints,
-                                    &meta.path,
-                                )?;
-                                plugin_constraints.push(constraint);
-                                return Ok(());
-                            }
-                        }
-
-                        if meta.path.is_ident("bump") {
-                            if let Ok(value) = meta.value() {
-                                pda_bump = Some(PdaBump::Explicit(value.parse::<syn::Expr>()?));
-                            } else {
-                                pda_bump = Some(PdaBump::Auto);
-                            }
-                            return Ok(());
-                        }
-
-                        if meta.path.is_ident("payer") {
-                            init_payer = Some(meta.value()?.parse::<syn::Expr>()?);
-                            return Ok(());
-                        }
-                        if meta.path.is_ident("space") {
-                            init_space = Some(meta.value()?.parse::<syn::Expr>()?);
-                            return Ok(());
-                        }
-                        if meta.path.is_ident("close") {
-                            close_destination = Some(meta.value()?.parse::<Ident>()?);
-                            return Ok(());
-                        }
-                        if meta.path.is_ident("realloc") {
-                            realloc_space = Some(meta.value()?.parse::<syn::Expr>()?);
-                            return Ok(());
-                        }
-                        if meta.path.segments.len() == 2 && meta.path.segments[0].ident == "realloc" {
-                            let key = meta.path.segments[1].ident.to_string();
-                            if key == "payer" {
-                                realloc_payer = Some(meta.value()?.parse::<Ident>()?);
-                            } else if key == "grow_only" {
-                                realloc_grow_only = true;
-                                realloc_grow_only_path = Some(meta.path.clone());
-                            } else if key == "any_of" {
-                                let array = meta.value()?.parse::<syn::ExprArray>()?;
-                                let mut types = Vec::with_capacity(array.elems.len());
-                                for elem in array.elems {
-                                    match elem {
-                                        syn::Expr::Path(expr_path) => {
-                                            let ty: syn::Type = syn::parse2(
-                                                quote::quote! { #expr_path },
-                                            )?;
-                                            types.push(ty);
-                                        }
-                                        other => {
-                                            return Err(syn::Error::new_spanned(
-                                                other,
-                                                "Naclac Error: `realloc::any_of = [...]` entries must be bare type paths (e.g. `Global`).",
-                                            ));
-                                        }
-                                    }
-                                }
-                                realloc_any_of = Some(types);
-                            } else {
-                                return Err(syn::Error::new_spanned(
-                                    &meta.path,
-                                    format!(
-                                        "Naclac Error: `realloc::{key}` is not a constraint. Valid \
-                                         keys: `realloc::payer`, `realloc::grow_only`, \
-                                         `realloc::any_of`."
-                                    ),
-                                ));
-                            }
-                            return Ok(());
-                        }
-
-                        Ok(())
-                    })?;
+        let mut raw = RawAttrs::default();
+        for key in read_keys(field_attrs)? {
+            match key.namespace.clone() {
+                Some(namespace) => raw.add_namespaced(namespace, key)?,
+                None => raw.add(key)?,
             }
         }
-
-        Ok(RawAttrs {
-            is_signer,
-            is_mut,
-            is_alias,
-            is_dup,
-            is_executable,
-            is_rent_exempt,
-            pda_program,
-            pda_seed,
-            pda_bump,
-            is_init,
-            is_init_if_needed,
-            is_init_unchecked,
-            close_destination,
-            init_payer,
-            init_space,
-            realloc_space,
-            realloc_any_of,
-            realloc_grow_only,
-            realloc_grow_only_path,
-            realloc_payer,
-            relations,
-            owner,
-            owner_error,
-            address,
-            address_error,
-            extra_accounts,
-            plugin_constraints,
-        })
+        Ok(raw)
     }
+
+    fn add(&mut self, key: Key) -> syn::Result<()> {
+        match key.name.to_string().as_str() {
+            "signer" => self.is_signer = flag(key)?,
+            "mut" => self.is_mut = flag(key)?,
+            "dup" => self.is_dup = flag(key)?,
+            "executable" => self.is_executable = flag(key)?,
+            "rent_exempt" => self.is_rent_exempt = flag(key)?,
+            "unsafe" => self.is_alias = flag(key)?,
+            "alias" => {
+                return Err(syn::Error::new_spanned(
+                    &key.name,
+                    "Naclac Error: bare `alias` is rejected; write `unsafe(alias)` to opt out of \
+                     duplicate-mutable-account protection.",
+                ));
+            }
+            "init" => {
+                self.is_init = flag(key)?;
+                self.is_mut = true;
+            }
+            "init_if_needed" => {
+                self.is_init_if_needed = flag(key)?;
+                self.is_mut = true;
+            }
+            "init_unchecked" => {
+                self.is_init_unchecked = flag(key)?;
+                self.is_mut = true;
+            }
+            "owner" => {
+                let (owner, error) = key.expr_and_error()?;
+                self.owner = Some(owner);
+                self.owner_error = error;
+            }
+            "address" => {
+                let (address, error) = key.expr_and_error()?;
+                self.address = Some(address);
+                self.address_error = error;
+            }
+            "seeds" => self.pda_seed = Some(parse_pda_seeds(key.expr()?)?),
+            "bump" if key.has_value() => self.pda_bump = Some(PdaBump::Explicit(key.expr()?)),
+            "bump" => self.pda_bump = Some(PdaBump::Auto),
+            "extra_accounts" => self.extra_accounts = Some(key.list()?),
+            "payer" => self.init_payer = Some(key.expr()?),
+            "space" => self.init_space = Some(key.expr()?),
+            "close" => self.close_destination = Some(key.field()?),
+            _ => self.relations.push(relation(key)?),
+        }
+        Ok(())
+    }
+
+    /// A namespace the framework does not define is a plugin's, resolved in the program's scope.
+    fn add_namespaced(&mut self, namespace: Path, key: Key) -> syn::Result<()> {
+        let first = namespace.segments[0].ident.to_string();
+        let builtin = builtin_namespaces::namespace(&first);
+        let is_own = builtin.is_some() || first == "realloc" || first == "seeds";
+        if let (true, Some(nested)) = (is_own, namespace.segments.iter().nth(1)) {
+            let nested = &nested.ident;
+            return Err(syn::Error::new_spanned(
+                nested,
+                format!("Naclac Error: `{nested}` of `{first}` takes no keys of its own."),
+            ));
+        }
+        match first.as_str() {
+            "realloc" => return self.add_realloc(key),
+            "seeds" => {
+                if key.name != "program" {
+                    return Err(not_a_key(&key.name, "seeds", &["program"], ""));
+                }
+                self.pda_program = Some(key.expr()?);
+                return Ok(());
+            }
+            _ => {}
+        }
+        if let Some(builtin) = builtin {
+            builtin_namespaces::validate_key(builtin, &key.name, &self.plugin_constraints)?;
+        }
+        self.plugin_constraints.push(PluginConstraint {
+            namespace,
+            key: key.name.clone(),
+            value: key.expr()?,
+        });
+        Ok(())
+    }
+
+    fn add_realloc(&mut self, key: Key) -> syn::Result<()> {
+        match key.name.to_string().as_str() {
+            "space" => self.realloc_space = Some(key.expr()?),
+            "payer" => self.realloc_payer = Some(key.field()?),
+            "any_of" => self.realloc_any_of = Some(type_list(key.list()?)?),
+            "grow_only" => {
+                self.realloc_grow_only = Some(key.name.clone());
+                key.flag()?;
+            }
+            _ => {
+                let valid = ["space", "payer", "grow_only", "any_of"];
+                return Err(not_a_key(&key.name, "realloc", &valid, ""));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `true` for a written key that takes no value.
+fn flag(key: Key) -> syn::Result<bool> {
+    key.flag()?;
+    Ok(true)
 }

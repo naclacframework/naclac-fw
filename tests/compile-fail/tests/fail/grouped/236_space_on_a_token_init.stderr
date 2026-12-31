@@ -1,0 +1,5 @@
+error: Naclac Error: `space` on `vault` is never read: `token` sets the size of the account it creates. Remove it.
+  --> tests/fail/grouped/236_space_on_a_token_init.rs:14:44
+   |
+14 |     #[account(init, payer = payer, space = 200, token(mint = mint, authority = payer))]
+   |                                            ^^^

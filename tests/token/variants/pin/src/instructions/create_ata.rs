@@ -37,8 +37,7 @@ pub struct CreateAssociatedTokenAccount {
     #[account(
         init,
         payer = payer,
-        associated_token::mint = mint,
-        associated_token::authority = owner,
+        associated_token(mint = mint, authority = owner),
     )]
     pub associated_token: UncheckedAccount,
 

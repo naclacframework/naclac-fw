@@ -1,0 +1,5 @@
+error: Naclac Error: `grow_only` of `realloc` only applies with `any_of`; one size already controls its direction.
+  --> tests/fail/grouped/115_realloc_grow_only_without_any_of.rs:13:71
+   |
+13 |     #[account(mut, realloc(space = new_space as usize, payer = payer, grow_only))]
+   |                                                                       ^^^^^^^^^

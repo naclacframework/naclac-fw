@@ -99,7 +99,7 @@ fn check_migration(raw: &RawAttrs, ident: &Ident) -> syn::Result<()> {
         ("dup", raw.is_dup),
         ("unsafe(alias)", raw.is_alias),
         ("owner", raw.owner.is_some()),
-        ("realloc::any_of", raw.realloc_any_of.is_some()),
+        ("any_of", raw.realloc_any_of.is_some()),
     ];
     if let Some((key, _)) = unsupported.iter().find(|(_, written)| *written) {
         return Err(syn::Error::new_spanned(
@@ -125,7 +125,7 @@ fn check_migration(raw: &RawAttrs, ident: &Ident) -> syn::Result<()> {
         return Err(syn::Error::new_spanned(
             ident,
             "Naclac Error: a `Migration` field resizes the account to its new type, so it needs \
-             `mut` and `realloc::payer = <account>`.",
+             `mut` and a `payer` in `realloc`.",
         ));
     }
     Ok(())
@@ -166,7 +166,6 @@ pub(super) fn finish(
         realloc_space,
         realloc_any_of,
         realloc_grow_only,
-        realloc_grow_only_path,
         realloc_payer,
         relations,
         owner,
@@ -259,8 +258,7 @@ pub(super) fn finish(
         (Some(_), Some(_)) => {
             return Err(syn::Error::new_spanned(
                 &ident,
-                "Naclac Error: `realloc = <expr>` and `realloc::any_of = [...]` are mutually \
-                     exclusive on the same field.",
+                "Naclac Error: `realloc` takes one size or `any_of`, not both.",
             ));
         }
         (Some(expr), None) => Some(ReallocSpace::Expr(expr)),
@@ -272,16 +270,16 @@ pub(super) fn finish(
     {
         return Err(syn::Error::new_spanned(
             &ty,
-            "Naclac Error: `realloc::any_of` reads the account's raw bytes, so the field must be \
-             `UncheckedAccount`. On a typed account use `realloc = <expr>`.",
+            "Naclac Error: `any_of` of `realloc` reads the account's raw bytes, so the field must \
+             be `UncheckedAccount`. Give a typed account one size instead.",
         ));
     }
-    if let Some(path) = &realloc_grow_only_path {
+    if let Some(grow_only) = &realloc_grow_only {
         if !matches!(realloc_space_variant, Some(ReallocSpace::AnyOf(_))) {
             return Err(syn::Error::new_spanned(
-                path,
-                "Naclac Error: `realloc::grow_only` only applies with `realloc::any_of = \
-                 [...]`; a plain `realloc = <expr>` already controls its direction.",
+                grow_only,
+                "Naclac Error: `grow_only` of `realloc` only applies with `any_of`; one size \
+                 already controls its direction.",
             ));
         }
     }
@@ -290,21 +288,21 @@ pub(super) fn finish(
             realloc = Some(ReallocConfig {
                 space,
                 payer,
-                grow_only: realloc_grow_only,
+                grow_only: realloc_grow_only.is_some(),
             });
         }
         (Some(_), None) => {
             return Err(syn::Error::new_spanned(
                 &ident,
-                "Naclac Error: `realloc = <expr>` / `realloc::any_of = [...]` requires \
-                 `realloc::payer = <account>` on the same field.",
+                "Naclac Error: `realloc` needs its own `payer`, the account that pays for the new \
+                 size.",
             ));
         }
         (None, Some(payer)) => {
             return Err(syn::Error::new_spanned(
                 payer,
-                "Naclac Error: `realloc::payer` does nothing without `realloc = <expr>` or \
-                 `realloc::any_of = [...]` on the same field. Add one of them, or remove it.",
+                "Naclac Error: `payer` of `realloc` does nothing without a new size or `any_of`. \
+                 Add one of them, or remove it.",
             ));
         }
         (None, None) => {}
@@ -318,13 +316,12 @@ pub(super) fn finish(
         ));
     }
 
-    // Creation always signs as this program, so `seeds::program` cannot be combined.
+    // Creation always signs as this program, so another program's seeds cannot be combined.
     if (is_init || is_init_if_needed || is_init_unchecked) && pda_program.is_some() {
         return Err(syn::Error::new_spanned(
             &ident,
             "Naclac Error: `init`/`init_if_needed`/`init_unchecked` can't be combined with \
-             `seeds::program`, as creation always signs as this program. Remove \
-             `seeds::program`.",
+             the `program` of `seeds`, as creation always signs as this program. Remove it.",
         ));
     }
 

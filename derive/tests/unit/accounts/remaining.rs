@@ -134,8 +134,12 @@ fn associated_token_and_plugin_namespaces_are_rejected() {
 
 #[test]
 fn an_unknown_token_key_is_rejected_as_on_a_declared_field() {
-    let error = error_of("struct S { #[account(token::bump = 1)] rest: Remaining<A> }");
-    assert!(error.contains("is not a constraint"), "{error}");
+    for key in ["token::bump = 1", "token(bump = 1)"] {
+        let error = error_of(&format!(
+            "struct S {{ #[account({key})] rest: Remaining<A> }}"
+        ));
+        assert!(error.contains("`bump` is not a key of `token`"), "{error}");
+    }
 }
 
 #[test]

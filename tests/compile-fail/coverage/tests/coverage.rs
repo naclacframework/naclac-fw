@@ -29,6 +29,7 @@ const SCOPES: &[&str] = &[
     "borsh",
     "wincode",
     "heap",
+    "grouped",
     "solana-bytemuck",
     "solana-borsh",
     "solana-wincode",
@@ -426,4 +427,46 @@ fn fixtures_are_laid_out_as_the_runner_expects() {
     }
 
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// What a snapshot reports: its error texts, without the places they point to.
+fn reported(snapshot: &Path) -> Vec<String> {
+    fs::read_to_string(snapshot)
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.starts_with("error"))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn a_namespaced_key_reports_the_same_errors_in_both_styles() {
+    let fail = compile_fail_dir().join("tests/fail");
+    let namespaced = Regex::new(
+        r"^\s*[^/\s].*\b((token|mint|associated_token|realloc|seeds)::[a-z_]+( =|,|\))|realloc = )|^\s*(token|mint|associated_token)::[a-z_]+ =",
+    )
+    .expect("a valid regex");
+    let mut problems = Vec::new();
+    let mut compared = 0;
+    for entry in fs::read_dir(&fail).expect("fixture folder exists") {
+        let fixture = entry.expect("readable directory entry").path();
+        if !fixture.extension().is_some_and(|ext| ext == "rs") {
+            continue;
+        }
+        let source = fs::read_to_string(&fixture).expect("readable fixture");
+        if !source.lines().any(|line| namespaced.is_match(line)) {
+            continue;
+        }
+        let name = relative_to(&fail, &fixture).with_extension("stderr");
+        let grouped = fail.join("grouped").join(&name);
+        if reported(&fail.join(&name)) != reported(&grouped) {
+            problems.push(format!(
+                "tests/fail/{0} and tests/fail/grouped/{0} report different errors",
+                name.display()
+            ));
+        }
+        compared += 1;
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    assert!(compared > 20, "only {compared} fixtures were compared");
 }

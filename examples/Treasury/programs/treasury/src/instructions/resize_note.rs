@@ -11,8 +11,7 @@ pub struct ResizeNote {
     #[account(
         mut,
         authority = authority,
-        realloc = new_space as usize,
-        realloc::payer = authority
+        realloc(space = new_space as usize, payer = authority),
     )]
     pub note: Account<Note>,
 
