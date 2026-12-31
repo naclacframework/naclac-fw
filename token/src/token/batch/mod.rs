@@ -4,8 +4,9 @@
 mod bytes;
 mod cover;
 mod steps;
+mod when;
 
-pub use steps::*;
+pub use {steps::*, when::When};
 
 use {
     super::invoke::BATCH,
@@ -30,7 +31,8 @@ const INLINE_DATA_LEN: usize = 128;
 const SMALL_DATA_LEN: usize = 512;
 
 /// The token instructions of one `batch` call: a `*Step`, an array of steps, an `Option` whose
-/// `None` sends nothing, or a tuple of up to 12 of any of these.
+/// `None` sends nothing, steps with a condition from [`when`](Self::when), or a tuple of up to 12
+/// of any of these.
 #[diagnostic::on_unimplemented(
     message = "Naclac Error: `{Self}` is not a list of token batch steps. Pass `*Step` structs in \
                a tuple of up to 12, or in an array.",
@@ -43,6 +45,19 @@ pub trait BatchSteps {
 
     /// The most bytes the steps take in the batch's instruction data.
     const DATA_LEN: usize;
+
+    /// These steps, sent only if `condition` is true. It costs less than an `Option` of them,
+    /// which hides from the compiler which accounts they name.
+    #[inline(always)]
+    fn when(self, condition: bool) -> When<Self>
+    where
+        Self: Sized,
+    {
+        When {
+            steps: self,
+            condition,
+        }
+    }
 
     #[doc(hidden)]
     fn sends_nothing(&self) -> bool;

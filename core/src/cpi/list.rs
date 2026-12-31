@@ -84,19 +84,20 @@ impl<'r, 'a> CpiList<'r, 'a> {
         if is_writable && !covered.borrow_check {
             handle.check_writable()?;
         }
+        let address = if covered.info {
+            address_of(handle)
+        } else {
+            let Some(info) = self.infos.get_mut(self.infos_len) else {
+                return Err(NaclacError::TooManyCpiAccounts.into());
+            };
+            self.infos_len = self.infos_len.wrapping_add(1);
+            write_info(handle.info, info)
+        };
         let Some(meta) = self.metas.get_mut(self.metas_len) else {
             return Err(NaclacError::TooManyCpiAccounts.into());
         };
-        write_meta(meta, handle, is_writable, is_signer);
+        meta.write(CpiMeta::new(address, is_writable, is_signer));
         self.metas_len = self.metas_len.wrapping_add(1);
-        if covered.info {
-            return Ok(());
-        }
-        let Some(info) = self.infos.get_mut(self.infos_len) else {
-            return Err(NaclacError::TooManyCpiAccounts.into());
-        };
-        write_info(handle.info, info);
-        self.infos_len = self.infos_len.wrapping_add(1);
         Ok(())
     }
 
@@ -178,50 +179,69 @@ impl<'r, 'a> CpiList<'r, 'a> {
 }
 
 #[cfg(feature = "pinocchio")]
+type RuntimeAddress = ::pinocchio::Address;
+#[cfg(not(feature = "pinocchio"))]
+type RuntimeAddress = Address;
+
+impl<'a> CpiMeta<'a> {
+    #[cfg(feature = "pinocchio")]
+    #[inline(always)]
+    fn new(address: &'a RuntimeAddress, is_writable: bool, is_signer: bool) -> Self {
+        let record =
+            ::pinocchio::instruction::InstructionAccount::new(address, is_writable, is_signer);
+        Self(record)
+    }
+
+    #[cfg(not(feature = "pinocchio"))]
+    #[inline(always)]
+    fn new(address: &'a RuntimeAddress, is_writable: bool, is_signer: bool) -> Self {
+        let record = StableAccountMeta {
+            pubkey: *address,
+            is_signer,
+            is_writable,
+        };
+        Self(record, PhantomData)
+    }
+}
+
+#[cfg(feature = "pinocchio")]
 #[inline(always)]
-fn write_meta<'a>(
-    meta: &mut MaybeUninit<CpiMeta<'a>>,
-    handle: &'a CpiHandle<'_>,
-    is_writable: bool,
-    is_signer: bool,
-) {
-    let address = handle.info.view.address();
-    let record =
-        ::pinocchio::instruction::InstructionAccount::new(address, is_writable, is_signer);
-    meta.write(CpiMeta(record));
+fn address_of<'a>(handle: &'a CpiHandle<'_>) -> &'a RuntimeAddress {
+    handle.info.view.address()
 }
 
 #[cfg(not(feature = "pinocchio"))]
 #[inline(always)]
-fn write_meta(
-    meta: &mut MaybeUninit<CpiMeta<'_>>,
-    handle: &CpiHandle<'_>,
-    is_writable: bool,
-    is_signer: bool,
-) {
-    let record = StableAccountMeta {
-        pubkey: *handle.info.key,
-        is_signer,
-        is_writable,
-    };
-    meta.write(CpiMeta(record, PhantomData));
+fn address_of<'a>(handle: &'a CpiHandle<'_>) -> &'a RuntimeAddress {
+    handle.info.key
 }
 
-/// Never inlined: it is the longest part of a push, so a program holds it once.
+/// Writes the info of `account` and returns its address. Never inlined: it is the longest part of
+/// a push, so a program holds it once.
 #[cfg(feature = "pinocchio")]
 #[inline(never)]
-fn write_info(account: UncheckedAccount, info: &mut MaybeUninit<CpiInfo<'_>>) {
+fn write_info<'a>(
+    account: UncheckedAccount,
+    info: &mut MaybeUninit<CpiInfo<'_>>,
+) -> &'a RuntimeAddress {
     let info = info.as_mut_ptr().cast::<MaybeUninit<CpiInfo<'_>>>();
     // SAFETY: the pointer comes from a mutable reference and the types differ only in lifetime.
     // The record holds pointers into the input account, not a reference to `account`.
     CpiInfo::init_from_account_view(&account.view, unsafe { &mut *info });
+    // SAFETY: the view points to an account of the input, which outlives every handle.
+    unsafe { &(*account.view.account_ptr()).address }
 }
 
-/// Never inlined: it is the longest part of a push, so a program holds it once.
+/// Writes the info of `account` and returns its address. Never inlined: it is the longest part of
+/// a push, so a program holds it once.
 #[cfg(not(feature = "pinocchio"))]
 #[inline(never)]
-fn write_info(account: UncheckedAccount, info: &mut MaybeUninit<CpiInfo<'_>>) {
+fn write_info(
+    account: UncheckedAccount,
+    info: &mut MaybeUninit<CpiInfo<'_>>,
+) -> &'static RuntimeAddress {
     copy_account_into(info, &CpiHandle::new(account));
+    account.data_ref().key
 }
 
 #[cfg(feature = "pinocchio")]

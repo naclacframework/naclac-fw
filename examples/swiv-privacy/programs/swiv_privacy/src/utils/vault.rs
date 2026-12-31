@@ -91,29 +91,35 @@ pub fn pay_bettor(accounts: &mut BetPayoutAccounts, amount: u64, is_last_bet: bo
 
     accounts.with_pool_signer(bump, |accounts, signer| {
         let cpi = accounts.cpi_handles();
-        let pay_bettor = (amount > 0).then_some(TransferCheckedStep {
+        let pay_bettor = TransferCheckedStep {
             from: &cpi.pool_vault,
             mint: &cpi.token_mint,
             to: &cpi.user_token_account,
             authority: &cpi.pool,
             amount,
             decimals,
-        });
-        let pay_treasury = (left > 0).then_some(TransferCheckedStep {
+        };
+        let pay_treasury = TransferCheckedStep {
             from: &cpi.pool_vault,
             mint: &cpi.token_mint,
             to: &cpi.treasury_token_account,
             authority: &cpi.pool,
             amount: left,
             decimals,
-        });
+        };
         let close_vault = CloseAccountStep {
             account: &cpi.pool_vault,
             destination: &cpi.sponsor,
             authority: &cpi.pool,
         };
-        cpi.token_program
-            .batch_signed((pay_bettor, pay_treasury, close_vault), signer)
+        cpi.token_program.batch_signed(
+            (
+                pay_bettor.when(amount > 0),
+                pay_treasury.when(left > 0),
+                close_vault,
+            ),
+            signer,
+        )
     })
 }
 

@@ -338,6 +338,9 @@ fn a_step_that_may_be_left_out_is_not_relied_on() {
     assert!(described(&(None::<RevokeStep<'_>>, close)) == (3, 3));
     assert!(described(&(Some(revoke), Some(close))) == (5, 5));
     assert!(described(&([revoke; 2], close)) == (3, 7));
+    assert!(described(&(revoke.when(true), close)) == (3, 5));
+    assert!(described(&(revoke.when(false), close)) == (3, 3));
+    assert!(described(&(revoke.when(true), close.when(true))) == (5, 5));
     assert!(described(&[revoke; 2]) == (4, 4));
 }
 
@@ -364,6 +367,15 @@ fn an_account_only_a_later_step_writes_to_is_still_checked() {
     assert!(written.is_err());
 }
 
+#[test]
+fn a_condition_sends_the_steps_or_leaves_them_out() {
+    let native_token = &handle_mut(1);
+    let sync = SyncNativeStep { native_token };
+    assert!(written(&(sync, sync).when(true)) == written(&(sync, sync)));
+    let (accounts, data) = written(&(sync, sync).when(false));
+    assert!(accounts.is_empty() && data.is_empty());
+}
+
 fn accounts_of<S: BatchSteps>(_: &S) -> usize {
     S::ACCOUNTS
 }
@@ -376,6 +388,9 @@ fn a_batch_with_no_step_to_send_is_refused() {
     assert!(refused(send_batch(program, &none, &[])));
     assert!(refused(send_batch(program, &(none, [none; 3]), &[])));
     assert!(refused(send_batch(program, &[none; 0], &[])));
+    let native_token = &handle_mut(1);
+    let sync = SyncNativeStep { native_token };
+    assert!(refused(send_batch(program, &sync.when(false), &[])));
 }
 
 #[test]
