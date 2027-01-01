@@ -133,8 +133,10 @@ const ASSOCIATED_TOKEN_PROGRAM: Filled = Filled {
                 Accounts struct declares only one.",
 };
 
-const TOKEN_PROGRAM_HINT: Option<(&str, &str)> =
-    Some(("program", " Write `token_program` to name the token program."));
+const TOKEN_PROGRAM_HINT: Option<(&str, &str)> = Some((
+    "program",
+    " Write `token_program` to name the token program.",
+));
 
 const ASSOCIATED_TOKEN_PROGRAM_ID_PATH: &str = "naclac_lang::prelude::ASSOCIATED_TOKEN_PROGRAM_ID";
 

@@ -1,4 +1,4 @@
-error: Naclac Error: `associated_token` needs `mint` next to `authority`.
+error: Naclac Error: `associated_token` needs `authority` next to `mint`.
   --> tests/fail/167_ata_mint_without_authority.rs:18:9
    |
 18 |     pub vault: Account<TokenAccount>,
