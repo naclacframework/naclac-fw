@@ -27,3 +27,10 @@ fn with_concat_panics_when_the_join_exceeds_n() {
     let big = [0u8; 5];
     with_concat::<4, _>(&[&big[..]], |_| ());
 }
+
+#[test]
+#[should_panic(expected = "event too large")]
+fn with_concat_panics_above_the_limit_even_if_the_buffer_has_room() {
+    let big = [0u8; STACK_DATA_LEN];
+    with_concat::<{ STACK_DATA_LEN + 1 }, _>(&[&[1u8][..], &big[..]], |_| ());
+}

@@ -1,7 +1,10 @@
 //! Handler return values: extracting `T` from `-> Result<T>` and generating
 //! the code that stores it as the instruction's return data.
 
-use {quote::quote, syn::Type};
+use {
+    quote::{quote, quote_spanned},
+    syn::{spanned::Spanned, Type},
+};
 
 /// Returns `Some(T)` for `-> Result<T>`, or `None` for bare `Result` / `Result<()>`.
 pub(super) fn extract_result_return_type(output: &syn::ReturnType) -> Option<Type> {
@@ -51,7 +54,8 @@ fn extract_option_inner(ty: &Type) -> Option<&Type> {
 }
 
 /// Emits return-data encoding via `NaclacReturnData` for `Ok` values.
-/// Handles `Option<T>` here because a blanket impl conflicts with `impl<T: Pod>`.
+/// Handles `Option<T>` here because a blanket impl conflicts with `impl<T: Pod>`. A zero-copy
+/// value has one size, so one the runtime would refuse is a compile error.
 pub(super) fn set_return_data_tokens(
     return_ty: &Option<Type>,
     set_return_data_call: proc_macro2::TokenStream,
@@ -59,8 +63,10 @@ pub(super) fn set_return_data_tokens(
     let Some(return_ty) = return_ty else {
         return quote! {};
     };
-    if let Some(_inner) = extract_option_inner(return_ty) {
+    if let Some(inner) = extract_option_inner(return_ty) {
+        let size_check = size_check(inner, quote! { 1 + });
         quote! {
+            #size_check
             if let Ok(__value) = &__result {
                 match __value {
                     Some(__inner) => {
@@ -76,7 +82,9 @@ pub(super) fn set_return_data_tokens(
             }
         }
     } else {
+        let size_check = size_check(return_ty, quote! {});
         quote! {
+            #size_check
             if let Ok(__value) = &__result {
                 naclac_lang::prelude::NaclacReturnData::with_return_data(
                     __value,
@@ -84,5 +92,18 @@ pub(super) fn set_return_data_tokens(
                 );
             }
         }
+    }
+}
+
+/// The compile-time check that a zero-copy `ty`, after the bytes `prefix` adds, fits return data.
+fn size_check(ty: &Type, prefix: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
+    let zero_copy_cfg = crate::common::cfg_gates::zero_copy();
+    quote_spanned! {ty.span()=>
+        #zero_copy_cfg
+        const _: () = assert!(
+            #prefix core::mem::size_of::<#ty>() <= naclac_lang::RETURN_DATA_LIMIT,
+            "Naclac Error: this handler returns more than 1024 bytes, the most the runtime \
+             accepts. Return a smaller type."
+        );
     }
 }

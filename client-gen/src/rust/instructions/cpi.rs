@@ -13,9 +13,9 @@ fn cpi_bound_expr(declared: usize, listed: u64) -> String {
 }
 
 /// The statements that build a call's instruction data and pass it to the `send` closure in
-/// scope. Data of a fixed size is on the stack. Data whose length is known only at run time is
-/// on the stack up to `STACK_DATA_LEN` bytes and on the heap above. `with_borsh` is false for
-/// the pinocchio runtime, which has no Borsh layout.
+/// scope, all on the stack. Data above `STACK_DATA_LEN` bytes makes the call fail, except that
+/// arguments of a fixed size above it do not compile in the zero-copy and Borsh layouts.
+/// `with_borsh` is false for the pinocchio runtime, which has no Borsh layout.
 fn data_code(
     ix: &IdlInstruction,
     idl: &Idl,
@@ -57,6 +57,21 @@ fn data_code(
         .map(|arg| crate::rust::fixed_wire_size_expr(&arg.ty, &idl.defined_types, idl.is_zero_copy))
         .collect::<Option<Vec<_>>>()
         .filter(|_| tail.is_none());
+    let size_check = fixed_sizes
+        .as_ref()
+        .map(|sizes| {
+            format!(
+                "                const {{\n\
+                 \x20                   assert!(\n\
+                 \x20                       {disc_len} + {sizes} <= {stack_data_len},\n\
+                 \x20                       \"Naclac Error: the data of `{name}` is longer than 3072 bytes, the most one CPI takes.\"\n\
+                 \x20                   )\n\
+                 \x20               }};\n",
+                sizes = sizes.join(" + "),
+                name = ix.name
+            )
+        })
+        .unwrap_or_default();
 
     let zero_copy = if tail.is_none() && crate::rust::is_pod_only_args(ix, &idl.defined_types) {
         format!(
@@ -104,6 +119,7 @@ fn data_code(
             format!(
                 "            #[cfg(feature = \"borsh\")]\n\
                  \x20           {{\n\
+                 {size_check}\
                  {borsh}\
                  \x20           }}\n"
             ),
@@ -128,6 +144,7 @@ fn data_code(
     format!(
         "            #[cfg({zero_copy_cfg})]\n\
          \x20           {{\n\
+         {size_check}\
          {zero_copy}\
          \x20           }}\n\
          {borsh}\
@@ -784,7 +801,21 @@ mod tests {
             ),
             "{block}"
         );
-        assert!(!block.contains("STACK_DATA_LEN"), "{block}");
+        assert!(!block.contains("with_data::<"), "{block}");
+    }
+
+    #[test]
+    fn only_args_of_a_fixed_size_are_checked_against_the_limit_when_compiling() {
+        const LIMIT: &str = "<= crate::sdk_core_cpi::cpi::STACK_DATA_LEN,";
+        let fixed = generated(json!([{ "name": "amount", "type": "u64" }]));
+        // Zero-copy on both runtimes, and Borsh on `solana`.
+        assert_eq!(fixed.matches(LIMIT).count(), 3, "{fixed}");
+        assert!(
+            fixed.contains("1 + core::mem::size_of::<u64>() <= crate"),
+            "{fixed}"
+        );
+        let run_time = generated(json!([{ "name": "title", "type": "string" }]));
+        assert!(!run_time.contains(LIMIT), "{run_time}");
     }
 
     #[test]
@@ -815,7 +846,7 @@ mod tests {
         assert!(!block.contains("Vec::new()"), "{block}");
     }
 
-    const STACK_THEN_HEAP: &str = "with_data::<{ crate::sdk_core_cpi::cpi::STACK_DATA_LEN }, ()>(";
+    const RUN_TIME_DATA: &str = "with_data::<{ crate::sdk_core_cpi::cpi::STACK_DATA_LEN }, ()>(";
 
     #[test]
     fn a_zc_string_arg_is_given_the_stack_room_of_run_time_data() {
@@ -823,7 +854,7 @@ mod tests {
             { "name": "amount", "type": "u64" },
             { "name": "title", "type": "string" }
         ]));
-        assert!(block.contains(STACK_THEN_HEAP), "{block}");
+        assert!(block.contains(RUN_TIME_DATA), "{block}");
         assert!(block.contains("ix_data.write_wincode(&args)?;"), "{block}");
         assert!(!block.contains("Vec"), "{block}");
     }
@@ -834,7 +865,7 @@ mod tests {
             { "name": "tag", "type": "u64" },
             { "name": "payload", "type": "bytes" }
         ]));
-        assert!(block.contains(STACK_THEN_HEAP), "{block}");
+        assert!(block.contains(RUN_TIME_DATA), "{block}");
         let wincode = &block[block.find("ix_data.write_wincode(&args)?;").unwrap()..];
         assert!(
             wincode.contains("ix_data.extend_from_slice(payload);"),
@@ -847,7 +878,7 @@ mod tests {
     #[test]
     fn a_lone_trailing_bytes_arg_is_the_discriminator_then_the_raw_bytes() {
         let block = pinocchio_block(json!([{ "name": "payload", "type": "bytes" }]));
-        assert!(block.contains(STACK_THEN_HEAP), "{block}");
+        assert!(block.contains(RUN_TIME_DATA), "{block}");
         assert!(
             block.contains("ix_data.extend_from_slice(payload);"),
             "{block}"

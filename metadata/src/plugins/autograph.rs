@@ -43,12 +43,12 @@ pub fn attach_autograph_signed(
 
     #[cfg(not(feature = "pinocchio"))]
     {
-        add_asset_plugin_signed(program, accounts, data.as_slice(), signer_seeds)
+        add_asset_plugin_signed(program, accounts, data.bytes()?, signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        add_asset_plugin_signed_pinocchio(program, accounts, data.as_slice(), signer_seeds)
+        add_asset_plugin_signed_pinocchio(program, accounts, data.bytes()?, signer_seeds)
     }
 }
 

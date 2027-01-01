@@ -57,7 +57,7 @@ pub fn attach_master_edition_signed(
             }
         }
         data.push(0u8); // init_authority: None
-        add_collection_plugin_signed(program, accounts, data.as_slice(), signer_seeds)
+        add_collection_plugin_signed(program, accounts, data.bytes()?, signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
@@ -83,7 +83,7 @@ pub fn attach_master_edition_signed(
             }
         }
         data.push(0u8); // init_authority: None
-        add_collection_plugin_signed_pinocchio(program, accounts, data.as_slice(), signer_seeds)
+        add_collection_plugin_signed_pinocchio(program, accounts, data.bytes()?, signer_seeds)
     }
 }
 

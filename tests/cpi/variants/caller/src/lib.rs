@@ -31,6 +31,10 @@ pub mod cpi_caller {
         call_record_tail::call_record_tail(ctx, tag, payload)
     }
 
+    pub fn call_record_long_tail(ctx: Context<CallRecordTail>, tag: u64, len: u16) -> Result {
+        call_record_tail::call_record_long_tail(ctx, tag, len)
+    }
+
     pub fn call_record_list(ctx: Context<CallRecordList>) -> Result {
         call_record_list::call_record_list(ctx)
     }

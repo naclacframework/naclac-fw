@@ -130,7 +130,7 @@ pub fn execute_signed(
             &crate::ID,
             &declared,
             remaining,
-            data.as_slice(),
+            data.bytes()?,
             signer_seeds,
         )
     }
@@ -165,7 +165,7 @@ pub fn execute_signed(
         crate::cpi::invoke_signed_pinocchio_listed::<{ crate::cpi::MAX_CPI_ACCOUNTS }>(
             &program,
             fixed.into_iter().chain(remaining),
-            data.as_slice(),
+            data.bytes()?,
             signer_seeds,
         )
     }

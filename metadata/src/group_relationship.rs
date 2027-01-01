@@ -89,7 +89,7 @@ fn invoke_group_relationship_pinocchio(
     crate::cpi::invoke_signed_pinocchio_listed::<{ crate::cpi::MAX_CPI_ACCOUNTS }>(
         &program,
         fixed.into_iter().chain(writable_items),
-        data.as_slice(),
+        data.bytes()?,
         signer_seeds,
     )
 }
@@ -135,7 +135,7 @@ fn invoke_group_relationship_solana(
         &crate::ID,
         &fixed,
         writable_items,
-        data.as_slice(),
+        data.bytes()?,
         signer_seeds,
     )
 }

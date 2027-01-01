@@ -126,7 +126,7 @@ mod unchecked_account;
 pub mod wincode_config;
 pub mod wrappers;
 
-pub use naclac_derive::*;
+pub use {naclac_derive::*, return_data::RETURN_DATA_LIMIT};
 
 #[cfg(all(test, miri))]
 #[path = "../miri/mod.rs"]

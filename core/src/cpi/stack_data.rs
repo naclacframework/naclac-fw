@@ -1,25 +1,26 @@
-//! `DataBuf`: bytes built at run time, on the stack when they fit and on the heap otherwise,
-//! and the functions that pass instruction data and event frames built this way to a closure.
+//! `DataBuf`: bytes built at run time in a stack buffer, and the functions that pass
+//! instruction data and event frames built this way to a closure.
 
 use {
-    crate::prelude::{Result, Vec},
+    crate::{error::NaclacError, prelude::Result},
     core::mem::MaybeUninit,
 };
 
-/// Stack room for CPI instruction data and event frames of a length not known when compiling.
+/// The most bytes of CPI instruction data, or of an event with its prefixes, on every runtime
+/// and layout.
 pub const STACK_DATA_LEN: usize = 3072;
 
 /// The longest stack room that may be part of the calling function's own frame.
 #[cfg(any(feature = "borsh", feature = "wincode"))]
 pub(crate) const INLINE_DATA_LEN: usize = 1024;
 
-/// Bytes appended one after another: on the stack while they number at most `N`, and all of
-/// them on the heap above that. Only the bytes appended are ever written.
+/// At most `N` bytes appended one after another. Bytes past `N` are latched, so that
+/// [`Self::bytes`] fails instead of returning truncated data. Only the bytes appended are ever
+/// written.
 pub struct DataBuf<const N: usize> {
     stack: [MaybeUninit<u8>; N],
-    stack_len: usize,
-    /// Every byte once they no longer fit `stack`, and empty before that.
-    heap: Vec<u8>,
+    len: usize,
+    overflowed: bool,
 }
 
 impl<const N: usize> DataBuf<N> {
@@ -27,8 +28,8 @@ impl<const N: usize> DataBuf<N> {
     pub const fn new() -> Self {
         Self {
             stack: [const { MaybeUninit::uninit() }; N],
-            stack_len: 0,
-            heap: Vec::new(),
+            len: 0,
+            overflowed: false,
         }
     }
 
@@ -39,40 +40,31 @@ impl<const N: usize> DataBuf<N> {
 
     #[inline(always)]
     pub fn extend_from_slice(&mut self, src: &[u8]) {
-        // `stack_len` is at most `N`.
-        if !self.heap.is_empty() || src.len() > N.wrapping_sub(self.stack_len) {
-            return self.extend_heap(src);
+        // `len` is at most `N`.
+        if src.len() > N.wrapping_sub(self.len) {
+            self.overflowed = true;
+            return;
         }
-        // SAFETY: `src` fits between `stack_len` and `N`, and cannot overlap `stack`, which is
+        // SAFETY: `src` fits between `len` and `N`, and cannot overlap `stack`, which is
         // borrowed mutably.
         unsafe {
             core::ptr::copy_nonoverlapping(
                 src.as_ptr(),
-                self.stack.as_mut_ptr().cast::<u8>().add(self.stack_len),
+                self.stack.as_mut_ptr().cast::<u8>().add(self.len),
                 src.len(),
             );
         }
-        self.stack_len = self.stack_len.wrapping_add(src.len());
+        self.len = self.len.wrapping_add(src.len());
     }
 
-    #[cold]
-    #[inline(never)]
-    fn extend_heap(&mut self, src: &[u8]) {
-        if self.heap.is_empty() {
-            let mut heap = Vec::with_capacity(self.stack_len.saturating_add(src.len()));
-            heap.extend_from_slice(self.as_slice());
-            self.heap = heap;
-        }
-        self.heap.extend_from_slice(src);
-    }
-
+    /// The bytes appended, or `CpiDataTooLarge` if they did not all fit.
     #[inline(always)]
-    pub fn as_slice(&self) -> &[u8] {
-        if !self.heap.is_empty() {
-            return &self.heap;
+    pub fn bytes(&self) -> Result<&[u8]> {
+        if self.overflowed {
+            return Err(NaclacError::CpiDataTooLarge.into());
         }
-        // SAFETY: `stack_len` only advances over written bytes.
-        unsafe { core::slice::from_raw_parts(self.stack.as_ptr().cast(), self.stack_len) }
+        // SAFETY: `len` only advances over written bytes.
+        Ok(unsafe { core::slice::from_raw_parts(self.stack.as_ptr().cast(), self.len) })
     }
 
     /// Appends the Borsh encoding of `value`.
@@ -81,7 +73,7 @@ impl<const N: usize> DataBuf<N> {
     pub fn write_borsh<T: crate::borsh::BorshSerialize>(&mut self, value: &T) -> Result<()> {
         value
             .serialize(self)
-            .map_err(|_| crate::error::NaclacError::SerializationFailed.into())
+            .map_err(|_| NaclacError::SerializationFailed.into())
     }
 
     /// Appends the wincode encoding of `value`.
@@ -92,7 +84,7 @@ impl<const N: usize> DataBuf<N> {
         T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>,
     {
         crate::wincode::config::serialize_into(self, value, crate::wincode_config::CONFIG)
-            .map_err(|_| crate::error::NaclacError::SerializationFailed.into())
+            .map_err(|_| NaclacError::SerializationFailed.into())
     }
 }
 
@@ -132,6 +124,7 @@ impl<const N: usize> crate::wincode::io::Writer for DataBuf<N> {
 }
 
 /// Has `write` fill a [`DataBuf`] and passes its bytes to `send`, in a stack frame of its own.
+/// It fails without calling `send` if the bytes do not fit in `N`.
 #[inline(never)]
 pub fn with_data<const N: usize, R>(
     write: impl FnOnce(&mut DataBuf<N>) -> Result<()>,
@@ -139,7 +132,7 @@ pub fn with_data<const N: usize, R>(
 ) -> Result<R> {
     let mut data = DataBuf::new();
     write(&mut data)?;
-    send(data.as_slice())
+    send(data.bytes()?)
 }
 
 /// The length of every `T`'s wincode encoding, or `None` if it depends on the value.
@@ -196,7 +189,7 @@ where
     if const { is_inline::<T>(N) } {
         let mut slots = [const { MaybeUninit::<u8>::uninit() }; N];
         let left = write_wincode_parts(&mut slots, tag, discriminator, value)
-            .map_err(|_| crate::error::NaclacError::SerializationFailed)?;
+            .map_err(|_| NaclacError::SerializationFailed)?;
         let len = N.wrapping_sub(left);
         // SAFETY: the parts were written in order from the first slot, leaving the last `left`.
         let data = unsafe { core::slice::from_raw_parts(slots.as_ptr().cast::<u8>(), len) };

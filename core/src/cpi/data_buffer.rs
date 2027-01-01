@@ -43,11 +43,11 @@ impl<const N: usize> CpiDataBuffer<N> {
     #[inline(always)]
     pub fn bytes(&self) -> crate::prelude::Result<&[u8]> {
         if self.overflowed {
-            return Err(crate::prelude::NaclacError::SerializationFailed.into());
+            return Err(crate::prelude::NaclacError::CpiDataTooLarge.into());
         }
         self.bytes
             .get(..self.len)
-            .ok_or_else(|| crate::prelude::NaclacError::SerializationFailed.into())
+            .ok_or_else(|| crate::prelude::NaclacError::CpiDataTooLarge.into())
     }
 }
 

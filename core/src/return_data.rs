@@ -1,41 +1,21 @@
 //! `NaclacReturnData`: how a handler's `Ok(value)` becomes return data, for each account-data
 //! layout.
 
-use crate::prelude::Vec;
+/// The most return data the runtime accepts.
+pub const RETURN_DATA_LIMIT: usize = 1024;
 
 /// Encodes handler `Result<T>` return data. `Option<T>` is handled in derive
 /// because a blanket impl conflicts with `impl<T: Pod>`.
 pub trait NaclacReturnData {
-    fn to_return_data(&self) -> Vec<u8>;
-
-    /// Passes the encoding to `send`. The generated dispatch calls this, so a layout that can
-    /// encode without a `Vec` overrides it.
-    fn with_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R
-    where
-        Self: Sized,
-    {
-        send(&self.to_return_data())
-    }
+    /// Passes the encoding to `send`.
+    fn with_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R;
 
     /// Passes the encoding of `Some(self)` to `send`: a `1` byte, then the value.
-    fn with_some_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R
-    where
-        Self: Sized,
-    {
-        let encoded = self.to_return_data();
-        let mut data = Vec::with_capacity(1 + encoded.len());
-        data.push(1);
-        data.extend_from_slice(&encoded);
-        send(&data)
-    }
+    fn with_some_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R;
 }
 
 #[cfg(feature = "bytemuck")]
 impl<T: crate::bytemuck::Pod> NaclacReturnData for T {
-    fn to_return_data(&self) -> Vec<u8> {
-        crate::bytemuck::bytes_of(self).to_vec()
-    }
-
     #[inline(always)]
     fn with_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R {
         send(crate::bytemuck::bytes_of(self))
@@ -65,12 +45,6 @@ impl<T: crate::bytemuck::Pod> NaclacReturnData for T {
 
 #[cfg(feature = "borsh")]
 impl<T: crate::borsh::BorshSerialize> NaclacReturnData for T {
-    fn to_return_data(&self) -> Vec<u8> {
-        let mut buf = Vec::new();
-        T::serialize(self, &mut buf).unwrap_or_else(|_| panic!("return data serialization failed"));
-        buf
-    }
-
     fn with_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R {
         send_borsh(&[], self, send)
     }
@@ -80,14 +54,10 @@ impl<T: crate::borsh::BorshSerialize> NaclacReturnData for T {
     }
 }
 
-/// The most return data the runtime accepts.
-#[cfg(any(feature = "borsh", feature = "wincode"))]
-const RETURN_DATA_LIMIT: usize = 1024;
-
 #[cfg(any(feature = "borsh", feature = "wincode"))]
 #[cold]
 fn encode_failed() -> ! {
-    panic!("return data serialization failed")
+    panic!("return data is longer than 1024 bytes, or failed to serialize")
 }
 
 /// Passes `prefix`, then the Borsh encoding of `value`, to `send`.
@@ -99,25 +69,16 @@ where
 {
     let mut data = crate::cpi::DataBuf::<RETURN_DATA_LIMIT>::new();
     data.extend_from_slice(prefix);
-    if data.write_borsh(value).is_err() {
-        encode_failed()
+    match data.write_borsh(value).and_then(|()| data.bytes()) {
+        Ok(data) => send(data),
+        Err(_) => encode_failed(),
     }
-    send(data.as_slice())
 }
 
 #[cfg(feature = "wincode")]
 impl<T: crate::wincode::SchemaWrite<crate::wincode_config::Config, Src = T>> NaclacReturnData
     for T
 {
-    fn to_return_data(&self) -> Vec<u8> {
-        let size = crate::wincode::config::serialized_size(self, crate::wincode_config::CONFIG)
-            .unwrap_or_else(|_| encode_failed());
-        let mut buf = Vec::with_capacity(size as usize);
-        crate::wincode::config::serialize_into(&mut buf, self, crate::wincode_config::CONFIG)
-            .unwrap_or_else(|_| encode_failed());
-        buf
-    }
-
     fn with_return_data<R>(&self, send: impl FnOnce(&[u8]) -> R) -> R {
         send_wincode(&[], self, send)
     }

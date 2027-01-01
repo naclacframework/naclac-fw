@@ -33,12 +33,12 @@ pub fn attach_update_delegate_signed(
 
     #[cfg(not(feature = "pinocchio"))]
     {
-        add_asset_plugin_signed(program, accounts, data.as_slice(), signer_seeds)
+        add_asset_plugin_signed(program, accounts, data.bytes()?, signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        add_asset_plugin_signed_pinocchio(program, accounts, data.as_slice(), signer_seeds)
+        add_asset_plugin_signed_pinocchio(program, accounts, data.bytes()?, signer_seeds)
     }
 }
 
@@ -60,12 +60,12 @@ pub fn attach_collection_update_delegate_signed(
 
     #[cfg(not(feature = "pinocchio"))]
     {
-        add_collection_plugin_signed(program, accounts, data.as_slice(), signer_seeds)
+        add_collection_plugin_signed(program, accounts, data.bytes()?, signer_seeds)
     }
 
     #[cfg(feature = "pinocchio")]
     {
-        add_collection_plugin_signed_pinocchio(program, accounts, data.as_slice(), signer_seeds)
+        add_collection_plugin_signed_pinocchio(program, accounts, data.bytes()?, signer_seeds)
     }
 }
 

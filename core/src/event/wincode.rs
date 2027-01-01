@@ -1,5 +1,4 @@
-//! Builds event frames as `tag ++ discriminator ++ wincode(event)`, on the stack when they fit
-//! the reserved length and on the heap otherwise.
+//! Builds event frames as `tag ++ discriminator ++ wincode(event)` in a stack buffer.
 
 use crate::{
     cpi::{wincode_stack_len, with_wincode_data},
@@ -12,7 +11,7 @@ const MAX_PREFIX_BYTES: usize = 16;
 
 #[cold]
 fn encode_failed() -> ! {
-    panic!("event serialization is infallible for all currently-supported field types")
+    panic!("event is longer than 3072 bytes, or failed to serialize")
 }
 
 /// The stack room a frame of `T` is given.
@@ -28,8 +27,9 @@ pub fn emit<const N: usize, T: SchemaWrite<Config, Src = T>>(event: &T, discrimi
     });
 }
 
-/// Calls `send` with `tag ++ discriminator ++ wincode(event)`. Panics with a static message on
-/// failure so `WriteError: Debug` does not pull formatting machinery into the program.
+/// Calls `send` with `tag ++ discriminator ++ wincode(event)`. Panics if they do not fit `N`
+/// bytes, with a static message so that `WriteError: Debug` does not pull formatting machinery
+/// into the program.
 #[inline(always)]
 pub fn with_frame<const N: usize, T: SchemaWrite<Config, Src = T>, R>(
     tag: &[u8],

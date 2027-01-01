@@ -17,10 +17,23 @@ fn an_integer_is_sent_little_endian() {
 }
 
 #[test]
-fn a_sent_value_is_its_return_data_encoding() {
-    let value = [3u8, 4, 5];
-    let (plain, some) = sent(&value);
-    assert!(plain == value.to_return_data());
-    assert!(some[0] == 1);
-    assert!(some[1..] == value.to_return_data()[..]);
+fn an_array_is_sent_as_its_elements() {
+    let (plain, some) = sent(&[3u8, 4, 5]);
+    assert!(plain == [3, 4, 5]);
+    assert!(some == [1, 3, 4, 5]);
+}
+
+#[cfg(any(feature = "borsh", feature = "wincode"))]
+#[test]
+fn a_value_of_exactly_the_limit_is_sent() {
+    let value = alloc::vec::Vec::from([7u8; 1020]);
+    assert!(value.with_return_data(|data| data.len()) == 1024);
+}
+
+#[cfg(any(feature = "borsh", feature = "wincode"))]
+#[test]
+#[should_panic(expected = "return data is longer than 1024 bytes")]
+fn a_value_above_the_limit_panics() {
+    let value = alloc::vec::Vec::from([7u8; 1020]);
+    value.with_some_return_data(|_| ());
 }

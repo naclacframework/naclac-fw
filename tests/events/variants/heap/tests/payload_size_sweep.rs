@@ -58,3 +58,30 @@ fn payload_size_cu_sweep() {
         );
     }
 }
+
+/// An event is at most 3072 bytes, its 8-byte discriminator and the payload's 4-byte length
+/// included. A longer one fails the transaction instead of being lost.
+#[test]
+fn an_event_above_3072_bytes_fails_the_transaction() {
+    const LONGEST_PAYLOAD: u32 = 3072 - 8 - 4;
+    let provider = setup();
+    let emit = |size: u32| {
+        build_emit_via_sol_log_data_sized(
+            &provider,
+            PROGRAM_ID,
+            size,
+            EmitViaSolLogDataSizedAccounts { program: PROGRAM_ID },
+        )
+        .send_and_confirm()
+    };
+
+    emit(LONGEST_PAYLOAD).expect("an event of exactly 3072 bytes is logged");
+
+    match emit(LONGEST_PAYLOAD + 1) {
+        Err(NaclacClientError::TransactionFailed { logs, .. }) => assert!(
+            logs.iter().any(|line| line.contains("event is longer than 3072 bytes")),
+            "{logs:?}"
+        ),
+        other => panic!("an event above 3072 bytes must fail, got {other:?}"),
+    }
+}

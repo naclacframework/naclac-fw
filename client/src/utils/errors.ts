@@ -59,7 +59,7 @@ export const NACLAC_FRAMEWORK_ERRORS: readonly NaclacFrameworkError[] = [
   { code: 26, name: "ConstraintClose", message: "Cannot close account to itself" },
   { code: 29, name: "TooManyExtraAccounts", message: "Too many extra accounts appended to a CPI (exceeds its fixed maximum)" },
   { code: 30, name: "TooManyCpiAccounts", message: "Too many accounts in one CPI call" },
-  { code: 31, name: "TooManyAccountEntries", message: "Instruction carries more than 255 account entries" },
+  { code: 31, name: "TooManyAccountEntries", message: "Instruction carries more accounts than it accepts" },
   { code: 32, name: "CapacityExceeded", message: "Fixed-capacity vector or string is full" },
   { code: 33, name: "InvalidUtf8", message: "Fixed-capacity string holds invalid UTF-8" },
   { code: 34, name: "ConstraintDuplicateAccount", message: "Account repeated in a slot not marked `dup`" },
@@ -71,6 +71,7 @@ export const NACLAC_FRAMEWORK_ERRORS: readonly NaclacFrameworkError[] = [
   { code: 40, name: "AccountNotMigrated", message: "Account was not migrated (The handler never called `migrate`)" },
   { code: 41, name: "AccountAlreadyMigrated", message: "Account already migrated" },
   { code: 42, name: "AccountNotSaved", message: "Migrated account given away before it was saved (Call `exit` before the CPI)" },
+  { code: 43, name: "CpiDataTooLarge", message: "CPI instruction data is longer than 3072 bytes" },
 ];
 
 /** A decoded program error from the IDL. */

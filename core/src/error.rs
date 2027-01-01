@@ -52,6 +52,7 @@ pub enum NaclacError {
     AccountNotMigrated = 40,
     AccountAlreadyMigrated = 41,
     AccountNotSaved = 42,
+    CpiDataTooLarge = 43,
 }
 
 /// Max account index encoded in error codes; matches `naclac-client`.

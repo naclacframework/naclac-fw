@@ -45,11 +45,12 @@ pub enum NaclacError {
     AccountNotMigrated = 40,
     AccountAlreadyMigrated = 41,
     AccountNotSaved = 42,
+    CpiDataTooLarge = 43,
 }
 
 impl NaclacError {
     /// Every framework error, in code order.
-    pub const ALL: [NaclacError; 40] = [
+    pub const ALL: [NaclacError; 41] = [
         NaclacError::ConstraintMut,
         NaclacError::ConstraintSigner,
         NaclacError::ConstraintAddress,
@@ -90,6 +91,7 @@ impl NaclacError {
         NaclacError::AccountNotMigrated,
         NaclacError::AccountAlreadyMigrated,
         NaclacError::AccountNotSaved,
+        NaclacError::CpiDataTooLarge,
     ];
 
     pub fn description(&self) -> &'static str {
@@ -135,7 +137,7 @@ impl NaclacError {
             }
             NaclacError::TooManyCpiAccounts => "Too many accounts in one CPI call",
             NaclacError::TooManyAccountEntries => {
-                "Instruction carries more than 255 account entries"
+                "Instruction carries more accounts than it accepts"
             }
             NaclacError::CapacityExceeded => "Fixed-capacity vector or string is full",
             NaclacError::InvalidUtf8 => "Fixed-capacity string holds invalid UTF-8",
@@ -154,6 +156,7 @@ impl NaclacError {
             NaclacError::AccountNotSaved => {
                 "Migrated account given away before it was saved (Call `exit` before the CPI)"
             }
+            NaclacError::CpiDataTooLarge => "CPI instruction data is longer than 3072 bytes",
         }
     }
 }
@@ -211,6 +214,7 @@ pub fn decode_custom_error(code: u32) -> Option<(NaclacError, usize)> {
         40 => NaclacError::AccountNotMigrated,
         41 => NaclacError::AccountAlreadyMigrated,
         42 => NaclacError::AccountNotSaved,
+        43 => NaclacError::CpiDataTooLarge,
         _ => return None,
     };
     Some((error, index))
@@ -416,6 +420,7 @@ mod table_parity_tests {
             AccountNotMigrated,
             AccountAlreadyMigrated,
             AccountNotSaved,
+            CpiDataTooLarge,
         );
     }
 

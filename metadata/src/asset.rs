@@ -349,7 +349,7 @@ pub fn create_asset_signed(
         crate::cpi::invoke_signed_parts(
             &crate::ID,
             &accounts_meta,
-            data.as_slice(),
+            data.bytes()?,
             &cpi_accounts,
             signer_seeds,
         )
@@ -421,7 +421,7 @@ pub fn create_asset_signed(
         let instruction = ::pinocchio::instruction::InstructionView {
             program_id: program.info.view.address(),
             accounts: &ix_accounts,
-            data: data.as_slice(),
+            data: data.bytes()?,
         };
         let handles = [
             asset_handle,

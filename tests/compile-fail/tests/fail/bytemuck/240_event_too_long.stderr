@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: Naclac Error: this event is longer than 3072 bytes with its discriminator. Shorten its fields, or split it into smaller events.
+ --> tests/fail/bytemuck/240_event_too_long.rs:4:1
+  |
+4 | #[event]
+  | ^^^^^^^^ evaluation of `_` failed here

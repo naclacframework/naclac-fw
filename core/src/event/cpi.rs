@@ -1,8 +1,8 @@
 //! `emit_cpi`, which records an event by a self-CPI signed by the program's event authority,
 //! and the `EventCpiPayload` trait every `#[event]` type implements for it.
 
-/// Implemented by `#[event]`: passes `tag ++ discriminator ++ encoded fields` to `send`,
-/// on the stack, or on the heap where it is too long for it.
+/// Implemented by `#[event]`: passes `tag ++ discriminator ++ encoded fields` to `send`.
+/// Panics if they are longer than `STACK_DATA_LEN`.
 pub trait EventCpiPayload {
     fn with_cpi_payload<R>(&self, tag: &[u8], send: impl FnOnce(&[u8]) -> R) -> R;
 }

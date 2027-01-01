@@ -53,9 +53,14 @@ describe("translateRpcError framework errors", () => {
     assert.doesNotMatch(msg, /Initialized/i);
   });
 
-  it("decodes the account-entry cap error", () => {
+  it("decodes the error for more accounts than an instruction accepts", () => {
     const msg = translated(10031);
-    assert.match(msg, /more than 255 account entries/);
+    assert.match(msg, /more accounts than it accepts/);
+  });
+
+  it("decodes the error for CPI data that is too long", () => {
+    const msg = translated(10043);
+    assert.match(msg, /longer than 3072 bytes/);
   });
 
   it("leaves user error codes (6000 to 9999) to the IDL", () => {

@@ -2,9 +2,10 @@ use naclac_client::*;
 use cpi_caller_client::{
     get_caller_authority_pda,
     instructions::{
-        build_call_authorized_increment, build_call_record_list, build_call_record_tail,
-        build_call_setup_counter, build_call_system_transfer, build_init_caller_authority,
-        CallAuthorizedIncrementAccounts, CallRecordListAccounts, CallRecordTailAccounts,
+        build_call_authorized_increment, build_call_record_list, build_call_record_long_tail,
+        build_call_record_tail, build_call_setup_counter, build_call_system_transfer, build_init_caller_authority,
+        CallAuthorizedIncrementAccounts, CallRecordListAccounts, CallRecordLongTailAccounts,
+        CallRecordTailAccounts,
         CallSetupCounterAccounts, CallSystemTransferAccounts, InitCallerAuthorityAccounts,
     },
     types::PROGRAM_ID as CALLER_PROGRAM_ID,
@@ -297,5 +298,71 @@ fn a_trailing_bytes_argument_arrives_unchanged_on_every_route() {
             "forwarded over CPI, {} bytes",
             payload.len()
         );
+    }
+}
+
+/// The data of one CPI is at most 3072 bytes, the callee's 8-byte discriminator and the tag
+/// included. A longer call fails before it is sent, with `CpiDataTooLarge`.
+#[test]
+fn a_cpi_with_more_than_3072_bytes_of_data_is_refused() {
+    const LONGEST_TAIL: u16 = 3072 - 8 - 8;
+    let provider = setup();
+
+    let (caller_authority_pda, _bump) = get_caller_authority_pda(&CALLER_PROGRAM_ID);
+    let (counter_pda, _counter_bump) = get_counter_pda(&CALLEE_PROGRAM_ID);
+
+    build_init_caller_authority(
+        &provider,
+        CALLER_PROGRAM_ID,
+        InitCallerAuthorityAccounts {
+            payer: provider.payer.address(),
+            caller_authority: caller_authority_pda,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("init_caller_authority should succeed");
+
+    build_call_setup_counter(
+        &provider,
+        CALLER_PROGRAM_ID,
+        CallSetupCounterAccounts {
+            payer: provider.payer.address(),
+            counter: counter_pda,
+            caller_authority: caller_authority_pda,
+            callee_program: CALLEE_PROGRAM_ID,
+            system_program: Address::default(),
+        },
+    )
+    .send_and_confirm()
+    .expect("call_setup_counter should succeed");
+
+    let send = |tag: u64, len: u16| {
+        build_call_record_long_tail(
+            &provider,
+            CALLER_PROGRAM_ID,
+            tag,
+            len,
+            CallRecordLongTailAccounts {
+                counter: counter_pda,
+                callee_program: CALLEE_PROGRAM_ID,
+            },
+        )
+        .send_and_confirm()
+    };
+
+    send(1, LONGEST_TAIL).expect("3072 bytes of data fit one CPI");
+    let counter = fetch_counter(&provider, &counter_pda).expect("counter should be readable");
+    let stored = counter.value;
+    assert_eq!(stored, tail_digest(1, &[7; LONGEST_TAIL as usize]));
+
+    for len in [LONGEST_TAIL + 1, 4096] {
+        match send(2, len) {
+            Err(NaclacClientError::TransactionFailed {
+                instruction_err: InstructionError::Custom(code),
+                ..
+            }) => assert_eq!(code, 10043, "a tail of {len} bytes"),
+            other => panic!("a tail of {len} bytes must be refused, got {other:?}"),
+        }
     }
 }

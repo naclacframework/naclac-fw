@@ -272,6 +272,11 @@ pub(super) fn send_batch<S: BatchSteps>(
             "Naclac Error: this token batch has more than 64 accounts. Enable the `cpi-heap` \
              feature of naclac-lang, or split it into two batches."
         );
+        assert!(
+            data_len::<S>() <= STACK_DATA_LEN,
+            "Naclac Error: this token batch may take more than 3072 bytes of instruction data. \
+             Split it into two batches."
+        );
     }
     if steps.sends_nothing() {
         return Err(ProgramError::InvalidArgument);
@@ -286,10 +291,8 @@ pub(super) fn send_batch<S: BatchSteps>(
         build_and_send::<S, INLINE_ACCOUNTS, INLINE_DATA_LEN>(program, steps, &batch, signer_seeds)
     } else if const { S::ACCOUNTS <= 32 && data_len::<S>() <= SMALL_DATA_LEN } {
         send_small(program, steps, signer_seeds)
-    } else if const { data_len::<S>() <= STACK_DATA_LEN } {
-        send_with_stack_data(program, steps, signer_seeds)
     } else {
-        send_with_heap_data(program, steps, signer_seeds)
+        send_large(program, steps, signer_seeds)
     }
 }
 
@@ -323,41 +326,21 @@ fn send_small<S: BatchSteps>(
     build_and_send::<S, 32, SMALL_DATA_LEN>(program, steps, &Unmatched, signer_seeds)
 }
 
+/// Sends a batch whose accounts are on the stack up to `MAX_CPI_ACCOUNTS`, and on the heap above.
 #[inline(never)]
-fn send_with_stack_data<S: BatchSteps>(
+fn send_large<S: BatchSteps>(
     program: CpiHandle<'_>,
     steps: &S,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
     let mut data = [const { MaybeUninit::uninit() }; STACK_DATA_LEN];
-    send_large(program, steps, &mut data, signer_seeds)
-}
-
-#[inline(never)]
-fn send_with_heap_data<S: BatchSteps>(
-    program: CpiHandle<'_>,
-    steps: &S,
-    signer_seeds: &[CpiSigner<'_, '_>],
-) -> Result<()> {
-    let mut data = Vec::with_capacity(data_len::<S>());
-    send_large(program, steps, data.spare_capacity_mut(), signer_seeds)
-}
-
-/// Sends a batch whose accounts are on the stack up to `MAX_CPI_ACCOUNTS`, and on the heap above.
-#[inline(always)]
-fn send_large<S: BatchSteps>(
-    program: CpiHandle<'_>,
-    steps: &S,
-    data: &mut [MaybeUninit<u8>],
-    signer_seeds: &[CpiSigner<'_, '_>],
-) -> Result<()> {
     if const { S::ACCOUNTS <= MAX_CPI_ACCOUNTS } {
-        return send_with_stack_metas(program, steps, data, signer_seeds);
+        return send_with_stack_metas(program, steps, &mut data, signer_seeds);
     }
     let mut metas = Vec::with_capacity(S::ACCOUNTS);
     let mut infos = Vec::with_capacity(S::ACCOUNTS);
     let accounts = CpiList::new(metas.spare_capacity_mut(), infos.spare_capacity_mut());
-    fill_and_send(program, steps, &Unmatched, accounts, data, signer_seeds)
+    fill_and_send(program, steps, &Unmatched, accounts, &mut data, signer_seeds)
 }
 
 #[inline(never)]

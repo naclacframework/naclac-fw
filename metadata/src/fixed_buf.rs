@@ -9,8 +9,8 @@
 //! panic on overflow: a panic here means the crate's own size arithmetic is wrong, not that
 //! the caller supplied bad input.
 //!
-//! `DataBuf` is for data carrying caller-supplied text, lists or bytes: it is on the stack up
-//! to [`STACK_DATA_LEN`] bytes and moves to the heap above it.
+//! `DataBuf` is for data carrying caller-supplied text, lists or bytes: reading it back fails
+//! if it was given more than [`STACK_DATA_LEN`] bytes.
 
 use {core::mem::MaybeUninit, naclac_core::cpi::STACK_DATA_LEN};
 
@@ -80,7 +80,7 @@ pub(crate) fn with_data_buf<R>(
 ) -> crate::prelude::Result<R> {
     let mut data = DataBuf::new();
     write(&mut data)?;
-    send_in_own_frame(data.as_slice(), send)
+    send_in_own_frame(data.bytes()?, send)
 }
 
 #[inline(never)]

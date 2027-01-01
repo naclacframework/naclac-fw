@@ -130,6 +130,13 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
         #layout_checks
 
+        #zero_copy_cfg
+        const _: () = assert!(
+            #disc_len + core::mem::size_of::<#struct_name>() <= naclac_lang::cpi::STACK_DATA_LEN,
+            "Naclac Error: this event is longer than 3072 bytes with its discriminator. Shorten \
+             its fields, or split it into smaller events."
+        );
+
         #zero_copy_default
 
         #zero_copy_cfg

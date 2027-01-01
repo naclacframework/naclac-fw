@@ -1,5 +1,4 @@
-//! Builds event frames as `tag ++ discriminator ++ borsh(event)`, on the stack when they fit
-//! the reserved length and on the heap otherwise.
+//! Builds event frames as `tag ++ discriminator ++ borsh(event)` in a stack buffer.
 
 use crate::{
     cpi::{with_data, DataBuf, INLINE_DATA_LEN, STACK_DATA_LEN},
@@ -11,7 +10,7 @@ const MAX_PREFIX_BYTES: usize = 16;
 
 #[cold]
 fn encode_failed() -> ! {
-    panic!("event serialization is infallible for all currently-supported field types")
+    panic!("event is longer than 3072 bytes, or failed to serialize")
 }
 
 /// The stack room a frame of `T` is given, for a `T` whose encoding is never longer than it is
@@ -37,9 +36,9 @@ fn write_frame<const N: usize, T: BorshSerialize>(
     frame.write_borsh(event)
 }
 
-/// Calls `send` with `tag ++ discriminator ++ borsh(event)`. A frame of `N` up to
-/// `INLINE_DATA_LEN` bytes is in the caller's own stack frame, a longer one in a frame of its
-/// own.
+/// Calls `send` with `tag ++ discriminator ++ borsh(event)`, and panics if they do not fit `N`
+/// bytes. A frame of `N` up to `INLINE_DATA_LEN` bytes is in the caller's own stack frame, a
+/// longer one in a frame of its own.
 #[inline(always)]
 pub fn with_frame<const N: usize, T: BorshSerialize, R>(
     tag: &[u8],
@@ -49,10 +48,11 @@ pub fn with_frame<const N: usize, T: BorshSerialize, R>(
 ) -> R {
     if const { N <= INLINE_DATA_LEN } {
         let mut frame = DataBuf::<N>::new();
-        if write_frame(&mut frame, tag, discriminator, event).is_err() {
-            encode_failed()
-        }
-        return send(frame.as_slice());
+        let written = write_frame(&mut frame, tag, discriminator, event);
+        return match written.and_then(|()| frame.bytes()) {
+            Ok(frame) => send(frame),
+            Err(_) => encode_failed(),
+        };
     }
     with_data::<N, R>(
         |frame| write_frame(frame, tag, discriminator, event),

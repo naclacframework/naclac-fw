@@ -7,7 +7,6 @@
 
 mod account_meta;
 mod data_buffer;
-mod heap_buffer;
 mod limits;
 mod list;
 #[cfg(feature = "pinocchio")]
@@ -24,7 +23,6 @@ mod stack_data;
 pub use {
     account_meta::AccountMeta,
     data_buffer::CpiDataBuffer,
-    heap_buffer::CpiHeapBuffer,
     limits::{
         cpi_account_bound, cpi_account_count_fits, cpi_account_slots, HEAP_CPI, MAX_CPI_ACCOUNTS,
     },
@@ -37,9 +35,6 @@ pub use {
 pub(crate) use stack_data::INLINE_DATA_LEN;
 #[cfg(feature = "wincode")]
 pub use stack_data::{wincode_stack_len, with_wincode_data};
-
-#[cfg(feature = "wincode")]
-pub use heap_buffer::{wincode_cpi_data, wincode_cpi_data_with_tail};
 
 #[cfg(feature = "pinocchio")]
 pub use self::pinocchio::{
