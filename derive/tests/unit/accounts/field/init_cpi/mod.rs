@@ -147,6 +147,16 @@ fn an_init_field_must_be_empty_and_an_init_if_needed_field_need_not() {
     assert!(!maybe_created.contains("AccountAlreadyInitialized"));
 }
 
+#[test]
+fn an_init_unchecked_mint_is_initialized_after_the_plain_create_call() {
+    let generated = mint_init_code("init_unchecked");
+    let create = generated.find("create_account_signed_unchecked(");
+    let initialize = generated.find(&format!("{MINT_INIT}::initialize(info,"));
+    assert!(create.is_some() && create < initialize, "{generated}");
+    assert!(generated.contains("AccountAlreadyInitialized"), "{generated}");
+    assert!(!generated.contains("create_account_signed("), "{generated}");
+}
+
 fn plain_init_code(kind: &str) -> String {
     init_code(&format!(
         "#[account({kind}, payer = payer)] counter: Account<Counter>,

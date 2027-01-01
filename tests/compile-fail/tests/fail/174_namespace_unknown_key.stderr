@@ -1,4 +1,4 @@
-error: Naclac Error: `bogus` is not a key of `mint`. Valid keys: `decimals`, `authority`, `freeze_authority`, `token_program`.
+error: Naclac Error: `bogus` is not a key of `mint`. Valid keys: `decimals`, `authority`, `freeze_authority`, `token_program`. An extension's key works too, e.g. `metadata(..)`.
   --> tests/fail/174_namespace_unknown_key.rs:10:21
    |
 10 |     #[account(mint::bogus = owner)]

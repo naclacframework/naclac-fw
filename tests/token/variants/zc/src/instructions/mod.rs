@@ -26,6 +26,7 @@ pub mod transfer_tokens_checked;
 pub mod exercise_batch;
 pub mod exercise_checked_calls;
 pub mod exercise_lamport_calls;
+pub mod extension_keys;
 pub mod create_mint2022_with_transfer_hook;
 pub mod exercise_transfer_checked_with_hook;
 
@@ -57,5 +58,6 @@ pub use transfer_tokens_checked::*;
 pub use exercise_batch::*;
 pub use exercise_checked_calls::*;
 pub use exercise_lamport_calls::*;
+pub use extension_keys::*;
 pub use create_mint2022_with_transfer_hook::*;
 pub use exercise_transfer_checked_with_hook::*;

@@ -6,14 +6,18 @@ use {
     super::Shared,
     crate::{
         accounts::field::{
-            builtin_namespaces::{self, NAMESPACES, TOKEN_PROGRAM_KEY},
+            builtin_namespaces::{
+                self,
+                extensions::{self, Target},
+                NAMESPACES, TOKEN_PROGRAM_KEY,
+            },
             checks::{
                 args_tokens, constraint_check_tokens, decode_owner_literal, error_or,
                 relational_field_index,
             },
             parser::{
-                has_safety_doc_comment, is_reserved_key, read_keys, relation, PluginConstraint,
-                RelationConfig,
+                has_safety_doc_comment, is_reserved_key, optional_account_error, read_keys,
+                relation, PluginConstraint, RelationConfig,
             },
         },
         type_classify,
@@ -142,12 +146,9 @@ fn parse_attrs(attrs: &[syn::Attribute]) -> syn::Result<Attrs> {
             let Some(namespace) = item_namespace(&path) else {
                 return Err(syn::Error::new_spanned(&path.segments[0], KEY_ERROR));
             };
-            builtin_namespaces::validate_key(namespace, &key.name, &parsed.constraints)?;
-            parsed.constraints.push(PluginConstraint {
-                namespace: path,
-                key: key.name.clone(),
-                value: key.expr()?,
-            });
+            let recorded = &parsed.constraints;
+            let constraint = builtin_namespaces::constraint(namespace, path, key, recorded)?;
+            parsed.constraints.push(constraint);
         } else if key.is("mut") {
             key.flag()?;
             parsed.mutable = true;
@@ -172,15 +173,13 @@ fn parse_attrs(attrs: &[syn::Attribute]) -> syn::Result<Attrs> {
             parsed.relations.push(relation(key)?);
         }
     }
+    extensions::validate(&parsed.constraints, Target::Existing)?;
     Ok(parsed)
 }
 
-/// The builtin namespace `path` names, when it is one of
+/// The builtin namespace `path` starts with, when it is one of
 /// `REMAINING_ITEM_NAMESPACES`.
 fn item_namespace(path: &syn::Path) -> Option<&'static builtin_namespaces::Namespace> {
-    if path.segments.len() != 1 {
-        return None;
-    }
     let name = path.segments[0].ident.to_string();
     if !builtin_namespaces::REMAINING_ITEM_NAMESPACES.contains(&name.as_str()) {
         return None;
@@ -302,6 +301,12 @@ fn namespace_item_checks(shared: &Shared, field: &RemainingField) -> Vec<TokenSt
     let program_index =
         builtin_namespaces::written_token_program_index_in(&field.constraints, shared.fields);
     let mut checks = Vec::new();
+    for (key, named) in builtin_namespaces::named_fields(&field.constraints) {
+        let mut optional = shared.fields.iter().filter(|f| f.is_optional);
+        if optional.any(|f| f.ident == *named) {
+            checks.push(optional_account_error(&key, named).to_compile_error());
+        }
+    }
     for namespace in NAMESPACES {
         let written = builtin_namespaces::written_in(&field.constraints, namespace);
         let program = if namespace.check.token_program_from.is_empty() {
@@ -309,7 +314,9 @@ fn namespace_item_checks(shared: &Shared, field: &RemainingField) -> Vec<TokenSt
         } else {
             program_index.as_ref()
         };
-        let triggered = builtin_namespaces::token_program_triggers(&field.constraints, namespace)
+        let written_extensions = extensions::written_extensions(&field.constraints, namespace);
+        let triggered = !written_extensions.is_empty()
+            || builtin_namespaces::token_program_triggers(&field.constraints, namespace)
             || written
                 .iter()
                 .any(|(key, _)| namespace.check.trigger.iter().any(|t| *key == t));
@@ -339,7 +346,14 @@ fn namespace_item_checks(shared: &Shared, field: &RemainingField) -> Vec<TokenSt
             quote! { __slot },
             args,
         );
-        checks.push(quote! { { #call } });
+        let extension_call = extensions::check_tokens(
+            namespace,
+            &written_extensions,
+            quote! { __item },
+            quote! { __slot },
+            |value| item_value_reference(value, shared),
+        );
+        checks.push(quote! { { #call #extension_call } });
     }
     checks
 }

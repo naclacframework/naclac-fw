@@ -9,11 +9,12 @@ mod validate;
 
 pub(crate) use {
     attrs::{is_reserved_key, relation},
-    keys::{not_a_key, read_keys, Key},
+    keys::{no_keys, not_a_key, read_keys, Key},
     validate::has_safety_doc_comment,
 };
 
 use {
+    super::builtin_namespaces,
     proc_macro2::TokenStream,
     quote::quote,
     syn::{FieldsNamed, Ident, Type},
@@ -253,18 +254,23 @@ pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>
                 _ => None,
             })
             .map(|payer| ("`payer`", payer));
-        let optional = [close, realloc_payer, init_payer]
+        let address = match &field.address {
+            Some(syn::Expr::Path(path)) => path.path.get_ident(),
+            _ => None,
+        }
+        .map(|address| ("`address`", address));
+        let constraint_values = builtin_namespaces::named_fields(&field.plugin_constraints);
+        let optional = [close, realloc_payer, init_payer, address]
             .into_iter()
             .flatten()
+            .chain(
+                constraint_values
+                    .iter()
+                    .map(|(key, named)| (key.as_str(), *named)),
+            )
             .find(|(_, named)| optional_fields.contains(named));
         if let Some((key, named)) = optional {
-            field.parse_error = Some(syn::Error::new_spanned(
-                named,
-                format!(
-                    "Naclac Error: {key} names an optional account, which may be absent. Make \
-                     `{named}` a required account."
-                ),
-            ));
+            field.parse_error = Some(optional_account_error(key, named));
             continue;
         }
         if field.is_dup && field.is_mut {
@@ -284,6 +290,18 @@ pub fn parse_struct_fields(fields: &FieldsNamed) -> syn::Result<Vec<ParsedField>
     }
 
     Ok(parsed_fields)
+}
+
+/// The error for a `key` whose value is `named`, an account that may be absent: the address in its
+/// slot is then this program's own id.
+pub(crate) fn optional_account_error(key: &str, named: &Ident) -> syn::Error {
+    syn::Error::new_spanned(
+        named,
+        format!(
+            "Naclac Error: {key} names an optional account, which may be absent. Make `{named}` a \
+             required account."
+        ),
+    )
 }
 
 fn parse_one_field(idx: usize, field: &syn::Field) -> syn::Result<ParsedField> {

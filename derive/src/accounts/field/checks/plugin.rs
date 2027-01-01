@@ -17,7 +17,7 @@ pub(super) fn generate_plugin_checks(
 
     let mut groups: Vec<(syn::Path, Vec<(&Ident, &syn::Expr)>)> = Vec::new();
     for constraint in &field.plugin_constraints {
-        if builtin_namespaces::of(constraint).is_some() {
+        if builtin_namespaces::is_builtin(constraint) {
             continue;
         }
         let written = constraint.namespace.to_token_stream().to_string();
@@ -115,7 +115,7 @@ pub(crate) fn args_tokens(
 /// A reference to a constraint value: the raw account slot or the loaded
 /// local of the field it names (`field_reference`), else the expression as
 /// written.
-fn value_reference(expr: &syn::Expr, all_fields: &[ParsedField]) -> TokenStream {
+pub(crate) fn value_reference(expr: &syn::Expr, all_fields: &[ParsedField]) -> TokenStream {
     if let syn::Expr::Path(expr_path) = expr {
         if let Some(ident) = expr_path.path.get_ident() {
             if let Some(reference) = field_reference(ident, all_fields) {

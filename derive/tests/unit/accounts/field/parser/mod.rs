@@ -106,12 +106,16 @@ fn a_qualified_namespace_keeps_its_whole_path() {
 
 #[test]
 fn a_path_under_a_namespace_the_derive_defines_is_not_a_plugin() {
-    for attr in ["token::mint::extra = m", "token(mint(extra = m))"] {
+    for (attr, expected) in [
+        ("token::mint::extra = m", "`mint` of `token`"),
+        ("token(mint(extra = m))", "`mint` of `token`"),
+        ("mint::pausable::extra = m", "`pausable` of `mint`"),
+        ("mint(metadata(name(extra = m)))", "`name` of `metadata`"),
+        ("realloc(payer(extra = m))", "`payer` of `realloc`"),
+    ] {
         let message = error_of(&format!("#[account({attr})] a: Account<TokenAccount>"));
-        assert!(
-            message.contains("`mint` of `token` takes no keys of its own"),
-            "{message}"
-        );
+        let expected = format!("{expected} takes no keys of its own");
+        assert!(message.contains(&expected), "{message}");
     }
 }
 
@@ -335,7 +339,38 @@ fn close_and_realloc_cannot_share_a_field() {
 }
 
 #[test]
-fn close_and_payers_need_a_required_account() {
+fn a_namespace_on_a_created_field_needs_the_key_that_creates_it() {
+    for (namespace, key, attrs) in [
+        ("mint", "decimals", "mint(authority = p)"),
+        ("mint", "decimals", "mint::freeze_authority = p"),
+        ("mint", "decimals", "mint(token_program = t)"),
+        ("token", "mint", "token(authority = p)"),
+        ("token", "mint", "token::token_program = t"),
+        ("associated_token", "mint", "associated_token(authority = p)"),
+    ] {
+        for creation in ["init", "init_if_needed", "init_unchecked"] {
+            let message = error_of(&format!(
+                "#[account({creation}, payer = p, {attrs})] a: Account<A>, p: Signer"
+            ));
+            let expected = format!("`{namespace}` on a field that creates its account");
+            assert!(message.contains(&expected), "{message}");
+            assert!(message.contains(&format!("needs `{key}`")), "{message}");
+            assert!(message.len() <= 200, "{message}");
+        }
+        let existing = format!("#[account({attrs})] a: Account<A>, p: Signer");
+        assert!(parse(&existing)[0].parse_error.is_none());
+    }
+}
+
+#[test]
+fn a_token_program_may_be_written_beside_the_namespace_that_creates() {
+    let fields = "#[account(init, payer = p, associated_token(mint = m, authority = p), \
+                  token::token_program = t)] a: Account<TokenAccount>, p: Signer";
+    assert!(parse(fields)[0].parse_error.is_none());
+}
+
+#[test]
+fn a_key_that_takes_an_account_needs_a_required_one() {
     for (key, attrs) in [
         ("`close`", "close = p"),
         ("`payer` of `realloc`", "realloc = 8, realloc::payer = p"),
@@ -343,6 +378,12 @@ fn close_and_payers_need_a_required_account() {
         ("`payer`", "init, payer = p"),
         ("`payer`", "init_if_needed, payer = p"),
         ("`payer`", "init_unchecked, payer = p"),
+        ("`address`", "address = p"),
+        ("`authority`", "mint::authority = p"),
+        ("`mint`", "token(mint = p)"),
+        ("`authority`", "associated_token(mint = m, authority = p)"),
+        ("`token_program`", "token(token_program = p)"),
+        ("`close_authority`", "mint(close_authority = p)"),
     ] {
         let optional = format!("#[account({attrs})] a: Account<A>, p: Option<Signer>");
         let message = error_of(&optional);

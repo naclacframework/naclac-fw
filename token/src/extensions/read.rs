@@ -66,6 +66,14 @@ pub(super) fn first_extension_outside(
     Ok(found.map(|(entry_type, _)| entry_type))
 }
 
+/// The first extension of a mint that is not in `allowed`.
+pub(crate) fn first_mint_extension_outside(
+    data: &[u8],
+    allowed: &[u16],
+) -> core::result::Result<Option<u16>, NaclacError> {
+    first_extension_outside(data, 82, 1, allowed)
+}
+
 fn read_first_extension_outside<A: NaclacAccount + ToUncheckedAccount + Owner>(
     account: &A,
     base_len: usize,

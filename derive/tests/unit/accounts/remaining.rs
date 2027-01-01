@@ -289,6 +289,15 @@ fn a_written_token_program_reaches_the_check_from_its_declared_slot() {
 }
 
 #[test]
+fn a_token_key_may_not_name_an_optional_account() {
+    let code = generated_check(
+        "struct S { mint: Option<Account<Mint>>, \
+         #[account(token::mint = mint)] rest: Remaining<Account<TokenAccount>> }",
+    );
+    assert!(code.contains("`mint` names an optional account"), "{code}");
+}
+
+#[test]
 fn namespace_checks_run_before_relations() {
     let code = generated_check(
         "struct S { mint: Account<Mint>, owner: Signer, #[account(owner_key = owner, \

@@ -3,7 +3,7 @@
 
 use {
     super::{
-        keys::{not_a_key, read_keys, Key},
+        keys::{no_keys, not_a_key, read_keys, Key},
         PdaBump, PdaSeeds, PluginConstraint, RelationConfig,
     },
     crate::accounts::field::builtin_namespaces,
@@ -192,14 +192,15 @@ impl RawAttrs {
     /// A namespace the framework does not define is a plugin's, resolved in the program's scope.
     fn add_namespaced(&mut self, namespace: Path, key: Key) -> syn::Result<()> {
         let first = namespace.segments[0].ident.to_string();
-        let builtin = builtin_namespaces::namespace(&first);
-        let is_own = builtin.is_some() || first == "realloc" || first == "seeds";
+        if let Some(builtin) = builtin_namespaces::namespace(&first) {
+            let recorded = &self.plugin_constraints;
+            let constraint = builtin_namespaces::constraint(builtin, namespace, key, recorded)?;
+            self.plugin_constraints.push(constraint);
+            return Ok(());
+        }
+        let is_own = first == "realloc" || first == "seeds";
         if let (true, Some(nested)) = (is_own, namespace.segments.iter().nth(1)) {
-            let nested = &nested.ident;
-            return Err(syn::Error::new_spanned(
-                nested,
-                format!("Naclac Error: `{nested}` of `{first}` takes no keys of its own."),
-            ));
+            return Err(no_keys(&nested.ident, first));
         }
         match first.as_str() {
             "realloc" => return self.add_realloc(key),
@@ -211,9 +212,6 @@ impl RawAttrs {
                 return Ok(());
             }
             _ => {}
-        }
-        if let Some(builtin) = builtin {
-            builtin_namespaces::validate_key(builtin, &key.name, &self.plugin_constraints)?;
         }
         self.plugin_constraints.push(PluginConstraint {
             namespace,

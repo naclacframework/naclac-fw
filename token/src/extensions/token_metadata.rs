@@ -42,29 +42,46 @@ pub(crate) const TOKEN_METADATA_ROLES: [Role; 4] = [
 /// The roles of `[metadata]` for `Emit`.
 pub(crate) const TOKEN_METADATA_EMIT_ROLES: [Role; 1] = [Role::Readonly];
 
+/// Where instruction data is appended: a buffer of its own, or the data of a batch.
+pub(crate) trait DataSink {
+    fn put(&mut self, bytes: &[u8]) -> Result<()>;
+}
+
+impl<const N: usize> DataSink for DataBuf<N> {
+    /// What does not fit makes `bytes()` fail.
+    #[inline(always)]
+    fn put(&mut self, bytes: &[u8]) -> Result<()> {
+        self.extend_from_slice(bytes);
+        Ok(())
+    }
+}
+
+/// Appends `Initialize`: the name, the symbol and the URI, each after its length as a `u32`.
+#[inline(always)]
+pub(crate) fn put_token_metadata_setup(
+    data: &mut impl DataSink,
+    params: TokenMetadataInitializeParams<'_>,
+) -> Result<()> {
+    data.put(&INITIALIZE)?;
+    for text in [params.name, params.symbol, params.uri] {
+        data.put(&(text.len() as u32).to_le_bytes())?;
+        data.put(text.as_bytes())?;
+    }
+    Ok(())
+}
+
 /// Appends `text` as Borsh writes a string: its length as a `u32`, then its bytes.
 fn push_string(data: &mut DataBuf<STACK_DATA_LEN>, text: &str) {
     data.extend_from_slice(&(text.len() as u32).to_le_bytes());
     data.extend_from_slice(text.as_bytes());
 }
 
-/// Passes `send` the data of `Initialize`: the name, the symbol and the URI.
+/// Passes `send` the data of `Initialize`.
 pub(crate) fn with_token_metadata_setup_data<R>(
-    name: &str,
-    symbol: &str,
-    uri: &str,
+    params: TokenMetadataInitializeParams<'_>,
     send: impl FnOnce(&[u8]) -> Result<R>,
 ) -> Result<R> {
-    with_data::<STACK_DATA_LEN, R>(
-        |data| {
-            data.extend_from_slice(&INITIALIZE);
-            push_string(data, name);
-            push_string(data, symbol);
-            push_string(data, uri);
-            Ok(())
-        },
-        send,
-    )
+    with_data::<STACK_DATA_LEN, R>(|data| put_token_metadata_setup(data, params), send)
 }
 
 /// Passes `send` the data of `UpdateField`: the field's number, its key if it is an additional
@@ -136,14 +153,36 @@ pub(crate) fn token_metadata_emit_data(start: Option<u64>, end: Option<u64>) -> 
     (data, len)
 }
 
+#[derive(Clone, Copy)]
 pub struct TokenMetadataInitializeParams<'a> {
     pub name: &'a str,
     pub symbol: &'a str,
     pub uri: &'a str,
 }
 
+impl TokenMetadataInitializeParams<'_> {
+    /// The bytes of the three texts together.
+    #[inline(always)]
+    pub(crate) fn text_len(&self) -> usize {
+        // Each length is that of a slice in memory, so the sum cannot wrap.
+        self.name
+            .len()
+            .wrapping_add(self.symbol.len())
+            .wrapping_add(self.uri.len())
+    }
+
+    /// The length of the data of `Initialize`.
+    #[inline(always)]
+    pub(crate) fn setup_len(&self) -> usize {
+        TOKEN_METADATA_SETUP_FIXED_LEN.wrapping_add(self.text_len())
+    }
+}
+
+/// The data of `Initialize` without the texts: the discriminator and three lengths.
+pub(crate) const TOKEN_METADATA_SETUP_FIXED_LEN: usize = 8 + 3 * 4;
+
 #[inline(never)]
-fn initialize_token_metadata_signed(
+pub(crate) fn initialize_token_metadata_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     update_authority: CpiHandle<'_>,
@@ -152,8 +191,7 @@ fn initialize_token_metadata_signed(
     params: TokenMetadataInitializeParams<'_>,
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> Result<()> {
-    let TokenMetadataInitializeParams { name, symbol, uri } = params;
-    with_token_metadata_setup_data(name, symbol, uri, |data| {
+    with_token_metadata_setup_data(params, |data| {
         send_as(
             program,
             [metadata.into(), update_authority, mint, mint_authority],
@@ -205,7 +243,7 @@ fn remove_token_metadata_key_signed(
 }
 
 #[inline(never)]
-fn update_token_metadata_authority_signed(
+pub(crate) fn update_token_metadata_authority_signed(
     program: CpiHandle<'_>,
     metadata: CpiHandleMut<'_>,
     current_authority: CpiHandle<'_>,

@@ -71,6 +71,57 @@ impl<A: ToAddress + ?Sized> ConstraintValue<Address> for &A {
     }
 }
 
+/// An account or address where the key also takes `None`, which means nobody.
+impl<A: ToAddress + ?Sized> ConstraintValue<Option<Address>> for &A {
+    #[inline(always)]
+    fn into_value(self) -> Option<Address> {
+        Some(self.address())
+    }
+}
+
+impl ConstraintValue<Option<Address>> for &Option<Address> {
+    #[inline(always)]
+    fn into_value(self) -> Option<Address> {
+        *self
+    }
+}
+
+impl<'a> ConstraintValue<&'a str> for &&'a str {
+    #[inline(always)]
+    fn into_value(self) -> &'a str {
+        *self
+    }
+}
+
+impl<'a> ConstraintValue<&'a str> for &'a crate::prelude::String {
+    #[inline(always)]
+    fn into_value(self) -> &'a str {
+        self
+    }
+}
+
+#[cfg(feature = "bytemuck")]
+impl<'a, const MAX: usize> ConstraintValue<&'a str> for &'a crate::wrappers::ZcString<'_, MAX> {
+    #[inline(always)]
+    fn into_value(self) -> &'a str {
+        self
+    }
+}
+
+impl<'a> ConstraintValue<&'a [u16]> for &&'a [u16] {
+    #[inline(always)]
+    fn into_value(self) -> &'a [u16] {
+        *self
+    }
+}
+
+impl<'a, const N: usize> ConstraintValue<&'a [u16]> for &'a [u16; N] {
+    #[inline(always)]
+    fn into_value(self) -> &'a [u16] {
+        self
+    }
+}
+
 impl<A: ToUncheckedAccount + ?Sized> ConstraintValue<UncheckedAccount> for &A {
     #[inline(always)]
     fn into_value(self) -> UncheckedAccount {
@@ -92,6 +143,7 @@ macro_rules! copied_constraint_values {
 }
 
 copied_constraint_values!(u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, bool);
+copied_constraint_values!(f64);
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub enum ConstraintPhase {

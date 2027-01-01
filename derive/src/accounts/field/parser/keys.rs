@@ -113,6 +113,14 @@ pub(crate) fn not_a_key(name: &Ident, namespace: &str, valid: &[&str], hint: &st
     )
 }
 
+/// The error for a key under `nested`, which is itself a key of `parent` and has none.
+pub(crate) fn no_keys(nested: &Ident, parent: impl core::fmt::Display) -> Error {
+    Error::new_spanned(
+        nested,
+        format!("Naclac Error: `{nested}` of `{parent}` takes no keys of its own."),
+    )
+}
+
 fn path_text(path: &Path) -> String {
     let words: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
     words.join("::")

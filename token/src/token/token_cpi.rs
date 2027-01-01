@@ -2,7 +2,7 @@
 //! program account types, taking `*Accounts` bundles.
 
 use {
-    super::{invoke::CheckedAmount, *},
+    super::{batch::BatchProgram, invoke::CheckedAmount, *},
     crate::{
         prelude::{Address, CpiHandle, CpiSigner, Result},
         wrappers::{
@@ -942,7 +942,8 @@ macro_rules! impl_token_cpi_helpers {
                 steps: S,
                 signer_seeds: &[CpiSigner<'_, '_>],
             ) -> Result<()> {
-                batch::send_batch(self.to_cpi_handle(), &steps, signer_seeds)
+                let program_h = BatchProgram::batch_handle::<S>(self)?;
+                batch::send_batch(program_h, &steps, signer_seeds)
             }
         }
     };

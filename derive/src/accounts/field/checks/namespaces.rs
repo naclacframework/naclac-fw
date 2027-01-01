@@ -2,9 +2,9 @@
 //! (`builtin_namespaces::NAMESPACES`), in table order.
 
 use {
-    super::plugin::plugin_call_tokens,
+    super::plugin::{plugin_call_tokens, value_reference},
     crate::accounts::field::{
-        builtin_namespaces::{self, CheckWhen},
+        builtin_namespaces::{self, extensions, CheckWhen},
         parser::ParsedField,
     },
     proc_macro2::{Ident, TokenStream},
@@ -32,11 +32,13 @@ pub(super) fn namespace_checks(
         } else {
             builtin_namespaces::written_token_program_index(field, all_fields)
         };
-        let triggered =
-            builtin_namespaces::token_program_triggers(&field.plugin_constraints, namespace)
-                || written
-                    .iter()
-                    .any(|(key, _)| namespace.check.trigger.iter().any(|t| *key == t));
+        let written_extensions =
+            extensions::written_extensions(&field.plugin_constraints, namespace);
+        let triggered = !written_extensions.is_empty()
+            || builtin_namespaces::token_program_triggers(&field.plugin_constraints, namespace)
+            || written
+                .iter()
+                .any(|(key, _)| namespace.check.trigger.iter().any(|t| *key == t));
         if !triggered {
             continue;
         }
@@ -82,7 +84,15 @@ pub(super) fn namespace_checks(
         members.extend(filled_values.iter().map(|(key, value)| (key, value)));
         let path = builtin_namespaces::path_tokens(namespace);
         let call = plugin_call_tokens(&path, &members, field, all_fields);
-        checks.push(quote! { { #call } });
+        let (field_ident, idx) = (&field.ident, field.index);
+        let extension_call = extensions::check_tokens(
+            namespace,
+            &written_extensions,
+            quote! { &#field_ident },
+            quote! { #idx },
+            |value| value_reference(value, all_fields),
+        );
+        checks.push(quote! { { #call #extension_call } });
     }
     checks
 }

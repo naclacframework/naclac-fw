@@ -30,7 +30,8 @@ use {
             token_metadata::{
                 token_metadata_authority_data, token_metadata_emit_data,
                 with_token_metadata_field_data, with_token_metadata_key_data,
-                with_token_metadata_setup_data, TOKEN_METADATA_EMIT_ROLES, TOKEN_METADATA_ROLES,
+                with_token_metadata_setup_data, TokenMetadataInitializeParams,
+                TOKEN_METADATA_EMIT_ROLES, TOKEN_METADATA_ROLES,
             },
             transfer_fee::{
                 set_transfer_fee_data, transfer_checked_with_fee_data, transfer_fee_setup_data,
@@ -457,8 +458,12 @@ fn the_metadata_instructions_match() {
     let account = [1; 32].into();
     let mint = [2; 32].into();
     let authority = [3; 32].into();
-    let Ok(ours) = with_token_metadata_setup_data("name", "SYM", "uri", |data| Ok(data.to_vec()))
-    else {
+    let text = TokenMetadataInitializeParams {
+        name: "name",
+        symbol: "SYM",
+        uri: "uri",
+    };
+    let Ok(ours) = with_token_metadata_setup_data(text, |data| Ok(data.to_vec())) else {
         panic!("the data was not built");
     };
     assert_matches(

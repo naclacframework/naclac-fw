@@ -69,6 +69,39 @@ fn values_convert_to_the_type_of_their_key() {
 }
 
 #[test]
+fn an_authority_is_an_address_or_nobody() {
+    use {super::ConstraintValue, crate::prelude::Address};
+
+    let address = Address::new_from_array([7u8; 32]);
+    let written: Option<Address> = ConstraintValue::into_value(&address);
+    let some: Option<Address> = ConstraintValue::into_value(&Some(address));
+    let nobody: Option<Address> = ConstraintValue::into_value(&None::<Address>);
+
+    assert!(written == Some(address));
+    assert!(some == Some(address));
+    assert!(nobody.is_none());
+}
+
+#[test]
+fn texts_and_lists_are_borrowed() {
+    use {super::ConstraintValue, crate::prelude::String};
+
+    const ALLOWED: [u16; 2] = [18, 19];
+    let owned = String::from("owned");
+    let from_owned: &str = ConstraintValue::into_value(&owned);
+    let literal: &str = ConstraintValue::into_value(&"literal");
+    let returned: &str = ConstraintValue::into_value(&owned.as_str());
+    let array: &[u16] = ConstraintValue::into_value(&ALLOWED);
+    let slice: &[u16] = ConstraintValue::into_value(&&ALLOWED[1..]);
+    let multiplier: f64 = ConstraintValue::into_value(&1.5);
+
+    assert!(from_owned == "owned" && returned == "owned");
+    assert!(literal == "literal");
+    assert!(array == [18, 19] && slice == [19]);
+    assert!(multiplier == 1.5);
+}
+
+#[test]
 fn the_check_runs_while_compiling() {
     const _: () = RULES.check(&["mint", "owner"], ConstraintPhase::Check);
 }

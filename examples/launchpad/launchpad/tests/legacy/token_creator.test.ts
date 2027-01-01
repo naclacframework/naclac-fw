@@ -58,22 +58,11 @@ describe("Naclac TokenCreator Test Suite (Legacy)", () => {
       )[0],
     );
 
-    const payerTokenAccount = new naclac.PublicKey(
-      (
-        await ammClient.getDepositorLpPda({
-          payer: payer.publicKey,
-          lpTokenProgram: new naclac.PublicKey(naclac.TOKEN_2022_PROGRAM_ID),
-          lpMint: mint,
-        })
-      )[0],
-    );
-
     await creatorClient
       .launchToken({ args: launch })
       .accounts({
         payer: payer.publicKey,
         quoteMint,
-        payerTokenAccount,
         payerQuoteAccount,
         poolState,
         poolVaultA,

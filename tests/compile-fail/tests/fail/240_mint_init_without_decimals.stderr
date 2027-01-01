@@ -1,0 +1,5 @@
+error: Naclac Error: `mint` on a field that creates its account needs `decimals`, the key that makes it create one.
+  --> tests/fail/240_mint_init_without_decimals.rs:14:9
+   |
+14 |     pub mint: UncheckedAccount,
+   |         ^^^^

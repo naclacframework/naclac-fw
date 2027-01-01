@@ -22,6 +22,7 @@ pub struct When<S> {
 impl<S: BatchSteps> BatchSteps for When<S> {
     const ACCOUNTS: usize = S::ACCOUNTS;
     const DATA_LEN: usize = S::DATA_LEN;
+    const TOKEN_2022_ONLY: bool = S::TOKEN_2022_ONLY;
 
     #[inline(always)]
     fn sends_nothing(&self) -> bool {

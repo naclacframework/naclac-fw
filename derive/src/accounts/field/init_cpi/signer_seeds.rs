@@ -10,6 +10,9 @@ use {
     quote::{format_ident, quote},
 };
 
+/// The local a created account's own `SignerSeeds` are bound to, when it is a PDA.
+pub(crate) const OWN_SIGNER: &str = "__signer_seed_set";
+
 struct BoundSeeds {
     bindings: TokenStream,
     with_bump: TokenStream,
@@ -102,6 +105,25 @@ pub(super) fn create_signer_seeds_tokens(
         #payer_bindings
         let create_signer_seeds: &[naclac_lang::prelude::CpiSigner] = &[#own #payer_signer];
     }
+}
+
+/// The bindings and the `CpiSigner` of `field`, a PDA that signs for another account's creation.
+/// `None` when it has no `seeds`. Relies on `load_order` loading it before the created field.
+pub(crate) fn loaded_signer(field: &ParsedField) -> Option<(TokenStream, TokenStream)> {
+    let seeds = field.pda_seed.as_ref()?;
+    let bump_local = format_ident!("__bump_{}", field.ident);
+    let bump_array = format_ident!("__authority_bump_arr_{}", field.ident);
+    let set = format_ident!("__authority_seed_set_{}", field.ident);
+    let BoundSeeds {
+        bindings,
+        with_bump,
+    } = bind_seeds(seeds, &field.ident, "__authority_seed", &bump_array);
+    let bindings = quote! {
+        let #bump_array = [#bump_local];
+        #bindings
+        let #set = naclac_lang::prelude::SignerSeeds::new(#with_bump);
+    };
+    Some((bindings, quote! { #set.signer() }))
 }
 
 /// Binds `__payer_signer_seeds` from a PDA payer's `__bump_<field>`.

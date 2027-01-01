@@ -1,8 +1,12 @@
 //! Builtin constraint namespaces (`token`, `mint`, `associated_token`).
 //! Unlisted namespaces resolve in the program's own scope.
 
+pub(crate) mod creation;
+pub(crate) mod extensions;
+
 use {
-    crate::accounts::field::parser::{not_a_key, ParsedField, PluginConstraint},
+    crate::accounts::field::parser::{no_keys, not_a_key, Key, ParsedField, PluginConstraint},
+    extensions::{Extension, Value, MINT_EXTENSIONS, TOKEN_EXTENSIONS},
     proc_macro2::{Ident, TokenStream},
     quote::quote,
 };
@@ -15,6 +19,10 @@ pub(crate) struct Namespace {
     /// A key that is not a constraint but a likely slip, with the hint added
     /// to the error.
     pub key_hint: Option<(&'static str, &'static str)>,
+    /// The Token-2022 extensions whose keys it takes besides `keys`.
+    pub extensions: &'static [Extension],
+    /// Added to the error for a key it does not have.
+    pub extensions_hint: &'static str,
     pub check: Check,
     pub create: Option<Create>,
     /// The PDA the address of a field using this namespace is derived at, for
@@ -149,6 +157,8 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
         path: "naclac_lang::token_constraints::token",
         keys: &["mint", "authority", "token_program"],
         key_hint: TOKEN_PROGRAM_HINT,
+        extensions: TOKEN_EXTENSIONS,
+        extensions_hint: " An extension's key works too: `immutable_owner`.",
         #[cfg(feature = "idl-build")]
         idl_pda: None,
         check: Check {
@@ -176,6 +186,8 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
         path: "naclac_lang::token_constraints::mint",
         keys: &["decimals", "authority", "freeze_authority", "token_program"],
         key_hint: TOKEN_PROGRAM_HINT,
+        extensions: MINT_EXTENSIONS,
+        extensions_hint: " An extension's key works too, e.g. `metadata(..)`.",
         #[cfg(feature = "idl-build")]
         idl_pda: None,
         check: Check {
@@ -203,6 +215,8 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
         path: "naclac_lang::token_constraints::associated_token",
         keys: &["mint", "authority", "bump", "token_program"],
         key_hint: TOKEN_PROGRAM_HINT,
+        extensions: &[],
+        extensions_hint: "",
         #[cfg(feature = "idl-build")]
         idl_pda: Some(IdlPda {
             trigger: &["mint", "authority"],
@@ -292,7 +306,13 @@ pub(crate) fn of(constraint: &PluginConstraint) -> Option<&'static Namespace> {
     namespace(&segments[0].ident.to_string())
 }
 
-/// The keys written in `namespace` on `field`, in the order written, except
+/// Whether a constraint was written in a builtin namespace or in an extension of one.
+pub(crate) fn is_builtin(constraint: &PluginConstraint) -> bool {
+    let first = constraint.namespace.segments.first();
+    first.is_some_and(|first| namespace(&first.ident.to_string()).is_some())
+}
+
+/// The keys of its own written in `namespace` on `field`, in the order written, except
 /// the token program (which reaches a namespace only through `filled`).
 pub(crate) fn written<'a>(
     field: &'a ParsedField,
@@ -310,6 +330,7 @@ pub(crate) fn written_in<'a>(
         .iter()
         .filter(|constraint| of(constraint).is_some_and(|n| n.name == namespace.name))
         .filter(|constraint| constraint.key != TOKEN_PROGRAM_KEY)
+        .filter(|constraint| !extensions::is_extension_key(constraint))
         .map(|constraint| (&constraint.key, &constraint.value))
         .collect()
 }
@@ -380,9 +401,56 @@ fn written_token_program_in(constraints: &[PluginConstraint]) -> Option<&syn::Ex
         .map(|constraint| &constraint.value)
 }
 
+/// The constraint `key` is, written at `path` in `namespace` or in one of its extensions.
+/// `recorded` are the constraints already on the field.
+pub(crate) fn constraint(
+    namespace: &Namespace,
+    path: syn::Path,
+    key: Key,
+    recorded: &[PluginConstraint],
+) -> syn::Result<PluginConstraint> {
+    let words: Vec<&Ident> = path.segments.iter().map(|word| &word.ident).collect();
+    let extension = |name: &Ident, is_group: bool| {
+        let mut extensions = namespace.extensions.iter();
+        extensions.find(|ext| ext.is_group() == is_group && name == ext.name)
+    };
+    let extension = match words.as_slice() {
+        [_, group, rest @ ..] => {
+            let Some(extension) = extension(group, true) else {
+                return Err(no_keys(group, words[0]));
+            };
+            if let Some(nested) = rest.first() {
+                return Err(no_keys(nested, group));
+            }
+            if !extension.keys.iter().any(|valid| key.name == valid.name) {
+                let valid = extension.key_names();
+                return Err(not_a_key(&key.name, extension.name, &valid, ""));
+            }
+            Some(extension)
+        }
+        _ => extension(&key.name, false),
+    };
+    if extension.is_none() {
+        validate_key(namespace, &key.name, recorded)?;
+    }
+    let is_flag = extension.is_some_and(|ext| ext.keys.iter().any(|key| key.value == Value::Flag));
+    let name = key.name.clone();
+    let value = if is_flag {
+        key.flag()?;
+        syn::parse_quote!(true)
+    } else {
+        key.expr()?
+    };
+    Ok(PluginConstraint {
+        namespace: path,
+        key: name,
+        value,
+    })
+}
+
 /// Rejects a key `namespace` does not define, and a second token program
 /// on the same field, before the constraint is recorded.
-pub(crate) fn validate_key(
+fn validate_key(
     namespace: &Namespace,
     key: &Ident,
     recorded: &[PluginConstraint],
@@ -390,7 +458,7 @@ pub(crate) fn validate_key(
     if !namespace.keys.iter().any(|valid| key == valid) {
         let hint = match namespace.key_hint {
             Some((slip, hint)) if key == slip => hint,
-            _ => "",
+            _ => namespace.extensions_hint,
         };
         return Err(not_a_key(key, namespace.name, namespace.keys, hint));
     }
@@ -400,16 +468,57 @@ pub(crate) fn validate_key(
     Ok(())
 }
 
+/// The keys of the builtin namespaces in `constraints` whose value is one name, with that name.
+pub(crate) fn named_fields(constraints: &[PluginConstraint]) -> Vec<(String, &Ident)> {
+    constraints
+        .iter()
+        .filter(|constraint| is_builtin(constraint))
+        .filter_map(|constraint| match &constraint.value {
+            syn::Expr::Path(path) => {
+                let named = path.path.get_ident()?;
+                Some((format!("`{}`", constraint.key), named))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether `constraints` have the key that makes `create`'s `namespace` create the account.
+fn creates(constraints: &[PluginConstraint], namespace: &Namespace, create: &Create) -> bool {
+    has(&written_in(constraints, namespace), create.trigger)
+}
+
+/// The error for a created field with keys of a namespace that does not create it, because its
+/// creating key is missing. A token program alone may belong to the namespace that does.
+pub(crate) fn creating_key_error(constraints: &[PluginConstraint]) -> Option<String> {
+    let is_created = NAMESPACES.iter().any(|namespace| {
+        let create = namespace.create.as_ref();
+        create.is_some_and(|create| creates(constraints, namespace, create))
+    });
+    NAMESPACES.iter().find_map(|namespace| {
+        let create = namespace.create.as_ref()?;
+        let mut keys = constraints.iter().filter(|constraint| {
+            let first = constraint.namespace.segments.first();
+            first.is_some_and(|first| first.ident == namespace.name)
+        });
+        let is_used = keys.any(|key| !is_created || key.key != TOKEN_PROGRAM_KEY);
+        if !is_used || creates(constraints, namespace, create) {
+            return None;
+        }
+        Some(format!(
+            "Naclac Error: `{}` on a field that creates its account needs `{}`, the key that makes \
+             it create one.",
+            namespace.name, create.trigger
+        ))
+    })
+}
+
 /// The error for `init_unchecked` on a field a namespace creates that does
 /// not support it.
 pub(crate) fn init_unchecked_error(constraints: &[PluginConstraint]) -> Option<&'static str> {
     NAMESPACES.iter().find_map(|namespace| {
         let create = namespace.create.as_ref()?;
-        let triggered = constraints.iter().any(|constraint| {
-            of(constraint).is_some_and(|n| n.name == namespace.name)
-                && constraint.key == create.trigger
-        });
-        if triggered {
+        if creates(constraints, namespace, create) {
             create.rejects_init_unchecked
         } else {
             None

@@ -4,7 +4,10 @@
 
 use {
     super::{attrs::RawAttrs, InitConfig, ParsedField, ReallocConfig, ReallocSpace},
-    crate::accounts::field::builtin_namespaces,
+    crate::accounts::field::builtin_namespaces::{
+        self,
+        extensions::{self, Target},
+    },
     syn::{Ident, Type},
 };
 
@@ -113,7 +116,7 @@ fn check_migration(raw: &RawAttrs, ident: &Ident) -> syn::Result<()> {
     if let Some(constraint) = raw
         .plugin_constraints
         .iter()
-        .find(|constraint| builtin_namespaces::of(constraint).is_some())
+        .find(|constraint| builtin_namespaces::is_builtin(constraint))
     {
         return Err(syn::Error::new_spanned(
             &constraint.namespace,
@@ -254,6 +257,19 @@ pub(super) fn finish(
             return Err(syn::Error::new_spanned(&ident, message));
         }
     }
+    let target = if is_init || is_init_unchecked {
+        Target::New
+    } else if is_init_if_needed {
+        Target::NewOrExisting
+    } else {
+        Target::Existing
+    };
+    if target != Target::Existing {
+        if let Some(message) = builtin_namespaces::creating_key_error(&plugin_constraints) {
+            return Err(syn::Error::new_spanned(&ident, message));
+        }
+    }
+    extensions::validate(&plugin_constraints, target)?;
     let realloc_space_variant = match (realloc_space, realloc_any_of) {
         (Some(_), Some(_)) => {
             return Err(syn::Error::new_spanned(

@@ -25,31 +25,60 @@ use {
 };
 
 #[inline(always)]
-fn writable<'s>(handle: &'s CpiHandleMut<'_>) -> (&'s CpiHandle<'s>, Role) {
+pub(super) fn writable<'s>(handle: &'s CpiHandleMut<'_>) -> (&'s CpiHandle<'s>, Role) {
     let handle: &CpiHandle<'s> = handle;
     (handle, Role::Writable)
 }
 
 #[inline(always)]
-fn readonly<'s>(handle: &'s CpiHandle<'_>) -> (&'s CpiHandle<'s>, Role) {
+pub(super) fn readonly<'s>(handle: &'s CpiHandle<'_>) -> (&'s CpiHandle<'s>, Role) {
     (handle, Role::Readonly)
 }
 
 #[inline(always)]
-fn signer<'s>(handle: &'s CpiHandle<'_>) -> (&'s CpiHandle<'s>, Role) {
+pub(super) fn signer<'s>(handle: &'s CpiHandle<'_>) -> (&'s CpiHandle<'s>, Role) {
     (handle, Role::ReadonlySigner)
 }
 
 /// `data` with its length, the form of the encoders whose length varies.
 #[inline(always)]
-fn whole<const N: usize>(data: [u8; N]) -> ([u8; N], usize) {
+pub(super) fn whole<const N: usize>(data: [u8; N]) -> ([u8; N], usize) {
     (data, N)
 }
 
+/// The instruction data of one step.
+pub(super) trait StepData {
+    /// Appends the number of accounts, the length of the data, then the data.
+    fn write(&self, accounts: u8, bytes: &mut Bytes<'_>) -> Result<()>;
+
+    /// Passes the data to `send`, for a step sent in a CPI of its own.
+    fn with_bytes(&self, send: impl FnOnce(&[u8]) -> Result<()>) -> Result<()>;
+}
+
+impl<const N: usize> StepData for ([u8; N], usize) {
+    #[inline(always)]
+    fn write(&self, accounts: u8, bytes: &mut Bytes<'_>) -> Result<()> {
+        let (data, len) = self;
+        bytes.extend(&[accounts, *len as u8])?;
+        bytes.extend(&data[..*len])
+    }
+
+    #[inline(always)]
+    fn with_bytes(&self, send: impl FnOnce(&[u8]) -> Result<()>) -> Result<()> {
+        let (data, len) = self;
+        send(&data[..*len])
+    }
+}
+
 /// Implements `BatchSteps` for one token instruction: its accounts in the instruction's order,
-/// each after its role, then its longest data length and its data with the length used.
+/// each after its role, then its longest data length and its [`StepData`]. `token_2022` before
+/// the step marks an instruction the classic Token program does not have.
 macro_rules! impl_step {
+    (token_2022 $step:ident, $($rest:tt)+) => {
+        impl_step!(@step true, $step, $($rest)+);
+    };
     (
+        @step $token_2022:literal,
         $step:ident,
         [$($role:ident $account:ident),+],
         $max_len:literal,
@@ -58,6 +87,7 @@ macro_rules! impl_step {
         impl BatchSteps for $step<'_> {
             const ACCOUNTS: usize = [$(stringify!($account)),+].len();
             const DATA_LEN: usize = $max_len + 2;
+            const TOKEN_2022_ONLY: bool = $token_2022;
 
             #[inline(always)]
             fn sends_nothing(&self) -> bool {
@@ -97,9 +127,7 @@ macro_rules! impl_step {
             #[inline(always)]
             fn write_data(&self, bytes: &mut Bytes<'_>) -> Result<()> {
                 let $this = self;
-                let (data, len) = $data;
-                bytes.extend(&[Self::ACCOUNTS as u8, len as u8])?;
-                bytes.extend(&data[..len])
+                StepData::write(&$data, Self::ACCOUNTS as u8, bytes)
             }
 
             fn send_each(
@@ -109,14 +137,20 @@ macro_rules! impl_step {
             ) -> Result<()> {
                 msg!(concat!("batch step: ", stringify!($step)));
                 let $this = self;
-                let (data, len) = $data;
                 let accounts = [$($role(self.$account)),+];
                 let accounts = accounts.map(|(handle, role)| (*handle, role));
-                send(program, accounts, &data[..len], signer_seeds)
+                StepData::with_bytes(&$data, |data| {
+                    send(program, accounts, data, signer_seeds)
+                })
             }
         }
     };
+    ($step:ident, $($rest:tt)+) => {
+        impl_step!(@step false, $step, $($rest)+);
+    };
 }
+
+pub(super) use impl_step;
 
 #[derive(Clone, Copy)]
 pub struct TransferCheckedStep<'a> {

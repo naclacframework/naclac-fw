@@ -28,7 +28,11 @@ pub mod token_metadata;
 pub mod transfer_fee;
 pub mod transfer_hook;
 
-pub(crate) use account_size::token_account_space;
+pub(crate) use {
+    account_size::token_account_space,
+    instruction::pointer_setup_data,
+    tlv::{find_mint_entry, find_token_account_entry, EXTENSION_BASE_OFFSET},
+};
 use tlv::{read_optional_address, read_u16, read_u64};
 pub use {
     cpi_guard::*, default_account_state::*, extension_authority::*, group_member_pointer::*,

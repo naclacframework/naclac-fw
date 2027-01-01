@@ -5,7 +5,7 @@
 use crate::prelude::{Address, NaclacError, Pod, Zeroable};
 
 /// Start of the Token-2022 TLV region for both `TokenAccount` (165) and padded `Mint` (82).
-pub(super) const EXTENSION_BASE_OFFSET: usize = 165;
+pub(crate) const EXTENSION_BASE_OFFSET: usize = 165;
 
 /// Pod layout marker for a Token-2022 extension (`TYPE` = `ExtensionType`, `ACCOUNT_TYPE`: 1=Mint,
 /// 2=TokenAccount). Checking `ACCOUNT_TYPE` prevents cross-kind spoofing.
@@ -56,6 +56,26 @@ pub(super) fn find_entry(
         rest = next;
     }
     Ok(None)
+}
+
+/// The value of a mint's entry `entry_type`.
+#[inline(never)]
+pub(crate) fn find_mint_entry(
+    data: &[u8],
+    entry_type: u16,
+) -> core::result::Result<Option<&[u8]>, NaclacError> {
+    let found = find_entry(data, 82, 1, |found| found == entry_type)?;
+    Ok(found.map(|(_, value)| value))
+}
+
+/// The value of a token account's entry `entry_type`.
+#[inline(never)]
+pub(crate) fn find_token_account_entry(
+    data: &[u8],
+    entry_type: u16,
+) -> core::result::Result<Option<&[u8]>, NaclacError> {
+    let found = find_entry(data, EXTENSION_BASE_OFFSET, 2, |found| found == entry_type)?;
+    Ok(found.map(|(_, value)| value))
 }
 
 /// Finds `Ext::TYPE`'s raw TLV bytes.

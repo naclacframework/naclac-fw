@@ -89,6 +89,7 @@ pub mod compare_batch;
 pub mod exercise_batch;
 pub mod exercise_checked_calls;
 pub mod exercise_lamport_calls;
+pub mod extension_keys;
 
 pub use approve_vault_delegate::*;
 pub use approve_vault_delegate2022::*;
@@ -181,3 +182,4 @@ pub use compare_batch::*;
 pub use exercise_batch::*;
 pub use exercise_checked_calls::*;
 pub use exercise_lamport_calls::*;
+pub use extension_keys::*;

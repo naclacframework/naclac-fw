@@ -46,6 +46,7 @@ pub enum NaclacError {
     AccountAlreadyMigrated = 41,
     AccountNotSaved = 42,
     CpiDataTooLarge = 43,
+    ConstraintTokenExtension = 44,
 }
 
 impl NaclacError {
@@ -92,6 +93,7 @@ impl NaclacError {
         NaclacError::AccountAlreadyMigrated,
         NaclacError::AccountNotSaved,
         NaclacError::CpiDataTooLarge,
+        NaclacError::ConstraintTokenExtension,
     ];
 
     pub fn description(&self) -> &'static str {
@@ -157,6 +159,7 @@ impl NaclacError {
                 "Migrated account given away before it was saved (Call `exit` before the CPI)"
             }
             NaclacError::CpiDataTooLarge => "CPI instruction data is longer than 3072 bytes",
+            NaclacError::ConstraintTokenExtension => "Mint or token account extension mismatch",
         }
     }
 }
@@ -215,6 +218,7 @@ pub fn decode_custom_error(code: u32) -> Option<(NaclacError, usize)> {
         41 => NaclacError::AccountAlreadyMigrated,
         42 => NaclacError::AccountNotSaved,
         43 => NaclacError::CpiDataTooLarge,
+        44 => NaclacError::ConstraintTokenExtension,
         _ => return None,
     };
     Some((error, index))
@@ -421,6 +425,7 @@ mod table_parity_tests {
             AccountAlreadyMigrated,
             AccountNotSaved,
             CpiDataTooLarge,
+            ConstraintTokenExtension,
         );
     }
 

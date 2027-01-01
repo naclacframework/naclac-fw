@@ -57,18 +57,11 @@ describe("Naclac TokenCreator Test Suite (Kit)", () => {
       lpMint: poolLpMint,
     });
 
-    const [payerTokenAccount] = await naclac.getAssociatedTokenAddress(
-      mint,
-      payer.address,
-      naclac.TOKEN_2022_PROGRAM_ID,
-    );
-
     await creatorClient
       .launchToken({ args: launch })
       .accounts({
         payer: payer.address,
         quoteMint,
-        payerTokenAccount,
         payerQuoteAccount,
         poolState,
         poolVaultA,

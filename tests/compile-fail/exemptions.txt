@@ -43,7 +43,7 @@ relation target '{}' on '{}' is optional || covered-by derive/tests/unit/account
 this field names its token program more than once || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_field_names_its_token_program_once
 `#[instruction(..)]` arguments must be plain names || covered-by derive/tests/unit/accounts/ix_args.rs::an_argument_that_is_not_a_plain_name_is_rejected
 {described} needs a value. || covered-by derive/tests/unit/accounts/field/parser/keys.rs::a_value_is_required_or_refused_as_the_key_needs
-`{nested}` of `{first}` takes no keys of its own. || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_path_under_a_namespace_the_derive_defines_is_not_a_plugin
+`{nested}` of `{parent}` takes no keys of its own. || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_path_under_a_namespace_the_derive_defines_is_not_a_plugin
 `unsafe(..)` takes only `alias` || covered-by derive/tests/unit/accounts/field/parser/mod.rs::unsafe_takes_only_alias
 a signer slot built without a signer check must be a type with IS_SIGNER || reason reached only by a user type spelled `Signer` with a `from_verified_signer` and IS_SIGNER false; naclac's own `Signer` sets IS_SIGNER = true (core/src/wrappers/signer.rs).
 no address check is emitted for this field, so its type must check the program id || reason reached only by a user type spelled `Program` or `Interface` whose CHECKS_PROGRAM_ID is false; naclac's own wrappers set it true (core/src/wrappers/program.rs, interface.rs).
@@ -57,7 +57,7 @@ cannot write to an account loaded read-only. || covered-by core/tests/unit/wrapp
 `with_borrow_released` ended with the account's data still borrowed. || covered-by core/tests/unit/wrappers/data_borrow.rs::a_borrow_kept_past_the_closure_panics
 the program is out of heap memory. || covered-by core/tests/unit/heap.rs::an_allocation_that_does_not_fit_panics
 `close` and `realloc` can't be used on the same field || covered-by derive/tests/unit/accounts/field/parser/mod.rs::close_and_realloc_cannot_share_a_field
-{key} names an optional account || covered-by derive/tests/unit/accounts/field/parser/mod.rs::close_and_payers_need_a_required_account
+{key} names an optional account || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_key_that_takes_an_account_needs_a_required_one
 `payer` of `realloc` does nothing without || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_realloc_payer_without_a_size_is_rejected
 `{key}` can't be used on a `Migration` field || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_migration_rejects_what_does_not_apply_to_it
 token and mint constraints can't be used on a `Migration` field || covered-by derive/tests/unit/accounts/field/parser/mod.rs::a_migration_rejects_what_does_not_apply_to_it
@@ -78,3 +78,13 @@ a check in group `{}` names || covered-by derive/tests/unit/accounts/group.rs::a
 group `{name}` has no account || covered-by derive/tests/unit/accounts/group.rs::a_group_must_be_named_with_one_of_its_accounts
 `{name}` is a group, not an account || covered-by derive/tests/unit/accounts/group.rs::a_group_must_be_named_with_one_of_its_accounts
 `__accounts_with_groups!` is called only by || reason unreachable from a program: the derive's own macro calls pass one struct per group field (derive/src/accounts/group.rs next_call).
+`{name}` of `{}` can't be checked on an existing mint || covered-by derive/tests/unit/accounts/field/builtin_namespaces/extensions.rs::a_key_that_cannot_be_checked_needs_plain_init
+`{name}` checks a mint that already exists || covered-by derive/tests/unit/accounts/field/builtin_namespaces/extensions.rs::allowed_extensions_is_not_for_a_new_mint
+Token-2022 needs an address for `{name}` of a new mint || covered-by derive/tests/unit/accounts/field/builtin_namespaces/extensions.rs::a_new_mint_needs_an_address_where_token_2022_does
+a mint can't have both `interest_bearing` and `scaled_ui_amount` || covered-by derive/tests/unit/accounts/field/builtin_namespaces/extensions.rs::a_mint_shows_its_amounts_in_one_way
+`{}` needs `{key}` to describe this account's || covered-by derive/tests/unit/accounts/field/builtin_namespaces.rs::an_associated_token_account_without_its_mint_has_no_address
+`{}` of a new mint needs `{}`. || covered-by derive/tests/unit/accounts/field/builtin_namespaces/extensions.rs::every_key_of_a_new_extension_is_required
+extensions need Token-2022 || covered-by derive/tests/unit/accounts/field/builtin_namespaces/creation.rs::the_classic_token_program_has_no_extensions
+`{name}` signs when `{extension}` is written || covered-by derive/tests/unit/accounts/field/builtin_namespaces/creation.rs::what_follows_the_mint_needs_a_signing_authority
+`update_authority` of `metadata` must name a field || covered-by derive/tests/unit/accounts/field/builtin_namespaces/creation.rs::the_update_authority_of_metadata_is_an_account
+`group` of `group_member` must name another field || covered-by derive/tests/unit/accounts/field/builtin_namespaces/creation.rs::a_member_writes_to_its_group

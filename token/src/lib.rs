@@ -43,7 +43,10 @@ pub mod prelude {
     pub use crate::token::*;
 
     #[cfg(any(feature = "solana", feature = "pinocchio"))]
-    pub use crate::associated_token::{AssociatedTokenCpi, CreateAtaAccounts};
+    pub use crate::{
+        associated_token::{AssociatedTokenCpi, CreateAtaAccounts},
+        constraints::extensions::AccountState,
+    };
 
     #[cfg(any(feature = "solana", feature = "pinocchio"))]
     pub use crate::extensions::{

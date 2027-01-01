@@ -70,7 +70,7 @@ fn no_program_field_is_an_error() {
 }
 
 /// Names that tie derive code to naclac's token crate. Outside
-/// `src/accounts/field/builtin_namespaces.rs` they may appear only in test code.
+/// `src/accounts/field/builtin_namespaces.rs` and its folder they may appear only in test code.
 const TOKEN_NAMES: &[&str] = &[
     "\"Token\"",
     "\"Token2022\"",
@@ -99,14 +99,15 @@ fn rust_files(dir: &Path, files: &mut Vec<PathBuf>) {
 }
 
 #[test]
-fn token_names_appear_only_in_this_file() {
+fn token_names_appear_only_in_the_namespace_table() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     rust_files(&src, &mut files);
 
     let mut found = Vec::new();
     for file in files {
-        if file.ends_with("builtin_namespaces.rs") {
+        let mut names = file.ancestors().filter_map(Path::file_stem);
+        if names.any(|name| name == "builtin_namespaces") {
             continue;
         }
         let text = std::fs::read_to_string(&file).unwrap();
@@ -207,6 +208,16 @@ mod idl_pda {
             .unwrap();
         assert_eq!(seeds, ["owner", "token_program", "mint"]);
         assert_eq!(program, "naclac_lang::prelude::ASSOCIATED_TOKEN_PROGRAM_ID");
+    }
+
+    #[test]
+    fn an_associated_token_account_without_its_mint_has_no_address() {
+        let error = seeds_of(
+            "#[account(associated_token::authority = owner)] ata: Account<TokenAccount>, \
+             owner: Signer, token_program: Program<Token>",
+        )
+        .unwrap_err();
+        assert!(error.contains("needs `mint` to describe"), "{error}");
     }
 
     #[test]

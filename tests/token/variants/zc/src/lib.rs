@@ -15,6 +15,45 @@ pub mod token_zc {
         init_mint_authority::init_mint_authority(ctx)
     }
 
+    pub fn create_extended_mint(
+        ctx: Context<CreateExtendedMint>,
+        args: CreateExtendedMintArgs,
+    ) -> Result {
+        extension_keys::create_extended_mint(ctx, args)
+    }
+
+    pub fn create_member_mint(ctx: Context<CreateMemberMint>, id: u64) -> Result {
+        extension_keys::create_member_mint(ctx, id)
+    }
+
+    pub fn create_or_check_mint(ctx: Context<CreateOrCheckMint>, id: u64) -> Result {
+        extension_keys::create_or_check_mint(ctx, id)
+    }
+
+    pub fn check_extended_mint(ctx: Context<CheckExtendedMint>) -> Result {
+        extension_keys::check_extended_mint(ctx)
+    }
+
+    pub fn check_member_mints(ctx: Context<CheckMemberMints>) -> Result {
+        extension_keys::check_member_mints(ctx)
+    }
+
+    pub fn create_fixed_owner_account(ctx: Context<CreateFixedOwnerAccount>) -> Result {
+        extension_keys::create_fixed_owner_account(ctx)
+    }
+
+    pub fn check_fixed_owner_account(ctx: Context<CheckFixedOwnerAccount>) -> Result {
+        extension_keys::check_fixed_owner_account(ctx)
+    }
+
+    pub fn create_unchecked(ctx: Context<CreateUnchecked>, id: u64) -> Result {
+        extension_keys::create_unchecked(ctx, id)
+    }
+
+    pub fn create_unchecked_extended(ctx: Context<CreateUncheckedExtended>, id: u64) -> Result {
+        extension_keys::create_unchecked_extended(ctx, id)
+    }
+
     pub fn create_mint(
         ctx: Context<CreateMint>,
         id: u64,

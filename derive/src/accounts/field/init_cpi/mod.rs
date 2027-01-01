@@ -7,6 +7,11 @@ mod plugin_init;
 mod signer_seeds;
 mod system_create;
 
+pub(crate) use {
+    plugin_init::Creation,
+    signer_seeds::{loaded_signer, OWN_SIGNER},
+};
+
 use {
     crate::accounts::field::{
         builtin_namespaces,

@@ -3,16 +3,19 @@
 
 mod bytes;
 mod cover;
+mod extension_steps;
 mod steps;
 mod when;
 
-pub use {steps::*, when::When};
+pub use {extension_steps::*, steps::*, when::When};
 
 use {
     super::invoke::BATCH,
     crate::{
         cpi::{Covered, CpiInfo, CpiList, CpiMeta, HEAP_CPI, MAX_CPI_ACCOUNTS, STACK_DATA_LEN},
-        prelude::{CpiHandle, CpiSigner, ProgramError, Result, Vec},
+        extensions::Token2022Program,
+        prelude::{CpiHandle, CpiSigner, Interface, Program, ProgramError, Result, Vec},
+        wrappers::{ToCpiHandle, Token, Token2022, TokenInterface},
     },
     bytes::Bytes,
     core::mem::MaybeUninit,
@@ -45,6 +48,9 @@ pub trait BatchSteps {
 
     /// The most bytes the steps take in the batch's instruction data.
     const DATA_LEN: usize;
+
+    /// Whether any of the steps is an instruction only Token-2022 has.
+    const TOKEN_2022_ONLY: bool;
 
     /// These steps, sent only if `condition` is true. It costs less than an `Option` of them,
     /// which hides from the compiler which accounts they name.
@@ -88,6 +94,7 @@ pub trait BatchSteps {
 impl<S: BatchSteps> BatchSteps for Option<S> {
     const ACCOUNTS: usize = S::ACCOUNTS;
     const DATA_LEN: usize = S::DATA_LEN;
+    const TOKEN_2022_ONLY: bool = S::TOKEN_2022_ONLY;
 
     #[inline(always)]
     fn sends_nothing(&self) -> bool {
@@ -134,6 +141,7 @@ impl<S: BatchSteps> BatchSteps for Option<S> {
 impl<S: BatchSteps, const N: usize> BatchSteps for [S; N] {
     const ACCOUNTS: usize = S::ACCOUNTS * N;
     const DATA_LEN: usize = S::DATA_LEN * N;
+    const TOKEN_2022_ONLY: bool = S::TOKEN_2022_ONLY;
 
     #[inline(always)]
     fn sends_nothing(&self) -> bool {
@@ -190,6 +198,7 @@ macro_rules! impl_tuple {
         impl<$($steps: BatchSteps),+> BatchSteps for ($($steps,)+) {
             const ACCOUNTS: usize = sum([$($steps::ACCOUNTS),+]);
             const DATA_LEN: usize = sum([$($steps::DATA_LEN),+]);
+            const TOKEN_2022_ONLY: bool = $($steps::TOKEN_2022_ONLY)||+;
 
             #[inline(always)]
             fn sends_nothing(&self) -> bool {
@@ -253,10 +262,48 @@ impl_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9);
 impl_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10);
 impl_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11);
 
+/// A token program account, which gives the handle a batch is sent to.
+pub(super) trait BatchProgram {
+    /// Refuses steps of Token-2022 on a program that is not it: while compiling where the type
+    /// tells, and with `ProgramIdMismatch` where only the address does.
+    fn batch_handle<S: BatchSteps>(&self) -> Result<CpiHandle<'_>>;
+}
+
+impl BatchProgram for Program<Token> {
+    #[inline(always)]
+    fn batch_handle<S: BatchSteps>(&self) -> Result<CpiHandle<'_>> {
+        const {
+            assert!(
+                !S::TOKEN_2022_ONLY,
+                "Naclac Error: this token batch has an extension step, which only Token-2022 has. \
+                 Send it to a `Program<Token2022>`."
+            );
+        }
+        Ok(self.to_cpi_handle())
+    }
+}
+
+impl BatchProgram for Program<Token2022> {
+    #[inline(always)]
+    fn batch_handle<S: BatchSteps>(&self) -> Result<CpiHandle<'_>> {
+        Ok(self.to_cpi_handle())
+    }
+}
+
+impl BatchProgram for Interface<TokenInterface> {
+    #[inline(always)]
+    fn batch_handle<S: BatchSteps>(&self) -> Result<CpiHandle<'_>> {
+        if const { S::TOKEN_2022_ONLY } {
+            return self.token_2022_handle();
+        }
+        Ok(self.to_cpi_handle())
+    }
+}
+
 /// Sends `steps` to `program` in one CPI, or each in its own with the `debug-mode` feature. It
 /// fails with `InvalidArgument` when there is no step to send.
 #[inline(always)]
-pub(super) fn send_batch<S: BatchSteps>(
+pub(crate) fn send_batch<S: BatchSteps>(
     program: CpiHandle<'_>,
     steps: &S,
     signer_seeds: &[CpiSigner<'_, '_>],

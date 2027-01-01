@@ -98,6 +98,9 @@ pub mod mint;
 /// `associated_token::mint` / `authority` / `bump` / `token_program` / `associated_token_program`.
 pub mod associated_token;
 
+/// The extension keys of `mint` and `token`.
+pub mod extensions;
+
 #[cfg(test)]
 #[path = "../../tests/unit/constraints.rs"]
 mod tests;

@@ -5,11 +5,13 @@
 
 use {
     super::{
-        get_account_reference, plugin_init::PluginInit, signer_seeds::payer_signer_seeds_tokens,
+        get_account_reference,
+        plugin_init::{through_constraint, PluginInit},
+        signer_seeds::payer_signer_seeds_tokens,
         InitCtx,
     },
     crate::accounts::field::{
-        builtin_namespaces::{self, Create, CreatedBy, Namespace},
+        builtin_namespaces::{self, creation, Create, CreatedBy, Namespace},
         checks::plugin_args_tokens,
     },
     proc_macro2::{Ident, TokenStream},
@@ -37,12 +39,18 @@ pub(super) fn tokens(ctx: &InitCtx, namespace: &Namespace, create: &Create) -> T
         return err;
     }
     let mut filled_values: Vec<(Ident, syn::Expr)> = Vec::new();
+    let mut token_program = None;
     for filled in create.filled {
         match builtin_namespaces::resolve_filled(filled, field, all_fields) {
-            Ok(idx) => filled_values.push((
-                format_ident!("{}", filled.key),
-                syn::parse_quote! { accounts[#idx] },
-            )),
+            Ok(idx) => {
+                if filled.key == builtin_namespaces::TOKEN_PROGRAM_KEY {
+                    token_program = Some(idx);
+                }
+                filled_values.push((
+                    format_ident!("{}", filled.key),
+                    syn::parse_quote! { accounts[#idx] },
+                ));
+            }
             Err(err) => return err,
         }
     }
@@ -51,15 +59,21 @@ pub(super) fn tokens(ctx: &InitCtx, namespace: &Namespace, create: &Create) -> T
     if create.by == CreatedBy::Derive {
         let mut members = written;
         members.extend(filled_values.iter().map(|(key, value)| (key, value)));
+        let extended = token_program
+            .and_then(|index| creation::with_extensions(namespace, field, all_fields, index));
+        let creation = match extended {
+            Some(Ok(creation)) => creation,
+            Some(Err(err)) => return err,
+            None => through_constraint(&path, &members, field, all_fields),
+        };
         let init = PluginInit {
-            namespace: path,
-            members: &members,
+            creation,
             payer_ref,
             signer_seeds_logic,
             create_signer_seeds_logic: &ctx.create_signer_seeds_logic,
             system_program_idx,
         };
-        return init.tokens(field, all_fields);
+        return init.tokens(field);
     }
 
     let idx = field.index;

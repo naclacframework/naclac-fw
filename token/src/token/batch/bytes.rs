@@ -1,7 +1,10 @@
 //! `Bytes`: the instruction data of a batch, appended piece by piece into borrowed room.
 
 use {
-    crate::prelude::{ProgramError, Result},
+    crate::{
+        extensions::DataSink,
+        prelude::{ProgramError, Result},
+    },
     core::mem::MaybeUninit,
 };
 
@@ -46,5 +49,12 @@ impl<'r> Bytes<'r> {
     pub(super) fn written(&self) -> &[u8] {
         // SAFETY: `len` only advances over written bytes of `room`.
         unsafe { core::slice::from_raw_parts(self.room.as_ptr().cast::<u8>(), self.len) }
+    }
+}
+
+impl DataSink for Bytes<'_> {
+    #[inline(always)]
+    fn put(&mut self, bytes: &[u8]) -> Result<()> {
+        self.extend(bytes)
     }
 }
