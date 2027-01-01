@@ -19,7 +19,7 @@ pub struct LaunchTokenArgs {
     pub decimals: u8,
     pub name: ZcString<32>,
     pub symbol: ZcString<32>,
-    pub uri: ZcString<200>,
+    pub uri: ZcString<171>,
     pub amount_token_pool: u64,
     pub amount_token_launcher: u64,
     pub amount_quote: u64,

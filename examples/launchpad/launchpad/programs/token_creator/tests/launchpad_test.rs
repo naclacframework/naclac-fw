@@ -453,7 +453,7 @@ fn launches_with_no_launcher_allocation() {
 
 #[test]
 fn launches_with_the_longest_metadata() {
-    let (name, symbol, uri) = ("n".repeat(32), "s".repeat(32), "u".repeat(200));
+    let (name, symbol, uri) = ("n".repeat(32), "s".repeat(32), "u".repeat(171));
     let scenario = launch_with_text(&name, &symbol, &uri);
     assert_metadata(&scenario, &name, &symbol, &uri);
 }
