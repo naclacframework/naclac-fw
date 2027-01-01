@@ -62,10 +62,9 @@ fn data_code(
         .map(|sizes| {
             format!(
                 "                const {{\n\
-                 \x20                   assert!(\n\
-                 \x20                       {disc_len} + {sizes} <= {stack_data_len},\n\
-                 \x20                       \"Naclac Error: the data of `{name}` is longer than 3072 bytes, the most one CPI takes.\"\n\
-                 \x20                   )\n\
+                 \x20                   if {disc_len} + {sizes} > {stack_data_len} {{\n\
+                 \x20                       panic!(\"Naclac Error: the data of `{name}` is longer than 3072 bytes, the most one CPI takes.\")\n\
+                 \x20                   }}\n\
                  \x20               }};\n",
                 sizes = sizes.join(" + "),
                 name = ix.name
@@ -806,12 +805,20 @@ mod tests {
 
     #[test]
     fn only_args_of_a_fixed_size_are_checked_against_the_limit_when_compiling() {
-        const LIMIT: &str = "<= crate::sdk_core_cpi::cpi::STACK_DATA_LEN,";
+        const LIMIT: &str = "> crate::sdk_core_cpi::cpi::STACK_DATA_LEN {";
         let fixed = generated(json!([{ "name": "amount", "type": "u64" }]));
-        // Zero-copy on both runtimes, and Borsh on `solana`.
-        assert_eq!(fixed.matches(LIMIT).count(), 3, "{fixed}");
+        let checked_layouts: usize = [
+            "#[cfg(not(feature = \"wincode\"))]",
+            "#[cfg(not(any(feature = \"borsh\", feature = \"wincode\")))]",
+            "#[cfg(feature = \"borsh\")]",
+        ]
+        .iter()
+        .map(|cfg| fixed.matches(cfg).count())
+        .sum();
+        assert!(checked_layouts > 0, "{fixed}");
+        assert_eq!(fixed.matches(LIMIT).count(), checked_layouts, "{fixed}");
         assert!(
-            fixed.contains("1 + core::mem::size_of::<u64>() <= crate"),
+            fixed.contains("if 1 + core::mem::size_of::<u64>() > crate"),
             "{fixed}"
         );
         let run_time = generated(json!([{ "name": "title", "type": "string" }]));

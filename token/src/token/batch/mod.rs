@@ -340,7 +340,14 @@ fn send_large<S: BatchSteps>(
     let mut metas = Vec::with_capacity(S::ACCOUNTS);
     let mut infos = Vec::with_capacity(S::ACCOUNTS);
     let accounts = CpiList::new(metas.spare_capacity_mut(), infos.spare_capacity_mut());
-    fill_and_send(program, steps, &Unmatched, accounts, &mut data, signer_seeds)
+    fill_and_send(
+        program,
+        steps,
+        &Unmatched,
+        accounts,
+        &mut data,
+        signer_seeds,
+    )
 }
 
 #[inline(never)]

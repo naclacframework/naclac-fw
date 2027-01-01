@@ -2,4 +2,4 @@ error[E0080]: evaluation panicked: Naclac Error: this handler returns more than 
   --> tests/fail/bytemuck/241_return_data_too_long.rs:12:48
    |
 12 |     pub fn get(_ctx: Context<Plain>) -> Result<[u8; 2048]> {
-   |                                                ^^^^^^^^^^ evaluation of `__dispatch_get::_` failed here
+   |                                                ^^^^^^^^^^ evaluation of `prog::__dispatch_get::_` failed here

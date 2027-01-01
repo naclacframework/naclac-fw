@@ -100,10 +100,11 @@ fn size_check(ty: &Type, prefix: proc_macro2::TokenStream) -> proc_macro2::Token
     let zero_copy_cfg = crate::common::cfg_gates::zero_copy();
     quote_spanned! {ty.span()=>
         #zero_copy_cfg
-        const _: () = assert!(
-            #prefix core::mem::size_of::<#ty>() <= naclac_lang::RETURN_DATA_LIMIT,
-            "Naclac Error: this handler returns more than 1024 bytes, the most the runtime \
-             accepts. Return a smaller type."
-        );
+        const _: () = if #prefix core::mem::size_of::<#ty>() > naclac_lang::RETURN_DATA_LIMIT {
+            panic!(
+                "Naclac Error: this handler returns more than 1024 bytes, the most the runtime \
+                 accepts. Return a smaller type."
+            )
+        };
     }
 }
