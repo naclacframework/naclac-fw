@@ -14,8 +14,9 @@ pub mod state;
 
 #[program]
 pub mod token_creator {
-    /// Creates a classic Token mint of fixed supply `amount_token_pool +
-    /// amount_token_launcher`, mints all of it to the payer, then seeds an AMM
+    /// Creates a Token-2022 mint of fixed supply `amount_token_pool +
+    /// amount_token_launcher` that holds its own name, symbol and URI, which the
+    /// payer can update, mints all of it to the payer, then seeds an AMM
     /// pool of `amount_token_pool` against `amount_quote` of the quote mint
     /// and locks the pool's first liquidity shares by reassigning their token
     /// account to the launch record, which no instruction ever moves. The mint

@@ -22,6 +22,9 @@ describe("Naclac TokenCreator Test Suite (Kit)", () => {
   const launch = {
     id: BigInt(Math.floor(Math.random() * 100000000) + 1),
     decimals: 6,
+    name: "Naclac Launch",
+    symbol: "LAUNCH",
+    uri: "https://example.invalid/launch.json",
     amountTokenPool: 1_000_000_000n,
     amountTokenLauncher: 500_000_000n,
     amountQuote: 2_000_000_000n,
@@ -54,11 +57,18 @@ describe("Naclac TokenCreator Test Suite (Kit)", () => {
       lpMint: poolLpMint,
     });
 
+    const [payerTokenAccount] = await naclac.getAssociatedTokenAddress(
+      mint,
+      payer.address,
+      naclac.TOKEN_2022_PROGRAM_ID,
+    );
+
     await creatorClient
       .launchToken({ args: launch })
       .accounts({
         payer: payer.address,
         quoteMint,
+        payerTokenAccount,
         payerQuoteAccount,
         poolState,
         poolVaultA,

@@ -113,7 +113,7 @@ fn derive(payer: &Address, quote_mint: &Address, id: u64) -> Derived {
         &CREATOR_PROGRAM_ID,
     );
     let payer_token_account = find(
-        &[payer.as_ref(), TOKEN_PROGRAM_ID.as_ref(), mint.as_ref()],
+        &[payer.as_ref(), TOKEN_2022_PROGRAM_ID.as_ref(), mint.as_ref()],
         &ASSOCIATED_TOKEN_PROGRAM_ID,
     );
     let mint_is_pool_token_a = mint.to_bytes() < quote_mint.to_bytes();
@@ -182,7 +182,7 @@ fn run_cycle(label: &str, quote_program: Address) {
 
     let id = fresh_launch_id();
     let derived = derive(&owner, &quote_mint, id);
-    let new_token = (derived.mint, derived.payer_token_account, TOKEN_PROGRAM_ID);
+    let new_token = (derived.mint, derived.payer_token_account, TOKEN_2022_PROGRAM_ID);
     let quote = (quote_mint, payer_quote_account, quote_program);
     let [side_a, side_b] = if derived.mint_is_pool_token_a {
         [new_token, quote]
@@ -214,6 +214,9 @@ fn run_cycle(label: &str, quote_program: Address) {
             LaunchTokenArgs {
                 id,
                 decimals: DECIMALS,
+                name: "Naclac Launch".to_string(),
+                symbol: "LAUNCH".to_string(),
+                uri: "https://example.invalid/launch.json".to_string(),
                 amount_token_pool: AMOUNT_TOKEN_POOL,
                 amount_token_launcher: AMOUNT_TOKEN_LAUNCHER,
                 amount_quote: AMOUNT_QUOTE,
@@ -230,7 +233,8 @@ fn run_cycle(label: &str, quote_program: Address) {
                 pool_vault_b: derived.vault_b,
                 pool_lp_mint: derived.lp_mint,
                 payer_lp: derived.payer_lp,
-                token_program: TOKEN_PROGRAM_ID,
+                token_program: TOKEN_2022_PROGRAM_ID,
+                lp_token_program: TOKEN_PROGRAM_ID,
                 quote_token_program: quote_program,
                 associated_token_program: ASSOCIATED_TOKEN_PROGRAM_ID,
                 system_program: SYSTEM_PROGRAM_ID,

@@ -15,6 +15,9 @@ describe("Naclac TokenCreator Test Suite (Legacy)", () => {
   const launch = {
     id: BigInt(Math.floor(Math.random() * 100000000) + 1),
     decimals: 6,
+    name: "Naclac Launch",
+    symbol: "LAUNCH",
+    uri: "https://example.invalid/launch.json",
     amountTokenPool: 1_000_000_000n,
     amountTokenLauncher: 500_000_000n,
     amountQuote: 2_000_000_000n,
@@ -55,11 +58,22 @@ describe("Naclac TokenCreator Test Suite (Legacy)", () => {
       )[0],
     );
 
+    const payerTokenAccount = new naclac.PublicKey(
+      (
+        await ammClient.getDepositorLpPda({
+          payer: payer.publicKey,
+          lpTokenProgram: new naclac.PublicKey(naclac.TOKEN_2022_PROGRAM_ID),
+          lpMint: mint,
+        })
+      )[0],
+    );
+
     await creatorClient
       .launchToken({ args: launch })
       .accounts({
         payer: payer.publicKey,
         quoteMint,
+        payerTokenAccount,
         payerQuoteAccount,
         poolState,
         poolVaultA,

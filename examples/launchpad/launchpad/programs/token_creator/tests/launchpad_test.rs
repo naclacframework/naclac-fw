@@ -39,6 +39,9 @@ const QUOTE_BALANCE: u64 = 10_000_000_000;
 const AMOUNT_TOKEN_POOL: u64 = 1_000_000_000;
 const AMOUNT_TOKEN_LAUNCHER: u64 = 500_000_000;
 const AMOUNT_QUOTE: u64 = 2_000_000_000;
+const NAME: &str = "Naclac Launch";
+const SYMBOL: &str = "LAUNCH";
+const URI: &str = "https://example.invalid/launch.json";
 
 fn find(seeds: &[&[u8]], program: &Address) -> (Address, u8) {
     Address::find_program_address(seeds, program)
@@ -86,7 +89,7 @@ fn derive(payer: &Address, quote_mint: &Address, id: u64) -> Derived {
         &CREATOR_PROGRAM_ID,
     );
     let (payer_token_account, token_account_bump) = find(
-        &[payer.as_ref(), TOKEN_PROGRAM_ID.as_ref(), mint.as_ref()],
+        &[payer.as_ref(), TOKEN_2022_PROGRAM_ID.as_ref(), mint.as_ref()],
         &ASSOCIATED_TOKEN_PROGRAM_ID,
     );
     let mint_is_pool_token_a = mint.to_bytes() < quote_mint.to_bytes();
@@ -206,7 +209,7 @@ impl Scenario {
         let new_token = (
             self.derived.mint,
             self.derived.payer_token_account,
-            TOKEN_PROGRAM_ID,
+            TOKEN_2022_PROGRAM_ID,
         );
         let quote = (self.quote_mint, self.payer_quote_account, self.quote_program);
         if self.derived.mint_is_pool_token_a {
@@ -234,7 +237,8 @@ impl Scenario {
             pool_vault_b: derived.vault_b,
             pool_lp_mint: derived.lp_mint,
             payer_lp: derived.payer_lp,
-            token_program: TOKEN_PROGRAM_ID,
+            token_program: TOKEN_2022_PROGRAM_ID,
+            lp_token_program: TOKEN_PROGRAM_ID,
             quote_token_program: self.quote_program,
             associated_token_program: ASSOCIATED_TOKEN_PROGRAM_ID,
             system_program: SYSTEM_PROGRAM_ID,
@@ -255,6 +259,9 @@ impl Scenario {
         LaunchTokenArgs {
             id: self.id,
             decimals: DECIMALS,
+            name: NAME.to_string(),
+            symbol: SYMBOL.to_string(),
+            uri: URI.to_string(),
             amount_token_pool,
             amount_token_launcher,
             amount_quote,
@@ -316,6 +323,62 @@ impl Scenario {
     }
 }
 
+/// Takes the next `len` bytes of `data`.
+fn take<'a>(data: &mut &'a [u8], len: usize) -> &'a [u8] {
+    let (taken, rest) = data.split_at(len);
+    *data = rest;
+    taken
+}
+
+/// Takes a text written as a `u32` length, then its bytes.
+fn take_text<'a>(data: &mut &'a [u8]) -> &'a str {
+    let len = u32::from_le_bytes(take(data, 4).try_into().expect("four bytes"));
+    std::str::from_utf8(take(data, len as usize)).expect("metadata text must be UTF-8")
+}
+
+/// Checks every byte of the new mint after its base: a pointer to itself that
+/// nobody can change, then the metadata with the payer as update authority. The
+/// mint must hold exactly the rent of its length.
+fn assert_metadata(scenario: &Scenario, name: &str, symbol: &str, uri: &str) {
+    let mint = scenario.derived.mint;
+    let account = scenario.provider.get_account(&mint).expect("Failed to read the mint");
+    let rent = scenario
+        .provider
+        .get_minimum_balance_for_rent_exemption(account.data.len())
+        .expect("Failed to read the rent");
+    assert_eq!(account.lamports, rent, "the mint must hold exactly its rent");
+
+    let mut data = &account.data[165..];
+    assert_eq!(take(&mut data, 1), [1], "the account type must be a mint");
+    assert_eq!(take(&mut data, 4), [18, 0, 64, 0], "the metadata pointer comes first");
+    assert_eq!(take(&mut data, 32), [0; 32], "the pointer must have no authority");
+    assert_eq!(take(&mut data, 32), mint.to_bytes());
+    assert_eq!(take(&mut data, 2), [19, 0], "the metadata comes second");
+    let metadata_len = 80 + name.len() + symbol.len() + uri.len();
+    assert_eq!(take(&mut data, 2), (metadata_len as u16).to_le_bytes());
+    assert_eq!(take(&mut data, 32), scenario.payer().to_bytes());
+    assert_eq!(take(&mut data, 32), mint.to_bytes());
+    assert_eq!(take_text(&mut data), name);
+    assert_eq!(take_text(&mut data), symbol);
+    assert_eq!(take_text(&mut data), uri);
+    assert_eq!(take(&mut data, 4), [0; 4], "the metadata must have no extra field");
+    assert!(data.iter().all(|byte| *byte == 0));
+}
+
+fn launch_with_text(name: &str, symbol: &str, uri: &str) -> Scenario {
+    let scenario = Scenario::new(TOKEN_PROGRAM_ID, true);
+    let args = LaunchTokenArgs {
+        name: name.to_string(),
+        symbol: symbol.to_string(),
+        uri: uri.to_string(),
+        ..scenario.launch_args(AMOUNT_TOKEN_POOL, AMOUNT_TOKEN_LAUNCHER, AMOUNT_QUOTE)
+    };
+    build_launch_token(&scenario.provider, CREATOR_PROGRAM_ID, args, scenario.accounts())
+        .send_and_confirm()
+        .expect("Failed to launch the token");
+    scenario
+}
+
 fn full_launch(quote_program: Address, quote_below_mint: bool) {
     let scenario = Scenario::new(quote_program, quote_below_mint);
     let derived = &scenario.derived;
@@ -335,6 +398,7 @@ fn full_launch(quote_program: Address, quote_below_mint: bool) {
     assert_eq!(token.decimals(), DECIMALS);
     assert_eq!(token.0[0..4], [0u8; 4], "the mint authority must be revoked");
     assert_eq!(token.0[46..50], [0u8; 4], "the mint must have no freeze authority");
+    assert_metadata(&scenario, NAME, SYMBOL, URI);
 
     assert_eq!(scenario.balance(&derived.payer_token_account), AMOUNT_TOKEN_LAUNCHER);
     assert_eq!(scenario.balance(&scenario.vault_of(&derived.mint)), AMOUNT_TOKEN_POOL);
@@ -385,6 +449,31 @@ fn launches_with_no_launcher_allocation() {
     assert_eq!(scenario.mint_account(&derived.mint).supply(), AMOUNT_TOKEN_POOL);
     assert_eq!(scenario.balance(&derived.payer_token_account), 0);
     assert_eq!(scenario.balance(&scenario.vault_of(&derived.mint)), AMOUNT_TOKEN_POOL);
+}
+
+#[test]
+fn launches_with_the_longest_metadata() {
+    let (name, symbol, uri) = ("n".repeat(32), "s".repeat(32), "u".repeat(200));
+    let scenario = launch_with_text(&name, &symbol, &uri);
+    assert_metadata(&scenario, &name, &symbol, &uri);
+}
+
+#[test]
+fn launches_with_empty_metadata() {
+    let scenario = launch_with_text("", "", "");
+    assert_metadata(&scenario, "", "", "");
+}
+
+#[test]
+fn launches_a_mint_that_would_be_as_long_as_a_multisig() {
+    let (name, uri) = ("n".repeat(30), "u".repeat(7));
+    let scenario = launch_with_text(&name, "", &uri);
+    let data = scenario
+        .provider
+        .get_account_data(&scenario.derived.mint)
+        .expect("Failed to read the mint");
+    assert_eq!(data.len(), 357);
+    assert_metadata(&scenario, &name, "", &uri);
 }
 
 #[test]
