@@ -1,7 +1,7 @@
 //! Unit tests for `src/accounts/field/builtin_namespaces.rs`.
 
 use {
-    super::{namespace, resolve_filled, CREATION_ORDER, NAMESPACES, TOKEN_PROGRAM},
+    super::{resolve_filled, NAMESPACES, TOKEN_PROGRAM},
     crate::accounts::field::parser::{parse_struct_fields, ParsedField},
     std::path::{Path, PathBuf},
 };
@@ -139,18 +139,6 @@ fn every_key_the_table_uses_is_a_key_of_its_namespace() {
             assert!(ns.keys.contains(&key), "`{}::{key}`", ns.name);
         }
     }
-}
-
-#[test]
-fn every_creating_namespace_is_in_the_creation_order() {
-    for name in CREATION_ORDER {
-        assert!(
-            namespace(name).is_some_and(|ns| ns.create.is_some()),
-            "{name}"
-        );
-    }
-    let creating = NAMESPACES.iter().filter(|ns| ns.create.is_some()).count();
-    assert_eq!(creating, CREATION_ORDER.len());
 }
 
 #[test]

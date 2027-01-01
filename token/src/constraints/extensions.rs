@@ -6,8 +6,7 @@ use {
     super::ConstraintTarget,
     crate::{
         extensions::{
-            find_mint_entry, find_token_account_entry, initialize_token_metadata_signed,
-            token_account_space, update_token_metadata_authority_signed, DefaultAccountState,
+            find_mint_entry, find_token_account_entry, token_account_space, DefaultAccountState,
             Extension, GroupMemberPointer, GroupPointer, ImmutableOwner, InterestBearingConfig,
             MetadataPointer, MintCloseAuthority, NonTransferable, PausableConfig,
             PermanentDelegate, PermissionedBurnConfig, ScaledUiAmountConfig, TokenGroup,
@@ -15,10 +14,9 @@ use {
             TOKEN_METADATA_EXTENSION_TYPE,
         },
         prelude::{
-            Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, UncheckedAccount,
-            TOKEN_2022_PROGRAM_ID,
+            Address, CpiHandle, CpiSigner, NaclacError, UncheckedAccount, TOKEN_2022_PROGRAM_ID,
         },
-        token::{send_batch, BatchSteps, Mint, TokenAccount, MAX_BATCH_METADATA_TEXT_LEN},
+        token::{send_batch, BatchSteps, Mint, TokenAccount},
         wrappers::{NaclacAccount, ToAddress, ToUncheckedAccount},
     },
     naclac_core::constraint::ConstraintValue,
@@ -80,12 +78,6 @@ pub fn metadata_entry_len(text: &TokenMetadataInitializeParams<'_>) -> usize {
     (4 + 2 * 32 + 3 * 4 + 4) + text.text_len()
 }
 
-/// Whether the texts fit the batch step that writes them.
-#[inline(always)]
-pub fn metadata_fits_batch(text: &TokenMetadataInitializeParams<'_>) -> bool {
-    text.text_len() <= MAX_BATCH_METADATA_TEXT_LEN
-}
-
 /// Sends the steps that initialize a new account. `token_program` must have been checked by
 /// [`token_2022_address`].
 #[inline(always)]
@@ -95,39 +87,6 @@ pub fn initialize<S: BatchSteps>(
     signer_seeds: &[CpiSigner<'_, '_>],
 ) -> crate::prelude::Result<()> {
     send_batch(CpiHandle::new(token_program), &steps, signer_seeds)
-}
-
-/// Writes the metadata of an initialized mint in a call of its own, for texts that do not fit a
-/// batch step. Without an `update_authority` the metadata is made permanent.
-#[inline(always)]
-pub fn initialize_metadata(
-    token_program: UncheckedAccount,
-    mint: UncheckedAccount,
-    mint_authority: CpiHandle<'_>,
-    update_authority: Option<CpiHandle<'_>>,
-    text: TokenMetadataInitializeParams<'_>,
-    signer_seeds: &[CpiSigner<'_, '_>],
-) -> crate::prelude::Result<()> {
-    let program = CpiHandle::new(token_program);
-    initialize_token_metadata_signed(
-        program,
-        CpiHandleMut::new(mint),
-        update_authority.unwrap_or(mint_authority),
-        CpiHandle::new(mint),
-        mint_authority,
-        text,
-        signer_seeds,
-    )?;
-    if update_authority.is_some() {
-        return Ok(());
-    }
-    update_token_metadata_authority_signed(
-        program,
-        CpiHandleMut::new(mint),
-        mint_authority,
-        None,
-        signer_seeds,
-    )
 }
 
 /// The length of a new token account of `mint` whose owner cannot change.

@@ -29,6 +29,9 @@ const PROGRAM: &str = "__NAME__";
 /// The system program's error for creating an account at an address that is taken.
 const SYSTEM_ACCOUNT_ALREADY_IN_USE: u32 = 0;
 
+/// `CpiDataTooLarge`, which names no account.
+const CPI_DATA_TOO_LARGE: u32 = 10_043;
+
 /// `ConstraintTokenExtension` for the account at `index`.
 const fn mismatch_at(index: u32) -> u32 {
     10_000 + index * 100 + 44
@@ -213,16 +216,15 @@ fn token_calls(result: &NaclacTransactionMetadata) -> usize {
 #[test]
 fn a_mint_gets_the_extensions_written_on_it() {
     let fixture = Fixture::new();
-    let long = ("n".repeat(64), "u".repeat(200));
+    let longest = ("n".repeat(32), "u".repeat(200));
     let short = ("Extended".to_string(), "https://example.invalid/e.json".to_string());
-    // The long texts take a call of their own, because one batch step can't carry them.
-    for (id, (name, uri), expected_calls) in [(1, short, 1), (2, long, 2)] {
+    for (id, (name, uri)) in [(1, short), (2, longest)] {
         let result = fixture
             .create_extended(id, &name, &uri, TOKEN_2022_PROGRAM_ID)
             .expect("the extended mint should be created");
         println!("{PROGRAM}: {} CU for an extended mint", result.compute_units_consumed);
         if PROGRAM != "token_wincode" {
-            assert_eq!(token_calls(&result), expected_calls);
+            assert_eq!(token_calls(&result), 1);
         }
 
         let address = mint_address(id);
@@ -258,6 +260,16 @@ fn a_mint_gets_the_extensions_written_on_it() {
             Some(fixture.payer)
         );
     }
+}
+
+#[test]
+fn metadata_text_over_235_bytes_is_refused() {
+    let fixture = Fixture::new();
+    // The symbol takes three more bytes.
+    let (name, uri) = ("n".repeat(33), "u".repeat(200));
+    let outcome = fixture.create_extended(1, &name, &uri, TOKEN_2022_PROGRAM_ID);
+    assert_custom_code(outcome, CPI_DATA_TOO_LARGE);
+    assert!(fixture.provider.get_account(&mint_address(1)).is_err());
 }
 
 #[test]

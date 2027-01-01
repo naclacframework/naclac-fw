@@ -71,7 +71,7 @@ export const NACLAC_FRAMEWORK_ERRORS: readonly NaclacFrameworkError[] = [
   { code: 40, name: "AccountNotMigrated", message: "Account was not migrated (The handler never called `migrate`)" },
   { code: 41, name: "AccountAlreadyMigrated", message: "Account already migrated" },
   { code: 42, name: "AccountNotSaved", message: "Migrated account given away before it was saved (Call `exit` before the CPI)" },
-  { code: 43, name: "CpiDataTooLarge", message: "CPI instruction data is longer than 3072 bytes" },
+  { code: 43, name: "CpiDataTooLarge", message: "CPI data is longer than 3072 bytes, or batch metadata text than 235 bytes" },
   { code: 44, name: "ConstraintTokenExtension", message: "Mint or token account extension mismatch" },
 ];
 

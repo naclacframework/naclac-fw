@@ -83,8 +83,6 @@ struct After {
     /// Statements that need the mint's handle.
     handles: TokenStream,
     steps: Vec<TokenStream>,
-    /// Statements that follow the batch.
-    rest: TokenStream,
     /// The lengths added to the mint.
     lengths: Vec<TokenStream>,
 }
@@ -307,7 +305,6 @@ impl<'a> NewAccount<'a> {
         let After {
             handles,
             steps: after_steps,
-            rest,
             ..
         } = after;
         let initialize = quote! {
@@ -329,7 +326,6 @@ impl<'a> NewAccount<'a> {
                 ),
                 __signers,
             )?;
-            #rest
         };
         Ok(Creation {
             bindings,
@@ -388,16 +384,8 @@ impl<'a> NewAccount<'a> {
             .push(quote! { #path::metadata_entry_len(&__text) });
 
         let key = self.key(METADATA, "update_authority");
-        let (update_authority, clear, kept) = if key.is_none() {
-            let clear = quote! {
-                naclac_lang::prelude::UpdateTokenMetadataAuthorityStep {
-                    metadata: &__mint,
-                    current_authority: &__mint_authority,
-                    new_authority: ::core::option::Option::None,
-                },
-            };
-            let none = quote! { ::core::option::Option::None };
-            (quote! { __mint_authority }, clear, none)
+        let update_authority = if key.is_none() {
+            quote! { __mint_authority }
         } else {
             let Some(index) = self.field_index(key.value) else {
                 return Err(Error::new_spanned(
@@ -409,41 +397,28 @@ impl<'a> NewAccount<'a> {
             after
                 .handles
                 .extend(self.handle("__update_authority", index));
-            let kept = quote! { ::core::option::Option::Some(__update_authority) };
-            (quote! { __update_authority }, quote! {}, kept)
+            quote! { __update_authority }
         };
-        after.handles.extend(quote! {
-            let __text_fits = #path::metadata_fits_batch(&__text);
-        });
         after.steps.push(quote! {
-            naclac_lang::prelude::BatchSteps::when(
-                (
-                    naclac_lang::prelude::InitializeTokenMetadataStep {
-                        metadata: &__mint,
-                        update_authority: &#update_authority,
-                        mint: &__mint,
-                        mint_authority: &__mint_authority,
-                        name: __text.name,
-                        symbol: __text.symbol,
-                        uri: __text.uri,
-                    },
-                    #clear
-                ),
-                __text_fits,
-            )
-        });
-        after.rest.extend(quote! {
-            if !__text_fits {
-                #path::initialize_metadata(
-                    __token_program,
-                    *info,
-                    __mint_authority,
-                    #kept,
-                    __text,
-                    __signers,
-                )?;
+            naclac_lang::prelude::InitializeTokenMetadataStep {
+                metadata: &__mint,
+                update_authority: &#update_authority,
+                mint: &__mint,
+                mint_authority: &__mint_authority,
+                name: __text.name,
+                symbol: __text.symbol,
+                uri: __text.uri,
             }
         });
+        if key.is_none() {
+            after.steps.push(quote! {
+                naclac_lang::prelude::UpdateTokenMetadataAuthorityStep {
+                    metadata: &__mint,
+                    current_authority: &__mint_authority,
+                    new_authority: ::core::option::Option::None,
+                }
+            });
+        }
         Ok(())
     }
 

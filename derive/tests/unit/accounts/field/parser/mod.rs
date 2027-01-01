@@ -367,6 +367,28 @@ fn a_namespace_on_a_created_field_needs_the_key_that_creates_it() {
 }
 
 #[test]
+fn only_one_namespace_creates_a_field() {
+    let mint = "mint(decimals = 6, authority = p)";
+    let token = "token(mint = m, authority = p)";
+    let associated = "associated_token(mint = m, authority = p)";
+    for (one, other, names) in [
+        (token, associated, "`token` and `associated_token`"),
+        (mint, token, "`token` and `mint`"),
+        (mint, associated, "`mint` and `associated_token`"),
+    ] {
+        for creation in ["init", "init_if_needed"] {
+            let message = error_of(&format!(
+                "#[account({creation}, payer = p, {one}, {other})] a: Account<A>, p: Signer"
+            ));
+            assert!(message.contains(names), "{message}");
+            assert!(message.len() <= 200, "{message}");
+        }
+    }
+    let existing = format!("#[account({token}, {associated})] a: Account<A>, p: Signer");
+    assert!(parse(&existing)[0].parse_error.is_none());
+}
+
+#[test]
 fn a_token_program_may_be_written_beside_the_namespace_that_creates() {
     let fields = "#[account(init, payer = p, associated_token(mint = m, authority = p), \
                   token::token_program = t)] a: Account<TokenAccount>, p: Signer";

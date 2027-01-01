@@ -265,7 +265,9 @@ pub(super) fn finish(
         Target::Existing
     };
     if target != Target::Existing {
-        if let Some(message) = builtin_namespaces::creating_key_error(&plugin_constraints) {
+        let message = builtin_namespaces::two_creators_error(&plugin_constraints)
+            .or_else(|| builtin_namespaces::creating_key_error(&plugin_constraints));
+        if let Some(message) = message {
             return Err(syn::Error::new_spanned(&ident, message));
         }
     }

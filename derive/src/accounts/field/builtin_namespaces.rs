@@ -274,10 +274,6 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
 /// values that are the same for every item.
 pub(crate) const REMAINING_ITEM_NAMESPACES: [&str; 2] = ["token", "mint"];
 
-/// When a field's account is created and two namespaces could create it,
-/// the first one here does.
-const CREATION_ORDER: [&str; 3] = ["mint", "token", "associated_token"];
-
 /// The error for `extra_accounts` on an `init` field that no namespace which
 /// accepts them creates.
 pub(crate) const EXTRA_ACCOUNTS_ELSEWHERE: &str =
@@ -488,6 +484,20 @@ fn creates(constraints: &[PluginConstraint], namespace: &Namespace, create: &Cre
     has(&written_in(constraints, namespace), create.trigger)
 }
 
+/// The error for a created field that more than one namespace would create.
+pub(crate) fn two_creators_error(constraints: &[PluginConstraint]) -> Option<String> {
+    let mut creators = NAMESPACES.iter().filter(|namespace| {
+        let create = namespace.create.as_ref();
+        create.is_some_and(|create| creates(constraints, namespace, create))
+    });
+    let (first, second) = (creators.next()?, creators.next()?);
+    Some(format!(
+        "Naclac Error: `{}` and `{}` each create a different account, and this field is only one. \
+         Keep the one you want.",
+        first.name, second.name
+    ))
+}
+
 /// The error for a created field with keys of a namespace that does not create it, because its
 /// creating key is missing. A token program alone may belong to the namespace that does.
 pub(crate) fn creating_key_error(constraints: &[PluginConstraint]) -> Option<String> {
@@ -528,8 +538,7 @@ pub(crate) fn init_unchecked_error(constraints: &[PluginConstraint]) -> Option<&
 
 /// The namespace that creates `field`'s account, if any.
 pub(crate) fn creator(field: &ParsedField) -> Option<(&'static Namespace, &'static Create)> {
-    CREATION_ORDER.iter().find_map(|name| {
-        let namespace = namespace(name)?;
+    NAMESPACES.iter().find_map(|namespace| {
         let create = namespace.create.as_ref()?;
         has(&written(field, namespace), create.trigger).then_some((namespace, create))
     })

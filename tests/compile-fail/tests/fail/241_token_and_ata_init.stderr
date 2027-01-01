@@ -1,0 +1,5 @@
+error: Naclac Error: `token` and `associated_token` each create a different account, and this field is only one. Keep the one you want.
+  --> tests/fail/241_token_and_ata_init.rs:15:9
+   |
+15 |     pub vault: Account<TokenAccount>,
+   |         ^^^^^

@@ -85,12 +85,9 @@ fn metadata_brings_its_pointer_and_the_rent_of_its_text() {
             "authority:::core::option::Option::None",
             "InitializeMintStep{",
             "InitializeTokenMetadataStep{metadata:&__mint,update_authority:&__update_authority,",
-            "__text_fits",
-            "if!__text_fits{",
-            "extensions::initialize_metadata(",
-            "::core::option::Option::Some(__update_authority)",
         ],
     );
+    assert_eq!(code.matches("initialize(").count(), 1, "{code}");
     assert!(!code.contains("UpdateTokenMetadataAuthorityStep"), "{code}");
     assert!(!code.contains("minimum_balance(__space)"), "{code}");
 }
@@ -113,7 +110,6 @@ fn metadata_without_an_update_authority_is_given_up_after_it_is_written() {
             "InitializeTokenMetadataStep{metadata:&__mint,update_authority:&__mint_authority,",
             "UpdateTokenMetadataAuthorityStep{metadata:&__mint,",
             "new_authority:::core::option::Option::None",
-            "extensions::initialize_metadata(",
         ],
     );
 }

@@ -8,7 +8,10 @@ use {
         test_support::{account, key, mint_data, program, token_account_data, with_extensions},
     },
     alloc::vec::Vec,
-    spl_token_2022_interface::{extension::ExtensionType, state},
+    spl_token_2022_interface::{
+        extension::{BaseStateWithExtensions, ExtensionType, StateWithExtensions},
+        state,
+    },
 };
 
 use alloc::vec;
@@ -84,7 +87,10 @@ fn a_metadata_entry_has_the_length_of_the_official_one() {
         uri: text.uri.into(),
         ..Default::default()
     };
-    assert!(official.tlv_size_of().ok() == Some(metadata_entry_len(&text)));
+    let data = mint_data(key(1), 6);
+    let mint = StateWithExtensions::<state::Mint>::unpack(&data).unwrap();
+    let len = mint.try_get_new_account_len_for_variable_len_extension(&official);
+    assert!(len.ok() == Some(extended_len(metadata_entry_len(&text))));
 }
 
 #[test]

@@ -158,7 +158,9 @@ impl NaclacError {
             NaclacError::AccountNotSaved => {
                 "Migrated account given away before it was saved (Call `exit` before the CPI)"
             }
-            NaclacError::CpiDataTooLarge => "CPI instruction data is longer than 3072 bytes",
+            NaclacError::CpiDataTooLarge => {
+                "CPI data is longer than 3072 bytes, or batch metadata text than 235 bytes"
+            }
             NaclacError::ConstraintTokenExtension => "Mint or token account extension mismatch",
         }
     }
