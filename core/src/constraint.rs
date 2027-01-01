@@ -89,7 +89,8 @@ impl ConstraintValue<Option<Address>> for &Option<Address> {
 impl<'a> ConstraintValue<&'a str> for &&'a str {
     #[inline(always)]
     fn into_value(self) -> &'a str {
-        *self
+        let &text = self;
+        text
     }
 }
 
@@ -111,7 +112,8 @@ impl<'a, const MAX: usize> ConstraintValue<&'a str> for &'a crate::wrappers::ZcS
 impl<'a> ConstraintValue<&'a [u16]> for &&'a [u16] {
     #[inline(always)]
     fn into_value(self) -> &'a [u16] {
-        *self
+        let &types = self;
+        types
     }
 }
 

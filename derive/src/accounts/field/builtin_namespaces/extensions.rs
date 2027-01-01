@@ -304,7 +304,11 @@ fn is_none(value: &Expr) -> bool {
 /// The extension key a constraint is, if it is one.
 fn extension_key(
     constraint: &PluginConstraint,
-) -> Option<(&'static Namespace, &'static Extension, &'static ExtensionKey)> {
+) -> Option<(
+    &'static Namespace,
+    &'static Extension,
+    &'static ExtensionKey,
+)> {
     let mut words = constraint.namespace.segments.iter().map(|word| &word.ident);
     let namespace = namespace(&words.next()?.to_string())?;
     let group = words.next();

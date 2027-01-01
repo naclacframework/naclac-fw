@@ -153,7 +153,10 @@ fn an_init_unchecked_mint_is_initialized_after_the_plain_create_call() {
     let create = generated.find("create_account_signed_unchecked(");
     let initialize = generated.find(&format!("{MINT_INIT}::initialize(info,"));
     assert!(create.is_some() && create < initialize, "{generated}");
-    assert!(generated.contains("AccountAlreadyInitialized"), "{generated}");
+    assert!(
+        generated.contains("AccountAlreadyInitialized"),
+        "{generated}"
+    );
     assert!(!generated.contains("create_account_signed("), "{generated}");
 }
 

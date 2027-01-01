@@ -22,7 +22,7 @@ use {
             TOKEN_METADATA_SETUP_FIXED_LEN, TRANSFER_HOOK,
         },
         prelude::{msg, Address, CpiHandle, CpiHandleMut, CpiSigner, NaclacError, Result},
-        token::invoke::{send, Role},
+        token::invoke::send,
     },
 };
 

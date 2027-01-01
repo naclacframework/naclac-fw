@@ -186,7 +186,10 @@ fn mint_address(
     let Some(value) = find_mint_entry(data, entry_type)? else {
         return Ok(None);
     };
-    let Some(bytes) = value.get(offset..).and_then(|rest| rest.first_chunk::<32>()) else {
+    let Some(bytes) = value
+        .get(offset..)
+        .and_then(|rest| rest.first_chunk::<32>())
+    else {
         return Err(NaclacError::InvalidAccountDiscriminator);
     };
     if *bytes == [0u8; 32] {

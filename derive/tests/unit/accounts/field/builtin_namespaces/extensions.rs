@@ -80,7 +80,10 @@ fn a_key_that_cannot_be_checked_needs_plain_init() {
             "group(max_size = 5, update_authority = None)",
             "`max_size` of `group`",
         ),
-        ("interest_bearing(rate = 5, rate_authority = None)", "`rate`"),
+        (
+            "interest_bearing(rate = 5, rate_authority = None)",
+            "`rate`",
+        ),
         (
             "group_member(group = g, group_update_authority = owner)",
             "`group`",
@@ -124,7 +127,10 @@ fn a_mint_shows_its_amounts_in_one_way() {
 #[test]
 fn an_extension_needs_the_keys_that_create_the_account() {
     for (field, expected) in [
-        ("mint(non_transferable)", "creates its account needs `decimals`"),
+        (
+            "mint(non_transferable)",
+            "creates its account needs `decimals`",
+        ),
         ("token(immutable_owner)", "creates its account needs `mint`"),
     ] {
         let fields = parse(&format!(

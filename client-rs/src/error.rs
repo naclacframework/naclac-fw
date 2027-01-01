@@ -51,7 +51,7 @@ pub enum NaclacError {
 
 impl NaclacError {
     /// Every framework error, in code order.
-    pub const ALL: [NaclacError; 41] = [
+    pub const ALL: [NaclacError; 42] = [
         NaclacError::ConstraintMut,
         NaclacError::ConstraintSigner,
         NaclacError::ConstraintAddress,

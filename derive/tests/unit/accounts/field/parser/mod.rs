@@ -346,7 +346,11 @@ fn a_namespace_on_a_created_field_needs_the_key_that_creates_it() {
         ("mint", "decimals", "mint(token_program = t)"),
         ("token", "mint", "token(authority = p)"),
         ("token", "mint", "token::token_program = t"),
-        ("associated_token", "mint", "associated_token(authority = p)"),
+        (
+            "associated_token",
+            "mint",
+            "associated_token(authority = p)",
+        ),
     ] {
         for creation in ["init", "init_if_needed", "init_unchecked"] {
             let message = error_of(&format!(
