@@ -49,6 +49,10 @@ fn both_styles_give_the_same_keys() {
             "my::rules::max = 5 @ E::Max, my::rules::on",
             "my::rules(max = 5 @ E::Max, on)",
         ),
+        (
+            "mint::decimals = 6 @ E::A, mint::non_transferable @ E::B",
+            "mint(decimals = 6 @ E::A, non_transferable @ E::B)",
+        ),
         ("a::b::c = 1, a::d = 2", "a(b(c = 1), d = 2)"),
         ("a::b::c = 1", "a(b::c = 1)"),
         ("::a::b = 1", "::a(b = 1)"),
@@ -158,6 +162,7 @@ fn a_value_is_required_or_refused_as_the_key_needs() {
         ("token(mint)", "`mint` of `token` needs a value"),
         ("realloc", "`space` of `realloc` needs a value"),
         ("payer = p @ E", "expected `,`"),
+        ("mut @ E", "expected `,`"),
     ] {
         let key = try_read(&format!("#[account({keys})]")).unwrap().remove(0);
         let message = key.expr().unwrap_err().to_string();

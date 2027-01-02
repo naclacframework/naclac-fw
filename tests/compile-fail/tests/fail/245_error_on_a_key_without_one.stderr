@@ -1,0 +1,5 @@
+error: Naclac Error: `bump` of `associated_token` can't take an error after `@`; its check returns its own.
+  --> tests/fail/245_error_on_a_key_without_one.rs:23:40
+   |
+23 |         associated_token::bump = 255 @ MyError::Mismatch
+   |                                        ^^^^^^^^^^^^^^^^^

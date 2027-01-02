@@ -263,6 +263,8 @@ pub(crate) struct WrittenKey<'a> {
     pub key: &'static ExtensionKey,
     pub ident: &'a Ident,
     pub value: &'a Expr,
+    /// The `Error` of `key = .. @ Error`.
+    pub error: Option<&'a Expr>,
 }
 
 impl WrittenKey<'_> {
@@ -281,6 +283,22 @@ impl WrittenKey<'_> {
 
     pub(super) fn is_none(&self) -> bool {
         is_none(self.value)
+    }
+
+    /// Returns the error of `call`, the key's check, from the closure it runs in. When the account
+    /// does not match a key that has an error of its own, that one is left in `__own_error`.
+    fn check(&self, call: TokenStream) -> TokenStream {
+        let Some(own) = self.error else {
+            return quote! { #call?; };
+        };
+        quote! {
+            if let ::core::result::Result::Err(__error) = #call {
+                if __error == naclac_lang::prelude::NaclacError::ConstraintTokenExtension {
+                    __own_error = ::core::option::Option::Some(#own.into());
+                }
+                return ::core::result::Result::Err(__error);
+            }
+        }
     }
 
     /// `let <local>: <ty> = <value>;`
@@ -349,6 +367,7 @@ pub(crate) fn written_extensions<'a>(
                 key,
                 ident: &constraint.key,
                 value: &constraint.value,
+                error: constraint.error.as_ref(),
             })
         })
         .collect()
@@ -486,11 +505,18 @@ pub(crate) fn check_tokens(
     }
     let mut bindings = Vec::new();
     let mut calls = Vec::new();
+    let mut map_error = quote! { |e| e.err(#index) };
+    if written.iter().any(|key| key.error.is_some()) {
+        bindings.push(quote! {
+            let mut __own_error = ::core::option::Option::<naclac_lang::prelude::ProgramError>::None;
+        });
+        map_error = quote! { |e| __own_error.unwrap_or_else(|| e.err(#index)) };
+    }
     for key in written {
         let method = format_ident!("{}", key.full_name());
         let ty = match key.key.value {
             Value::Flag => {
-                calls.push(quote! { __extensions.#method()?; });
+                calls.push(key.check(quote! { __extensions.#method() }));
                 continue;
             }
             Value::AccountState => quote! { naclac_lang::prelude::AccountState },
@@ -499,7 +525,7 @@ pub(crate) fn check_tokens(
         };
         bindings.push(key.binding(ty, reference(key.value)));
         let local = key.local();
-        calls.push(quote! { __extensions.#method(#local)?; });
+        calls.push(key.check(quote! { __extensions.#method(#local) }));
     }
     let path = path();
     let check = format_ident!("check_{}", namespace.name);
@@ -509,7 +535,7 @@ pub(crate) fn check_tokens(
             #(#calls)*
             ::core::result::Result::Ok(())
         })
-        .map_err(|e| e.err(#index))?;
+        .map_err(#map_error)?;
     }
 }
 

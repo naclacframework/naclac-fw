@@ -9,7 +9,7 @@ mod validate;
 
 pub(crate) use {
     attrs::{is_reserved_key, relation},
-    keys::{no_keys, not_a_key, read_keys, Key},
+    keys::{no_keys, no_own_error, not_a_key, read_keys, Key},
     validate::has_safety_doc_comment,
 };
 
@@ -132,6 +132,8 @@ pub struct PluginConstraint {
     pub namespace: syn::Path,
     pub key: Ident,
     pub value: syn::Expr,
+    /// The `Error` of `key = .. @ Error`.
+    pub error: Option<syn::Expr>,
 }
 
 #[derive(Clone)]

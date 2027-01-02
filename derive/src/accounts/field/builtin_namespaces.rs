@@ -5,10 +5,12 @@ pub(crate) mod creation;
 pub(crate) mod extensions;
 
 use {
-    crate::accounts::field::parser::{no_keys, not_a_key, Key, ParsedField, PluginConstraint},
+    crate::accounts::field::parser::{
+        no_keys, no_own_error, not_a_key, Key, ParsedField, PluginConstraint,
+    },
     extensions::{is_none, Extension, Target, Value, MINT_EXTENSIONS, TOKEN_EXTENSIONS},
     proc_macro2::{Ident, TokenStream},
-    quote::quote,
+    quote::{format_ident, quote},
 };
 
 pub(crate) struct Namespace {
@@ -62,6 +64,9 @@ pub(crate) struct Check {
     /// Each must describe the same kind of account as this one. When not empty,
     /// a token program written in any namespace is passed to the check.
     pub token_program_from: &'static [&'static str],
+    /// The `NaclacError` the check fails with for each key alone. Only these keys take `@ Error`,
+    /// besides the extension keys.
+    pub errors: &'static [(&'static str, &'static str)],
 }
 
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -175,6 +180,13 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
             together: &[],
             filled: &[],
             token_program_from: &["token", "associated_token"],
+            errors: &[
+                ("mint", "ConstraintTokenMint"),
+                ("authority", "ConstraintTokenAuthority"),
+                ("delegate", "ConstraintTokenDelegate"),
+                ("close_authority", "ConstraintTokenCloseAuthority"),
+                (TOKEN_PROGRAM_KEY, "ProgramIdMismatch"),
+            ],
         },
         create: Some(Create {
             by: CreatedBy::Derive,
@@ -205,6 +217,12 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
             together: &[],
             filled: &[],
             token_program_from: &["mint"],
+            errors: &[
+                ("decimals", "ConstraintMintDecimals"),
+                ("authority", "ConstraintMintAuthority"),
+                ("freeze_authority", "ConstraintMintFreezeAuthority"),
+                (TOKEN_PROGRAM_KEY, "ProgramIdMismatch"),
+            ],
         },
         create: Some(Create {
             by: CreatedBy::Derive,
@@ -252,6 +270,11 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
             ],
             filled: &[&TOKEN_PROGRAM],
             token_program_from: &[],
+            errors: &[
+                ("mint", "ConstraintTokenMint"),
+                ("authority", "ConstraintTokenAuthority"),
+                (TOKEN_PROGRAM_KEY, "ConstraintOwner"),
+            ],
         },
         create: Some(Create {
             by: CreatedBy::Program,
@@ -442,17 +465,77 @@ pub(crate) fn constraint(
     }
     let is_flag = extension.is_some_and(|ext| ext.keys.iter().any(|key| key.value == Value::Flag));
     let name = key.name.clone();
-    let value = if is_flag {
-        key.flag()?;
-        syn::parse_quote!(true)
+    let (value, error) = if is_flag {
+        (syn::parse_quote!(true), key.flag_and_error()?)
     } else {
-        key.expr()?
+        key.expr_and_error()?
     };
+    if let (Some(error), None) = (&error, extension) {
+        if !namespace.check.errors.iter().any(|(key, _)| name == key) {
+            return Err(no_own_error(&name, &path, error));
+        }
+    }
     Ok(PluginConstraint {
         namespace: path,
         key: name,
         value,
+        error,
     })
+}
+
+/// The errors written after `@` on the keys of its own that `namespace` checks, each with the name
+/// of the `NaclacError` it replaces.
+pub(crate) fn own_errors<'a>(
+    constraints: &'a [PluginConstraint],
+    namespace: &Namespace,
+) -> Vec<(Ident, &'a syn::Expr)> {
+    let mut own = Vec::new();
+    for (key, replaced) in namespace.check.errors {
+        let is_program = *key == TOKEN_PROGRAM_KEY;
+        let written = constraints
+            .iter()
+            .filter(|constraint| constraint.key == key)
+            .filter(|constraint| !extensions::is_extension_key(constraint))
+            .find(|constraint| {
+                of(constraint).is_some_and(|source| is_program || source.name == namespace.name)
+            });
+        if let Some(error) = written.and_then(|constraint| constraint.error.as_ref()) {
+            own.push((format_ident!("{replaced}"), error));
+        }
+    }
+    own
+}
+
+/// Rejects an `@ Error` on a key that a field doing `target` never checks.
+pub(crate) fn validate_own_errors(
+    constraints: &[PluginConstraint],
+    target: Target,
+) -> syn::Result<()> {
+    if target == Target::Existing {
+        return Ok(());
+    }
+    for constraint in constraints {
+        let Some(error) = &constraint.error else {
+            continue;
+        };
+        let (key, source) = (&constraint.key, &constraint.namespace.segments[0].ident);
+        let is_checked = NAMESPACES.iter().any(|namespace| {
+            let check = &namespace.check;
+            let is_passed = key == TOKEN_PROGRAM_KEY
+                && check.token_program_from.iter().any(|from| source == from);
+            check.when == CheckWhen::UnlessCreated && (source == namespace.name || is_passed)
+        });
+        if target == Target::New || !is_checked {
+            return Err(syn::Error::new_spanned(
+                error,
+                format!(
+                    "Naclac Error: this field creates its account and never checks `{key}` \
+                     itself, so the error after `@` is never returned. Remove it."
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Rejects a key `namespace` does not define, and a second token program

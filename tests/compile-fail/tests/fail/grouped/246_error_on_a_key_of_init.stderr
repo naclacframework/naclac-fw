@@ -1,0 +1,5 @@
+error: Naclac Error: this field creates its account and never checks `authority` itself, so the error after `@` is never returned. Remove it.
+  --> tests/fail/grouped/246_error_on_a_key_of_init.rs:27:33
+   |
+27 |             authority = payer @ MyError::Mismatch
+   |                                 ^^^^^^^^^^^^^^^^^

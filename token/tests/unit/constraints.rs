@@ -175,7 +175,7 @@ fn a_mint_constraint_rejects_each_mismatch_with_its_own_error() {
     assert!(mint_check(&mint, authority) == Err(NaclacError::ConstraintMintAuthority));
 
     let freeze = mint::Args::default().freeze_authority(Some(key(3)));
-    assert!(mint_check(&mint, freeze) == Err(NaclacError::Unauthorized));
+    assert!(mint_check(&mint, freeze) == Err(NaclacError::ConstraintMintFreezeAuthority));
 
     let foreign = account(key(9), key(3), &mint_data(key(1), 6));
     let error = mint_check(&foreign, mint::Args::default());

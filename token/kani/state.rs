@@ -161,10 +161,10 @@ fn prove_mint_checks_never_panic() {
     let expected: Address = Address::new_from_array(kani::any());
     let expected_decimals: u8 = kani::any();
     let _ = Mint::check_decimals(&data[..len], expected_decimals);
-    let _ = Mint::check_authority(&data[..len], &expected);
-    let _ = Mint::check_freeze_authority(&data[..len], &expected);
-    let _ = Mint::check_no_authority(&data[..len]);
-    let _ = Mint::check_no_freeze_authority(&data[..len]);
+    let _ = Mint::check_authority(&data[..len], None);
+    let _ = Mint::check_authority(&data[..len], Some(&expected));
+    let _ = Mint::check_freeze_authority(&data[..len], None);
+    let _ = Mint::check_freeze_authority(&data[..len], Some(&expected));
 }
 
 /// Proves `TokenAccount::check_mint` succeeds iff bytes `0..32` equal `expected`.
@@ -202,10 +202,11 @@ fn prove_check_token_roles_correctness() {
 
 /// Proves the checks for a mint without authorities succeed iff the option is unset.
 #[kani::proof]
-fn prove_check_no_mint_authorities_correctness() {
+fn prove_check_mint_without_authorities_correctness() {
     let data: [u8; 82] = kani::any();
-    assert!(Mint::check_no_authority(&data).is_ok() == (data[0..4] == [0u8; 4]));
-    assert!(Mint::check_no_freeze_authority(&data).is_ok() == (data[46..50] == [0u8; 4]));
+    assert!(Mint::check_authority(&data, None).is_ok() == (data[0..4] == [0u8; 4]));
+    let freeze = Mint::check_freeze_authority(&data, None).is_ok();
+    assert!(freeze == (data[46..50] == [0u8; 4]));
 }
 
 /// Proves `Mint::check_decimals` succeeds iff byte `44` equals `expected`.
@@ -222,7 +223,7 @@ fn prove_check_mint_authorities_correctness() {
     let data: [u8; 82] = kani::any();
     let expected: Address = Address::new_from_array(kani::any());
     let mint = data[0..4] == [1u8, 0, 0, 0] && expected.to_bytes() == data[4..36];
-    assert!(Mint::check_authority(&data, &expected).is_ok() == mint);
+    assert!(Mint::check_authority(&data, Some(&expected)).is_ok() == mint);
     let freeze = data[46..50] == [1u8, 0, 0, 0] && expected.to_bytes() == data[50..82];
-    assert!(Mint::check_freeze_authority(&data, &expected).is_ok() == freeze);
+    assert!(Mint::check_freeze_authority(&data, Some(&expected)).is_ok() == freeze);
 }

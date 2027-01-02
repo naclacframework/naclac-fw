@@ -209,6 +209,21 @@ fn a_relation_returns_its_custom_error() {
 }
 
 #[test]
+fn token_and_mint_keys_return_their_custom_errors() {
+    let code = generated_check(
+        "struct S { #[account(mint(decimals = 6 @ MyError::Decimals, pausable = None @ \
+         MyError::Pausable))] rest: Remaining<InterfaceAccount<Mint>> }",
+    );
+    for expected in [
+        "ConstraintMintDecimals => MyError :: Decimals . into ()",
+        "Some (MyError :: Pausable . into ())",
+        "e . err (__slot)",
+    ] {
+        assert!(code.contains(expected), "{expected}\n{code}");
+    }
+}
+
+#[test]
 fn a_relation_target_must_be_a_declared_field() {
     let code = generated_check(
         "struct S { owner: Signer, #[account(authority = someone)] rest: \

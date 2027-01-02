@@ -216,6 +216,32 @@ fn an_existing_mint_is_checked_after_its_own_constraint() {
 }
 
 #[test]
+fn an_extension_key_with_an_error_of_its_own_returns_it() {
+    let code = check_code(
+        "#[account(mint(close_authority = None @ E::Close, pausable = None, \
+         non_transferable @ E::Transferable))] mint: InterfaceAccount<Mint>",
+    );
+    let own = |call: &str, error: &str| {
+        format!(
+            "iflet::core::result::Result::Err(__error)=__extensions.{call}{{\
+             if__error==naclac_lang::prelude::NaclacError::ConstraintTokenExtension{{\
+             __own_error=::core::option::Option::Some({error}.into());}}\
+             return::core::result::Result::Err(__error);}}"
+        )
+    };
+    for expected in [
+        own("close_authority(__ext_close_authority)", "E::Close"),
+        own("non_transferable()", "E::Transferable"),
+        "__extensions.pausable(__ext_pausable)?;".to_string(),
+        ".map_err(|e|__own_error.unwrap_or_else(||e.err(0usize)))?;".to_string(),
+    ] {
+        assert!(code.contains(&expected), "{expected}\n{code}");
+    }
+    let plain = check_code("#[account(mint(pausable = None))] mint: InterfaceAccount<Mint>");
+    assert!(!plain.contains("__own_error"), "{plain}");
+}
+
+#[test]
 fn a_token_account_is_checked_for_its_fixed_owner() {
     let code = check_code("#[account(token(immutable_owner))] vault: Account<TokenAccount>");
     for expected in [

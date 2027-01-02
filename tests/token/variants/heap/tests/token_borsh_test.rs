@@ -606,11 +606,8 @@ fn token_program_constraint_rejects_wrong_owning_program() {
 /// `mint::decimals`/`mint::authority`), and (b) on an existing account
 /// (`check_mint_freeze_authority`, `security.rs`'s raw SPL `Mint` byte-layout
 /// read at `[46..50]`/`[50..82]`). A matching freeze authority is accepted;
-/// a mismatched one is rejected with `NaclacError::ConstraintAddress`; a
-/// mint that never had a freeze authority set at all (the original
-/// `create_mint`'s mint) is rejected with `NaclacError::Unauthorized` —
-/// deliberately distinct error variants, confirmed by reading the codegen
-/// directly rather than assumed.
+/// a mismatched one, and a mint without a freeze authority, are rejected with
+/// `NaclacError::ConstraintMintFreezeAuthority`.
 #[test]
 fn mint_freeze_authority_distinguishes_missing_and_wrong_authority() {
     let provider = setup();
@@ -707,9 +704,9 @@ fn mint_freeze_authority_distinguishes_missing_and_wrong_authority() {
     )
     .send_and_confirm();
     // `CheckMintFreezeAuthority { freeze_authority, mint }` — `mint` is
-    // field index 1; no freeze authority set at all (COption discriminant
-    // absent) emits `Unauthorized` (21) -> 10000 + 1*100 + 21 = 10121.
-    assert_custom_code(missing_authority_result, 10121);
+    // field index 1; no freeze authority at all emits
+    // `ConstraintMintFreezeAuthority` (39) -> 10000 + 1*100 + 39 = 10139.
+    assert_custom_code(missing_authority_result, 10139);
 }
 
 /// `AssociatedTokenCpi::create` — a real CPI to the Associated Token

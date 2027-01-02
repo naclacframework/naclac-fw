@@ -35,7 +35,13 @@ pub(super) fn generate_plugin_checks(
     }
 
     let blocks = groups.iter().map(|(namespace, members)| {
-        plugin_call_tokens(&namespace.to_token_stream(), members, field, all_fields)
+        plugin_call_tokens(
+            &namespace.to_token_stream(),
+            members,
+            &[],
+            field,
+            all_fields,
+        )
     });
     quote! { #(#blocks)* }
 }
@@ -43,9 +49,11 @@ pub(super) fn generate_plugin_checks(
 /// Evaluates `namespace::RULES` at compile time and calls `Constraint::check`
 /// using `<Args as Default>::default()` (qualified so a `default` key cannot
 /// shadow it). Values convert via `ConstraintValue` in written order.
+/// `own_errors` are as in `map_error`.
 pub(crate) fn plugin_call_tokens(
     namespace: &TokenStream,
     members: &[(&Ident, &syn::Expr)],
+    own_errors: &[(Ident, &syn::Expr)],
     field: &ParsedField,
     all_fields: &[ParsedField],
 ) -> TokenStream {
@@ -64,7 +72,27 @@ pub(crate) fn plugin_call_tokens(
         quote! { &#field_ident },
         quote! { #idx },
         args,
+        own_errors,
     )
+}
+
+/// The closure that makes a check's `NaclacError` the instruction's error: the one of `own_errors`
+/// that replaces it, else the framework's for the account at `index`.
+fn map_error(own_errors: &[(Ident, &syn::Expr)], index: &TokenStream) -> TokenStream {
+    if own_errors.is_empty() {
+        return quote! { |e| e.err(#index) };
+    }
+    let arms = own_errors.iter().map(|(replaced, own)| {
+        quote! { naclac_lang::prelude::NaclacError::#replaced => #own.into(), }
+    });
+    quote! {
+        |e| -> naclac_lang::prelude::ProgramError {
+            match e {
+                #(#arms)*
+                e => e.err(#index),
+            }
+        }
+    }
 }
 
 pub(crate) fn constraint_check_tokens(
@@ -74,7 +102,9 @@ pub(crate) fn constraint_check_tokens(
     account: TokenStream,
     index: TokenStream,
     args: TokenStream,
+    own_errors: &[(Ident, &syn::Expr)],
 ) -> TokenStream {
+    let map_error = map_error(own_errors, &index);
     let key_names = members.iter().map(|(key, _)| key.to_string());
     quote! {
         const _: () = #namespace::RULES.check(
@@ -85,7 +115,7 @@ pub(crate) fn constraint_check_tokens(
             #account,
             &#args,
         )
-        .map_err(|e| e.err(#index))?;
+        .map_err(#map_error)?;
     }
 }
 

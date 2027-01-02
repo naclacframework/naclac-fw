@@ -4,6 +4,7 @@ use naclac_lang::prelude::*;
 declare_id!("11111111111111111111111111111111");
 
 pub mod constants;
+pub mod errors;
 pub mod instructions;
 pub mod state;
 
@@ -55,6 +56,10 @@ pub mod token_borsh {
 
     pub fn check_rights(ctx: Context<CheckRights>) -> Result {
         extension_keys::check_rights(ctx)
+    }
+
+    pub fn check_with_own_errors(ctx: Context<CheckWithOwnErrors>) -> Result {
+        extension_keys::check_with_own_errors(ctx)
     }
 
     pub fn create_unchecked(ctx: Context<CreateUnchecked>, id: u64) -> Result {

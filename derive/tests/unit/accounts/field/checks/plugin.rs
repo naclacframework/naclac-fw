@@ -131,6 +131,47 @@ fn token_keys_on_an_existing_account_call_the_token_constraint() {
 }
 
 #[test]
+fn a_key_with_an_error_of_its_own_returns_it() {
+    let error = "naclac_lang::prelude::NaclacError::";
+    let other = "e=>e.err(0usize),";
+    let generated = constraint_code(
+        "#[account(token(mint = mint @ E::Mint, authority = owner), \
+         token::token_program = program @ E::Program)]
+         vault: Account<TokenAccount>,
+         mint: Account<Mint>,
+         owner: Signer,
+         program: Program<Token>",
+    );
+    for arm in [
+        format!("{error}ConstraintTokenMint=>E::Mint.into(),"),
+        format!("{error}ProgramIdMismatch=>E::Program.into(),"),
+        other.to_string(),
+    ] {
+        assert!(generated.contains(&arm), "{arm}\n{generated}");
+    }
+    assert!(
+        !generated.contains("ConstraintTokenAuthority"),
+        "{generated}"
+    );
+
+    let generated = constraint_code(
+        "#[account(associated_token(mint = mint, authority = owner @ E::Owner, \
+         token_program = program @ E::Program))]
+         vault: Account<TokenAccount>,
+         mint: Account<Mint>,
+         owner: Signer,
+         program: Program<Token>",
+    );
+    for arm in [
+        format!("{error}ConstraintTokenAuthority=>E::Owner.into(),"),
+        format!("{error}ConstraintOwner=>E::Program.into(),"),
+        format!("{error}ProgramIdMismatch=>E::Program.into(),"),
+    ] {
+        assert!(generated.contains(&arm), "{arm}\n{generated}");
+    }
+}
+
+#[test]
 fn a_written_none_is_given_its_type() {
     let none = "&::core::option::Option::<naclac_lang::prelude::Address>::None";
     let generated = constraint_code(

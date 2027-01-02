@@ -49,15 +49,11 @@ where
         if let Some(decimals) = args.decimals {
             Mint::check_decimals(data, decimals)?;
         }
-        match &args.authority {
-            Some(Some(authority)) => Mint::check_authority(data, authority)?,
-            Some(None) => Mint::check_no_authority(data)?,
-            None => {}
+        if let Some(authority) = &args.authority {
+            Mint::check_authority(data, authority.as_ref())?;
         }
-        match &args.freeze_authority {
-            Some(Some(authority)) => Mint::check_freeze_authority(data, authority)?,
-            Some(None) => Mint::check_no_freeze_authority(data)?,
-            None => {}
+        if let Some(freeze_authority) = &args.freeze_authority {
+            Mint::check_freeze_authority(data, freeze_authority.as_ref())?;
         }
         // The typed wrappers `ConstraintTarget` allows validated the layout when they loaded.
         if !A::OWNER_VALIDATED {
@@ -88,8 +84,9 @@ where
         args: &Args,
         _signer_seeds: &[CpiSigner<'_, '_>],
     ) -> crate::prelude::Result<()> {
+        let freeze_authority = args.freeze_authority.flatten();
         let (Some(token_program), Some(decimals), Some(Some(authority))) =
-            (args.token_program, args.decimals, &args.authority)
+            (args.token_program, args.decimals, args.authority)
         else {
             return Err(NaclacError::ConstraintAccountIsNone.err(index));
         };
@@ -98,8 +95,8 @@ where
             CpiHandle::new(token_program),
             CpiHandleMut::new(*account),
             decimals,
-            authority,
-            args.freeze_authority.as_ref().and_then(Option::as_ref),
+            &authority,
+            freeze_authority.as_ref(),
         )
     }
 }

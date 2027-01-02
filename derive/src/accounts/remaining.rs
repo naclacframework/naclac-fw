@@ -345,6 +345,7 @@ fn namespace_item_checks(shared: &Shared, field: &RemainingField) -> Vec<TokenSt
             quote! { __item },
             quote! { __slot },
             args,
+            &builtin_namespaces::own_errors(&field.constraints, namespace),
         );
         let extension_call = extensions::check_tokens(
             namespace,

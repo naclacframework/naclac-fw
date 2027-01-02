@@ -112,57 +112,29 @@ impl Mint {
         Ok(())
     }
 
-    /// Checks mint-authority `COption` (`0..4` tag, `4..36` addr); errors if `None` or mismatched.
+    /// Checks the mint authority, where `None` is nobody.
     pub fn check_authority(
         data: &[u8],
-        expected: &Address,
+        expected: Option<&Address>,
     ) -> core::result::Result<(), NaclacError> {
         if data.len() < 82 {
             return Err(NaclacError::AccountDataTooSmall);
         }
-        if data[0..4] != [1u8, 0, 0, 0] {
-            return Err(NaclacError::Unauthorized);
-        }
-        if &Address::new_from_array(bytes_at(data, 4)) != expected {
+        if !coption_address_is(data, 0, expected) {
             return Err(NaclacError::ConstraintMintAuthority);
         }
         Ok(())
     }
 
-    /// Checks that nobody is the mint authority.
-    pub fn check_no_authority(data: &[u8]) -> core::result::Result<(), NaclacError> {
-        if data.len() < 82 {
-            return Err(NaclacError::AccountDataTooSmall);
-        }
-        if !coption_address_is(data, 0, None) {
-            return Err(NaclacError::ConstraintMintAuthority);
-        }
-        Ok(())
-    }
-
-    /// Checks that nobody is the freeze authority.
-    pub fn check_no_freeze_authority(data: &[u8]) -> core::result::Result<(), NaclacError> {
-        if data.len() < 82 {
-            return Err(NaclacError::AccountDataTooSmall);
-        }
-        if !coption_address_is(data, 46, None) {
-            return Err(NaclacError::ConstraintMintFreezeAuthority);
-        }
-        Ok(())
-    }
-
-    /// Checks freeze-authority `COption` (`46..50` tag, `50..82` addr); errors if `None`/mismatch.
+    /// Checks the freeze authority, where `None` is nobody.
     pub fn check_freeze_authority(
         data: &[u8],
-        expected: &Address,
+        expected: Option<&Address>,
     ) -> core::result::Result<(), NaclacError> {
         if data.len() < 82 {
             return Err(NaclacError::AccountDataTooSmall);
         }
-        if data[46..50] != [1u8, 0, 0, 0] {
-            return Err(NaclacError::Unauthorized);
-        }
-        if &Address::new_from_array(bytes_at(data, 50)) != expected {
+        if !coption_address_is(data, 46, expected) {
             return Err(NaclacError::ConstraintMintFreezeAuthority);
         }
         Ok(())

@@ -129,7 +129,8 @@ fn every_key_the_table_uses_is_a_key_of_its_namespace() {
             .trigger
             .iter()
             .copied()
-            .chain(ns.check.together.iter().map(|required| required.key));
+            .chain(ns.check.together.iter().map(|required| required.key))
+            .chain(ns.check.errors.iter().map(|(key, _)| *key));
         let created = ns.create.iter().flat_map(|create| {
             std::iter::once(create.trigger)
                 .chain(create.required.iter().map(|required| required.key))

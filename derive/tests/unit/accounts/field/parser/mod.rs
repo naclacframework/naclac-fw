@@ -432,6 +432,51 @@ fn a_created_account_may_be_required_to_have_nobody_in_an_optional_role() {
 }
 
 #[test]
+fn an_error_is_only_for_a_key_that_can_return_it() {
+    let create = "#[account(init, payer = p, ";
+    let maybe = "#[account(init_if_needed, payer = p, ";
+    for (start, attrs, expected) in [
+        (
+            "#[account(",
+            "associated_token(mint = m, authority = p, bump = 255 @ E::A)",
+            "`bump` of `associated_token` can't take an error",
+        ),
+        (
+            "#[account(",
+            "my::rules::max = 5 @ E::A",
+            "`max` of `my::rules` can't take an error",
+        ),
+        (
+            create,
+            "token(mint = m, authority = p @ E::A)",
+            "never checks `authority`",
+        ),
+        (
+            create,
+            "mint(decimals = 6, authority = p, pausable = p @ E::A)",
+            "never checks `pausable`",
+        ),
+        (
+            maybe,
+            "associated_token(mint = m @ E::A, authority = p)",
+            "never checks `mint`",
+        ),
+    ] {
+        let message = error_of(&format!("{start}{attrs})] a: Account<A>, p: Signer"));
+        assert!(message.contains(expected), "{message}");
+        assert!(message.len() <= 200, "{message}");
+    }
+    for attrs in [
+        "token(mint = m @ E::A, authority = p @ E::B)",
+        "mint(decimals = 6, authority = p, pausable = p @ E::A)",
+        "associated_token(mint = m, authority = p, token_program = t @ E::A)",
+    ] {
+        let fields = format!("{maybe}{attrs})] a: Account<A>, p: Signer");
+        assert!(parse(&fields)[0].parse_error.is_none(), "{attrs}");
+    }
+}
+
+#[test]
 fn only_one_namespace_creates_a_field() {
     let mint = "mint(decimals = 6, authority = p)";
     let token = "token(mint = m, authority = p)";

@@ -16,13 +16,14 @@ use {
         get_mint_authority_pda,
         instructions::{
             build_add_metadata_field, build_check_extended_mint, build_check_fixed_owner_account,
-            build_check_member_mints, build_check_rights, build_create_extended_mint,
-            build_create_fixed_owner_account, build_create_member_mint, build_create_or_check_mint,
-            build_create_unchecked, build_create_unchecked_extended, build_init_mint_authority,
-            AddMetadataFieldAccounts, CheckExtendedMintAccounts, CheckFixedOwnerAccountAccounts,
-            CheckMemberMintsAccounts, CheckRightsAccounts, CreateExtendedMintAccounts,
-            CreateFixedOwnerAccountAccounts, CreateMemberMintAccounts, CreateOrCheckMintAccounts,
-            CreateUncheckedAccounts, CreateUncheckedExtendedAccounts, InitMintAuthorityAccounts,
+            build_check_member_mints, build_check_rights, build_check_with_own_errors,
+            build_create_extended_mint, build_create_fixed_owner_account, build_create_member_mint,
+            build_create_or_check_mint, build_create_unchecked, build_create_unchecked_extended,
+            build_init_mint_authority, AddMetadataFieldAccounts, CheckExtendedMintAccounts,
+            CheckFixedOwnerAccountAccounts, CheckMemberMintsAccounts, CheckRightsAccounts,
+            CheckWithOwnErrorsAccounts, CreateExtendedMintAccounts, CreateFixedOwnerAccountAccounts,
+            CreateMemberMintAccounts, CreateOrCheckMintAccounts, CreateUncheckedAccounts,
+            CreateUncheckedExtendedAccounts, InitMintAuthorityAccounts,
         },
         types::{AddMetadataFieldArgs, CreateExtendedMintArgs, PROGRAM_ID},
     },
@@ -41,11 +42,20 @@ const fn mismatch_at(index: u32) -> u32 {
     10_000 + index * 100 + 44
 }
 
-/// The mint is account 1 and the token account is account 2 of `check_rights`.
+/// The mint is account 1 and the token account is account 2, in `check_rights` and in
+/// `check_with_own_errors`.
 const WRONG_MINT_AUTHORITY: u32 = 10_138;
 const WRONG_FREEZE_AUTHORITY: u32 = 10_139;
+const WRONG_TOKEN_AUTHORITY: u32 = 10_236;
 const WRONG_DELEGATE: u32 = 10_245;
 const WRONG_CLOSE_AUTHORITY: u32 = 10_246;
+
+/// The program's own errors, in the order of `TokenSuiteError`.
+const OWN_WRONG_DECIMALS: u32 = 6000;
+const OWN_WRONG_MINT_AUTHORITY: u32 = 6001;
+const OWN_CLOSABLE_MINT: u32 = 6002;
+const OWN_WRONG_MINT: u32 = 6003;
+const OWN_DELEGATED_ACCOUNT: u32 = 6004;
 
 type Outcome = Result<NaclacTransactionMetadata, NaclacClientError>;
 
@@ -180,6 +190,38 @@ impl Fixture {
                 token_account: unchecked_token_address(id),
                 token_program,
                 system_program: Address::default(),
+            },
+        )
+        .send_and_confirm()
+    }
+
+    fn create_unchecked_extended(&self, id: u64) -> Outcome {
+        build_create_unchecked_extended(
+            &self.provider,
+            PROGRAM_ID,
+            id,
+            CreateUncheckedExtendedAccounts {
+                payer: self.payer,
+                mint: mint_address(id),
+                token_account: unchecked_token_address(id),
+                token_program: TOKEN_2022_PROGRAM_ID,
+                system_program: Address::default(),
+            },
+        )
+        .send_and_confirm()
+    }
+
+    fn check_with_own_errors(&self, mint: Address, token_account: Address) -> Outcome {
+        self.provider
+            .expire_blockhash()
+            .expect("the blockhash should expire");
+        build_check_with_own_errors(
+            &self.provider,
+            PROGRAM_ID,
+            CheckWithOwnErrorsAccounts {
+                authority: self.payer,
+                mint,
+                token_account,
             },
         )
         .send_and_confirm()
@@ -578,22 +620,51 @@ fn a_right_nobody_may_have_is_checked() {
 }
 
 #[test]
+fn a_key_returns_the_error_written_on_it() {
+    let fixture = Fixture::new();
+    let other = Keypair::new().address();
+    for (id, token_program) in [(1, TOKEN_PROGRAM_ID), (2, TOKEN_2022_PROGRAM_ID)] {
+        fixture
+            .create_unchecked(id, token_program)
+            .expect("both accounts should be created");
+        let (mint, token_account) = (mint_address(id), unchecked_token_address(id));
+        let check = || fixture.check_with_own_errors(mint, token_account);
+        check().expect("both accounts match every key");
+
+        fixture.edit_token_account(&token_account, |tokens| {
+            tokens.delegate = Some(other).into();
+        });
+        assert_custom_code(check(), OWN_DELEGATED_ACCOUNT);
+
+        fixture.edit_token_account(&token_account, |tokens| tokens.owner = other);
+        assert_custom_code(check(), WRONG_TOKEN_AUTHORITY);
+
+        fixture.edit_token_account(&token_account, |tokens| tokens.mint = other);
+        assert_custom_code(check(), OWN_WRONG_MINT);
+
+        fixture.edit_mint(&mint, |mint| mint.freeze_authority = Some(other).into());
+        assert_custom_code(check(), WRONG_FREEZE_AUTHORITY);
+
+        fixture.edit_mint(&mint, |mint| mint.mint_authority = None::<Address>.into());
+        assert_custom_code(check(), OWN_WRONG_MINT_AUTHORITY);
+
+        fixture.edit_mint(&mint, |mint| mint.decimals = 9);
+        assert_custom_code(check(), OWN_WRONG_DECIMALS);
+    }
+
+    fixture
+        .create_unchecked_extended(3)
+        .expect("both accounts should be created");
+    let closable = fixture.check_with_own_errors(mint_address(3), unchecked_token_address(3));
+    assert_custom_code(closable, OWN_CLOSABLE_MINT);
+}
+
+#[test]
 fn init_unchecked_creates_the_written_extensions() {
     let fixture = Fixture::new();
-    build_create_unchecked_extended(
-        &fixture.provider,
-        PROGRAM_ID,
-        1,
-        CreateUncheckedExtendedAccounts {
-            payer: fixture.payer,
-            mint: mint_address(1),
-            token_account: unchecked_token_address(1),
-            token_program: TOKEN_2022_PROGRAM_ID,
-            system_program: Address::default(),
-        },
-    )
-    .send_and_confirm()
-    .expect("both accounts should be created");
+    fixture
+        .create_unchecked_extended(1)
+        .expect("both accounts should be created");
     let data = fixture.rent_paid_data(&mint_address(1));
     let mint = StateWithExtensions::<state::Mint>::unpack(&data);
     let mint = mint.expect("the official reader should accept the mint");

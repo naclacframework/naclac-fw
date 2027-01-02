@@ -273,6 +273,7 @@ pub(super) fn finish(
     }
     builtin_namespaces::validate_created(&plugin_constraints, target)?;
     extensions::validate(&plugin_constraints, target)?;
+    builtin_namespaces::validate_own_errors(&plugin_constraints, target)?;
     let realloc_space_variant = match (realloc_space, realloc_any_of) {
         (Some(_), Some(_)) => {
             return Err(syn::Error::new_spanned(

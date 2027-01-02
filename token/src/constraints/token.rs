@@ -74,7 +74,7 @@ where
 {
     #[inline(always)]
     unsafe fn space(args: &Args) -> core::result::Result<usize, NaclacError> {
-        let Some(mint) = &args.mint else {
+        let Some(mint) = args.mint else {
             return Err(NaclacError::ConstraintAccountIsNone);
         };
         // SAFETY: the caller guarantees that nothing can write to the mint's data.
@@ -94,7 +94,7 @@ where
         _signer_seeds: &[CpiSigner<'_, '_>],
     ) -> crate::prelude::Result<()> {
         let (Some(token_program), Some(mint), Some(authority)) =
-            (args.token_program, args.mint, &args.authority)
+            (args.token_program, args.mint, args.authority)
         else {
             return Err(NaclacError::ConstraintAccountIsNone.err(index));
         };
@@ -103,7 +103,7 @@ where
             CpiHandle::new(token_program),
             CpiHandleMut::new(*account),
             CpiHandle::new(mint),
-            authority,
+            &authority,
         )
     }
 }

@@ -11,7 +11,15 @@ pub struct Foo {
 
     pub mint: Account<Mint>,
 
-    #[account(init_if_needed, payer = payer, seeds = [b"vault"], bump, token::mint = mint, token::authority = payer, token::delegate = payer)]
+    #[account(
+        init_if_needed,
+        payer = payer,
+        seeds = [b"vault"],
+        bump,
+        token::mint = mint,
+        token::authority = payer,
+        token::delegate = payer
+    )]
     pub vault: Account<TokenAccount>,
 
     pub token_program: Program<Token>,

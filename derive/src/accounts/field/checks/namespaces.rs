@@ -83,7 +83,8 @@ pub(super) fn namespace_checks(
         let mut members = written;
         members.extend(filled_values.iter().map(|(key, value)| (key, value)));
         let path = builtin_namespaces::path_tokens(namespace);
-        let call = plugin_call_tokens(&path, &members, field, all_fields);
+        let own_errors = builtin_namespaces::own_errors(&field.plugin_constraints, namespace);
+        let call = plugin_call_tokens(&path, &members, &own_errors, field, all_fields);
         let (field_ident, idx) = (&field.ident, field.index);
         let extension_call = extensions::check_tokens(
             namespace,

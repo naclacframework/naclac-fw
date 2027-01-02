@@ -12,19 +12,23 @@ use syn::{
 pub(crate) struct Key {
     pub(crate) namespace: Option<Path>,
     pub(crate) name: Ident,
-    value: Option<Value>,
-}
-
-/// `= expr`, or `= expr @ error`.
-struct Value {
-    equals: Token![=],
-    expr: Expr,
+    value: Option<(Token![=], Expr)>,
+    /// The error its check returns, written after the value or the name.
     error: Option<(Token![@], Expr)>,
 }
 
 const EXPECTED_COMMA: &str = "expected `,`";
 
 impl Key {
+    fn new(namespace: Option<Path>, name: Ident) -> Self {
+        Key {
+            namespace,
+            name,
+            value: None,
+            error: None,
+        }
+    }
+
     /// Whether this is the key `name` outside any namespace.
     pub(crate) fn is(&self, name: &str) -> bool {
         self.namespace.is_none() && self.name == name
@@ -36,32 +40,44 @@ impl Key {
 
     /// The key's value and the error after its `@`, those that are written.
     pub(crate) fn exprs(&self) -> impl Iterator<Item = &Expr> {
-        self.value.iter().flat_map(|value| {
-            let error = value.error.as_ref().map(|(_, error)| error);
-            core::iter::once(&value.expr).chain(error)
-        })
+        let value = self.value.iter().map(|(_, value)| value);
+        value.chain(self.error.iter().map(|(_, error)| error))
     }
 
-    /// Checks that the key has no value.
+    /// Checks that the key has no value and no `@ Error`.
     pub(crate) fn flag(self) -> syn::Result<()> {
+        self.without_error()?.flag_and_error().map(|_| ())
+    }
+
+    /// The `@ Error` of a key that has no value.
+    pub(crate) fn flag_and_error(self) -> syn::Result<Option<Expr>> {
         match self.value {
-            Some(value) => Err(Error::new_spanned(value.equals, EXPECTED_COMMA)),
-            None => Ok(()),
+            Some((equals, _)) => Err(Error::new_spanned(equals, EXPECTED_COMMA)),
+            None => Ok(self.error.map(|(_, error)| error)),
         }
     }
 
     /// The value of a key that takes no `@ Error`.
     pub(crate) fn expr(self) -> syn::Result<Expr> {
-        let value = self.required_value()?;
-        match value.error {
-            Some((at, _)) => Err(Error::new_spanned(at, EXPECTED_COMMA)),
-            None => Ok(value.expr),
-        }
+        let (value, _) = self.without_error()?.expr_and_error()?;
+        Ok(value)
     }
 
     pub(crate) fn expr_and_error(self) -> syn::Result<(Expr, Option<Expr>)> {
-        let value = self.required_value()?;
-        Ok((value.expr, value.error.map(|(_, error)| error)))
+        match self.value {
+            Some((_, value)) => Ok((value, self.error.map(|(_, error)| error))),
+            None => {
+                let message = format!("Naclac Error: {} needs a value.", self.described());
+                Err(Error::new_spanned(&self.name, message))
+            }
+        }
+    }
+
+    fn without_error(self) -> syn::Result<Self> {
+        match &self.error {
+            Some((at, _)) => Err(Error::new_spanned(at, EXPECTED_COMMA)),
+            None => Ok(self),
+        }
     }
 
     /// The value of a key that names a field.
@@ -80,14 +96,6 @@ impl Key {
             Expr::Array(list) => Ok(list),
             other => Err(Error::new_spanned(other, "expected square brackets")),
         }
-    }
-
-    fn required_value(self) -> syn::Result<Value> {
-        let described = self.described();
-        self.value.ok_or_else(|| {
-            let message = format!("Naclac Error: {described} needs a value.");
-            Error::new_spanned(&self.name, message)
-        })
     }
 
     /// The key as an error names it, which is the same for both styles.
@@ -110,6 +118,18 @@ pub(crate) fn not_a_key(name: &Ident, namespace: &str, valid: &[&str], hint: &st
     Error::new_spanned(
         name,
         format!("Naclac Error: `{name}` is not a key of `{namespace}`. Valid keys: {list}.{hint}"),
+    )
+}
+
+/// The error for an `@ Error` on a key whose check can't tell that it was this key that failed.
+pub(crate) fn no_own_error(name: &Ident, namespace: &Path, at: &Expr) -> Error {
+    Error::new_spanned(
+        at,
+        format!(
+            "Naclac Error: `{name}` of `{}` can't take an error after `@`; its check returns its \
+             own.",
+            path_text(namespace)
+        ),
     )
 }
 
@@ -158,8 +178,14 @@ fn read_list(input: ParseStream, namespace: Option<&Path>, keys: &mut Vec<Key>) 
             }
             read_list(&content, Some(&path), keys)?;
         } else {
-            let value = read_value(input)?;
-            add(keys, key_at(path, value)?)?;
+            let mut key = key_at(path)?;
+            if !input.is_empty() && !input.peek(Token![,]) && !input.peek(Token![@]) {
+                key.value = Some((input.parse()?, input.parse()?));
+            }
+            if input.peek(Token![@]) {
+                key.error = Some((input.parse()?, input.parse()?));
+            }
+            add(keys, key)?;
         }
         if !input.is_empty() {
             input.parse::<Token![,]>()?;
@@ -187,24 +213,6 @@ fn read_path(input: ParseStream, namespace: Option<&Path>) -> syn::Result<Path> 
     }
 }
 
-fn read_value(input: ParseStream) -> syn::Result<Option<Value>> {
-    if input.is_empty() || input.peek(Token![,]) {
-        return Ok(None);
-    }
-    let equals = input.parse()?;
-    let expr = input.parse()?;
-    let error = if input.peek(Token![@]) {
-        Some((input.parse()?, input.parse()?))
-    } else {
-        None
-    };
-    Ok(Some(Value {
-        equals,
-        expr,
-        error,
-    }))
-}
-
 /// Reads the parentheses of `unsafe(alias)`, which is one key and not a namespace.
 fn read_unsafe_alias(input: ParseStream, path: &Path) -> syn::Result<Key> {
     let name = path.segments[0].ident.clone();
@@ -218,17 +226,13 @@ fn read_unsafe_alias(input: ParseStream, path: &Path) -> syn::Result<Key> {
     let content;
     parenthesized!(content in input);
     match content.parse::<Ident>() {
-        Ok(alias) if alias == "alias" && content.is_empty() => Ok(Key {
-            namespace: None,
-            name,
-            value: None,
-        }),
+        Ok(alias) if alias == "alias" && content.is_empty() => Ok(Key::new(None, name)),
         _ => Err(rejected),
     }
 }
 
-/// The key whose name is the last word of `path`.
-fn key_at(mut path: Path, value: Option<Value>) -> syn::Result<Key> {
+/// The key whose name is the last word of `path`, with nothing after it.
+fn key_at(mut path: Path) -> syn::Result<Key> {
     let not_a_name = Error::new_spanned(
         &path,
         "Naclac Error: expected a field name for this relation constraint.",
@@ -238,27 +242,16 @@ fn key_at(mut path: Path, value: Option<Value>) -> syn::Result<Key> {
     };
     path.segments.pop_punct();
     if !path.segments.is_empty() {
-        return Ok(Key {
-            namespace: Some(path),
-            name,
-            value,
-        });
+        return Ok(Key::new(Some(path), name));
     }
     if path.leading_colon.is_some() {
         return Err(not_a_name);
     }
     if name == "realloc" {
-        return Ok(Key {
-            name: Ident::new("space", name.span()),
-            namespace: Some(Path::from(name)),
-            value,
-        });
+        let space = Ident::new("space", name.span());
+        return Ok(Key::new(Some(Path::from(name)), space));
     }
-    Ok(Key {
-        namespace: None,
-        name,
-        value,
-    })
+    Ok(Key::new(None, name))
 }
 
 fn add(keys: &mut Vec<Key>, key: Key) -> syn::Result<()> {

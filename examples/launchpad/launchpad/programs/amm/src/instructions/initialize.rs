@@ -7,7 +7,7 @@ use {
         events::PoolInitialized,
         state::pool_state::{LpMintSeeds, PoolState, VaultSeeds},
         math::process_initialize_lp_amount,
-        validation::{is_ascending, require_supported_mint},
+        validation::is_ascending,
     },
     naclac_lang::prelude::*,
 };
@@ -23,10 +23,16 @@ pub struct Initialize {
     #[account(mut)]
     pub payer: Signer,
 
-    #[account(mint(token_program = token_program_a))]
+    #[account(mint(
+        token_program = token_program_a,
+        allowed_extensions = INFORMATIONAL_MINT_EXTENSIONS @ AmmError::UnsupportedMintExtension
+    ))]
     pub token_a_mint: InterfaceAccount<Mint>,
 
-    #[account(mint(token_program = token_program_b))]
+    #[account(mint(
+        token_program = token_program_b,
+        allowed_extensions = INFORMATIONAL_MINT_EXTENSIONS @ AmmError::UnsupportedMintExtension
+    ))]
     pub token_b_mint: InterfaceAccount<Mint>,
 
     #[account(
@@ -128,8 +134,6 @@ pub fn initialize(ctx: Context<Initialize>, id: u64, amount_a: u64, amount_b: u6
         ),
         AmmError::InvalidMint
     );
-    require_supported_mint(&ctx.accounts.token_a_mint)?;
-    require_supported_mint(&ctx.accounts.token_b_mint)?;
 
     let pool = &mut ctx.accounts.pool_state;
     pool.id = id;

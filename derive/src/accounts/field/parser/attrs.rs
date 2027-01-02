@@ -3,7 +3,7 @@
 
 use {
     super::{
-        keys::{no_keys, not_a_key, read_keys, Key},
+        keys::{no_keys, no_own_error, not_a_key, read_keys, Key},
         PdaBump, PdaSeeds, PluginConstraint, RelationConfig,
     },
     crate::accounts::field::builtin_namespaces,
@@ -213,10 +213,16 @@ impl RawAttrs {
             }
             _ => {}
         }
+        let name = key.name.clone();
+        let (value, error) = key.expr_and_error()?;
+        if let Some(error) = error {
+            return Err(no_own_error(&name, &namespace, &error));
+        }
         self.plugin_constraints.push(PluginConstraint {
             namespace,
-            key: key.name.clone(),
-            value: key.expr()?,
+            key: name,
+            value,
+            error: None,
         });
         Ok(())
     }

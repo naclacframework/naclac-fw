@@ -5,9 +5,8 @@ use naclac_lang::prelude::*;
 // `field.init_config.is_none()`), reading the raw SPL `Mint` layout
 // directly: bytes `[46..50]` are the freeze-authority `COption`
 // discriminant (`[1, 0, 0, 0]` = Some), bytes `[50..82]` are the freeze
-// authority pubkey if present. No freeze authority set at all ->
-// `NaclacError::Unauthorized`; a freeze authority set but not matching the
-// expected one -> `NaclacError::ConstraintMintFreezeAuthority`.
+// authority pubkey if present. No freeze authority, or another one than
+// expected -> `NaclacError::ConstraintMintFreezeAuthority`.
 #[derive(Accounts)]
 pub struct CheckMintFreezeAuthority {
     /// SAFETY: only used as an address to compare the mint's freeze

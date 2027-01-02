@@ -284,47 +284,33 @@ fn the_optional_token_account_roles_are_compared_or_must_be_empty() {
 }
 
 #[test]
-fn a_mint_can_be_required_to_have_no_authorities() {
-    let data = full_mint();
-    let mut unset = data.clone();
-    unset[0] = 0;
-    unset[46] = 0;
-    let wrong_authority = Err(NaclacError::ConstraintMintAuthority);
-    let wrong_freeze = Err(NaclacError::ConstraintMintFreezeAuthority);
-    let too_small = Err(NaclacError::AccountDataTooSmall);
-    assert!(Mint::check_no_authority(&unset) == Ok(()));
-    assert!(Mint::check_no_authority(&data) == wrong_authority);
-    assert!(Mint::check_no_authority(&unset[..81]) == too_small);
-    assert!(Mint::check_no_freeze_authority(&unset) == Ok(()));
-    assert!(Mint::check_no_freeze_authority(&data) == wrong_freeze);
-    assert!(Mint::check_no_freeze_authority(&unset[..81]) == too_small);
-}
-
-#[test]
 fn the_mint_checks_compare_the_mint_fields() {
     let data = full_mint();
     let wrong_decimals = Err(NaclacError::ConstraintMintDecimals);
     let wrong_authority = Err(NaclacError::ConstraintMintAuthority);
     let wrong_freeze = Err(NaclacError::ConstraintMintFreezeAuthority);
-    let unset_authority = Err(NaclacError::Unauthorized);
     let too_small = Err(NaclacError::AccountDataTooSmall);
     assert!(Mint::check_decimals(&data, 9) == Ok(()));
     assert!(Mint::check_decimals(&data, 6) == wrong_decimals);
-    assert!(Mint::check_authority(&data, &key(1)) == Ok(()));
-    assert!(Mint::check_authority(&data, &key(2)) == wrong_authority);
-    assert!(Mint::check_freeze_authority(&data, &key(2)) == Ok(()));
-    assert!(Mint::check_freeze_authority(&data, &key(1)) == wrong_freeze);
+    assert!(Mint::check_authority(&data, Some(&key(1))) == Ok(()));
+    assert!(Mint::check_authority(&data, Some(&key(2))) == wrong_authority);
+    assert!(Mint::check_authority(&data, None) == wrong_authority);
+    assert!(Mint::check_freeze_authority(&data, Some(&key(2))) == Ok(()));
+    assert!(Mint::check_freeze_authority(&data, Some(&key(1))) == wrong_freeze);
+    assert!(Mint::check_freeze_authority(&data, None) == wrong_freeze);
 
     let mut unset = data.clone();
     unset[0] = 0;
     unset[46] = 0;
-    assert!(Mint::check_authority(&unset, &key(1)) == unset_authority);
-    assert!(Mint::check_freeze_authority(&unset, &key(2)) == unset_authority);
+    assert!(Mint::check_authority(&unset, None) == Ok(()));
+    assert!(Mint::check_authority(&unset, Some(&key(1))) == wrong_authority);
+    assert!(Mint::check_freeze_authority(&unset, None) == Ok(()));
+    assert!(Mint::check_freeze_authority(&unset, Some(&key(2))) == wrong_freeze);
 
     let short = &data[..81];
     assert!(Mint::check_decimals(short, 9) == too_small);
-    assert!(Mint::check_authority(short, &key(1)) == too_small);
-    assert!(Mint::check_freeze_authority(short, &key(2)) == too_small);
+    assert!(Mint::check_authority(short, Some(&key(1))) == too_small);
+    assert!(Mint::check_freeze_authority(short, Some(&key(2))) == too_small);
 }
 
 #[test]

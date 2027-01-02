@@ -25,7 +25,8 @@ fn value_text(key: &Key) -> String {
     if exprs.is_empty() {
         String::new()
     } else {
-        format!(" = {}", exprs.join(" @ "))
+        let start = if key.has_value() { "=" } else { "@" };
+        format!(" {start} {}", exprs.join(" @ "))
     }
 }
 

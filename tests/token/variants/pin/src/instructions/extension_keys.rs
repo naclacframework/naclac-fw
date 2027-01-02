@@ -5,6 +5,7 @@
 use {
     crate::{
         constants::{SEED_MINT, SEED_MINT_AUTHORITY},
+        errors::TokenSuiteError,
         state::MintAuthority,
     },
     naclac_lang::prelude::*,
@@ -287,6 +288,33 @@ pub struct CheckRights {
 }
 
 pub fn check_rights(_ctx: Context<CheckRights>) -> Result {
+    Ok(())
+}
+
+/// Keys with an error of the program's own beside keys without one.
+#[derive(Accounts)]
+pub struct CheckWithOwnErrors {
+    /// SAFETY: only its address is used, in the checks of the other accounts.
+    pub authority: UncheckedAccount,
+
+    #[account(mint(
+        decimals = 6 @ TokenSuiteError::WrongDecimals,
+        authority = authority @ TokenSuiteError::WrongMintAuthority,
+        freeze_authority = None,
+        permanent_delegate = None,
+        close_authority = None @ TokenSuiteError::ClosableMint
+    ))]
+    pub mint: InterfaceAccount<Mint>,
+
+    #[account(token(
+        mint = mint @ TokenSuiteError::WrongMint,
+        authority = authority,
+        delegate = None @ TokenSuiteError::DelegatedAccount
+    ))]
+    pub token_account: InterfaceAccount<TokenAccount>,
+}
+
+pub fn check_with_own_errors(_ctx: Context<CheckWithOwnErrors>) -> Result {
     Ok(())
 }
 
