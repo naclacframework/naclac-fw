@@ -131,6 +131,25 @@ fn token_keys_on_an_existing_account_call_the_token_constraint() {
 }
 
 #[test]
+fn a_written_none_is_given_its_type() {
+    let none = "&::core::option::Option::<naclac_lang::prelude::Address>::None";
+    let generated = constraint_code(
+        "#[account(token(mint = mint, delegate = None, close_authority = owner))]
+         vault: Account<TokenAccount>,
+         mint: Account<Mint>,
+         owner: Signer",
+    );
+    assert!(sets(&generated, "delegate", none), "{generated}");
+    assert!(sets(&generated, "close_authority", "&owner"), "{generated}");
+
+    let generated = constraint_code(
+        "#[account(mint(authority = None, freeze_authority = None))] mint: Account<Mint>",
+    );
+    assert!(sets(&generated, "authority", none), "{generated}");
+    assert!(sets(&generated, "freeze_authority", none), "{generated}");
+}
+
+#[test]
 fn mint_keys_on_an_existing_mint_call_the_mint_constraint() {
     let generated = constraint_code(
         "#[account(mint::decimals = 6, mint::authority = owner, mint::freeze_authority = owner)]

@@ -1,6 +1,7 @@
 #![allow(unexpected_cfgs)]
-// Every Token-2022 extension key of `mint` and `token`, on new and on existing accounts. A key
-// takes an account, an address, a constant or `None`, as its value allows.
+// Every Token-2022 extension key of `mint` and `token`, on new and on existing accounts, and the
+// keys of their own that can be `None`. A key takes an account, an address, a constant or `None`,
+// as its value allows.
 use naclac_lang::prelude::*;
 
 declare_id!("11111111111111111111111111111111");
@@ -67,7 +68,13 @@ pub struct Create {
         payer = payer,
         seeds = [b"maybe"],
         bump,
-        mint(decimals = 6, authority = payer, close_authority = payer, pausable = payer)
+        mint(
+            decimals = 6,
+            authority = payer,
+            freeze_authority = None,
+            close_authority = payer,
+            pausable = payer
+        )
     )]
     pub maybe_mint: InterfaceAccount<Mint>,
 
@@ -107,13 +114,24 @@ pub struct Check {
     ))]
     pub mint: InterfaceAccount<Mint>,
 
-    #[account(mint(decimals = 6, scaled_ui_amount(authority = authority)))]
+    #[account(mint(
+        decimals = 6,
+        authority = None,
+        freeze_authority = None,
+        scaled_ui_amount(authority = authority)
+    ))]
     pub scaled_mint: InterfaceAccount<Mint>,
 
-    #[account(token(mint = mint, immutable_owner))]
+    #[account(token(
+        mint = mint,
+        delegate = None,
+        close_authority = authority,
+        immutable_owner
+    ))]
     pub vault: InterfaceAccount<TokenAccount>,
 
     #[account(mint(
+        authority = None,
         allowed_extensions = INFORMATIONAL_MINT_EXTENSIONS,
         metadata(update_authority = None)
     ))]

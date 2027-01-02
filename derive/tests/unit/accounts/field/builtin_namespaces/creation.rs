@@ -74,6 +74,27 @@ fn the_extensions_are_set_up_before_the_mint_in_one_batch() {
 }
 
 #[test]
+fn a_mint_with_extensions_may_have_no_freeze_authority() {
+    for (value, source) in [
+        (
+            "None",
+            "&::core::option::Option::<naclac_lang::prelude::Address>::None",
+        ),
+        ("payer", "&payer"),
+    ] {
+        let code = mint_code(&format!("freeze_authority = {value}, pausable = payer"), "");
+        let binding = format!(
+            "let__freeze_authority:::core::option::Option<{PRELUDE}Address>=\
+             {PRELUDE}ConstraintValue::into_value({source});"
+        );
+        assert_in_order(
+            &code,
+            &[&binding, "freeze_authority:__freeze_authority.as_ref()"],
+        );
+    }
+}
+
+#[test]
 fn metadata_brings_its_pointer_and_the_rent_of_its_text() {
     let code = mint_code(&metadata("payer"), "");
     assert_in_order(

@@ -286,19 +286,25 @@ impl WrittenKey<'_> {
     /// `let <local>: <ty> = <value>;`
     pub(super) fn binding(&self, ty: TokenStream, source: TokenStream) -> TokenStream {
         let local = self.local();
-        let source = if self.is_none() {
-            quote! { &::core::option::Option::<naclac_lang::prelude::Address>::None }
-        } else {
-            source
-        };
+        let source = typed_none_or(self.value, source);
         quote! {
             let #local: #ty = naclac_lang::prelude::ConstraintValue::into_value(#source);
         }
     }
 }
 
-fn is_none(value: &Expr) -> bool {
+pub(super) fn is_none(value: &Expr) -> bool {
     matches!(value, Expr::Path(path) if path.path.is_ident("None"))
+}
+
+/// `source`, the reference to `value`, or a typed `None` when that is what is written: generated
+/// code that converts it to its key's type does not say of what type it is.
+pub(crate) fn typed_none_or(value: &Expr, source: TokenStream) -> TokenStream {
+    if is_none(value) {
+        quote! { &::core::option::Option::<naclac_lang::prelude::Address>::None }
+    } else {
+        source
+    }
 }
 
 /// The extension key a constraint is, if it is one.

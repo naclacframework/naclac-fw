@@ -22,8 +22,10 @@ use {
 #[derive(Default)]
 pub struct Args {
     pub decimals: Option<u8>,
-    pub authority: Option<Address>,
-    pub freeze_authority: Option<Address>,
+    /// `Some(None)` is a mint without a mint authority.
+    pub authority: Option<Option<Address>>,
+    /// `Some(None)` is a mint without a freeze authority.
+    pub freeze_authority: Option<Option<Address>>,
     pub token_program: Option<UncheckedAccount>,
 }
 
@@ -47,11 +49,15 @@ where
         if let Some(decimals) = args.decimals {
             Mint::check_decimals(data, decimals)?;
         }
-        if let Some(authority) = &args.authority {
-            Mint::check_authority(data, authority)?;
+        match &args.authority {
+            Some(Some(authority)) => Mint::check_authority(data, authority)?,
+            Some(None) => Mint::check_no_authority(data)?,
+            None => {}
         }
-        if let Some(freeze_authority) = &args.freeze_authority {
-            Mint::check_freeze_authority(data, freeze_authority)?;
+        match &args.freeze_authority {
+            Some(Some(authority)) => Mint::check_freeze_authority(data, authority)?,
+            Some(None) => Mint::check_no_freeze_authority(data)?,
+            None => {}
         }
         // The typed wrappers `ConstraintTarget` allows validated the layout when they loaded.
         if !A::OWNER_VALIDATED {
@@ -82,7 +88,7 @@ where
         args: &Args,
         _signer_seeds: &[CpiSigner<'_, '_>],
     ) -> crate::prelude::Result<()> {
-        let (Some(token_program), Some(decimals), Some(authority)) =
+        let (Some(token_program), Some(decimals), Some(Some(authority))) =
             (args.token_program, args.decimals, &args.authority)
         else {
             return Err(NaclacError::ConstraintAccountIsNone.err(index));
@@ -93,7 +99,7 @@ where
             CpiHandleMut::new(*account),
             decimals,
             authority,
-            args.freeze_authority.as_ref(),
+            args.freeze_authority.as_ref().and_then(Option::as_ref),
         )
     }
 }

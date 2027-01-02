@@ -53,6 +53,10 @@ pub mod token_zc {
         extension_keys::check_fixed_owner_account(ctx)
     }
 
+    pub fn check_rights(ctx: Context<CheckRights>) -> Result {
+        extension_keys::check_rights(ctx)
+    }
+
     pub fn create_unchecked(ctx: Context<CreateUnchecked>, id: u64) -> Result {
         extension_keys::create_unchecked(ctx, id)
     }

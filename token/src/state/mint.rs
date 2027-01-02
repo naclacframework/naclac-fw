@@ -1,7 +1,7 @@
 //! The mint layout, its typed readers and its constraint checks.
 
 use {
-    super::{bytes_at, read_coption_address, validate_mint_layout},
+    super::{bytes_at, coption_address_is, read_coption_address, validate_mint_layout},
     crate::{
         prelude::{Address, Discriminator, NaclacError},
         wrappers::TokenInterface,
@@ -125,6 +125,28 @@ impl Mint {
         }
         if &Address::new_from_array(bytes_at(data, 4)) != expected {
             return Err(NaclacError::ConstraintMintAuthority);
+        }
+        Ok(())
+    }
+
+    /// Checks that nobody is the mint authority.
+    pub fn check_no_authority(data: &[u8]) -> core::result::Result<(), NaclacError> {
+        if data.len() < 82 {
+            return Err(NaclacError::AccountDataTooSmall);
+        }
+        if !coption_address_is(data, 0, None) {
+            return Err(NaclacError::ConstraintMintAuthority);
+        }
+        Ok(())
+    }
+
+    /// Checks that nobody is the freeze authority.
+    pub fn check_no_freeze_authority(data: &[u8]) -> core::result::Result<(), NaclacError> {
+        if data.len() < 82 {
+            return Err(NaclacError::AccountDataTooSmall);
+        }
+        if !coption_address_is(data, 46, None) {
+            return Err(NaclacError::ConstraintMintFreezeAuthority);
         }
         Ok(())
     }

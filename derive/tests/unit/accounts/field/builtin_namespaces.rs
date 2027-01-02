@@ -134,6 +134,7 @@ fn every_key_the_table_uses_is_a_key_of_its_namespace() {
             std::iter::once(create.trigger)
                 .chain(create.required.iter().map(|required| required.key))
                 .chain(create.forbidden.iter().map(|forbidden| forbidden.key))
+                .chain(create.only_existing.iter().copied())
         });
         for key in used.chain(created) {
             assert!(ns.keys.contains(&key), "`{}::{key}`", ns.name);

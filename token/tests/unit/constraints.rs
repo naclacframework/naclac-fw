@@ -160,7 +160,7 @@ fn naming_only_the_token_program_still_needs_a_token_account() {
 fn a_mint_constraint_accepts_a_matching_mint() {
     let args = mint::Args::default()
         .decimals(6)
-        .authority(key(1))
+        .authority(Some(key(1)))
         .token_program(program(TOKEN_PROGRAM_ID));
     assert!(mint_check(&mint_account(key(9)), args) == Ok(()));
 }
@@ -171,15 +171,56 @@ fn a_mint_constraint_rejects_each_mismatch_with_its_own_error() {
     let decimals = mint::Args::default().decimals(9);
     assert!(mint_check(&mint, decimals) == Err(NaclacError::ConstraintMintDecimals));
 
-    let authority = mint::Args::default().authority(key(3));
+    let authority = mint::Args::default().authority(Some(key(3)));
     assert!(mint_check(&mint, authority) == Err(NaclacError::ConstraintMintAuthority));
 
-    let freeze = mint::Args::default().freeze_authority(key(3));
+    let freeze = mint::Args::default().freeze_authority(Some(key(3)));
     assert!(mint_check(&mint, freeze) == Err(NaclacError::Unauthorized));
 
     let foreign = account(key(9), key(3), &mint_data(key(1), 6));
     let error = mint_check(&foreign, mint::Args::default());
     assert!(error == Err(NaclacError::ConstraintOwner));
+}
+
+#[test]
+fn a_mint_constraint_can_require_that_nobody_has_an_authority() {
+    let nobody = || mint::Args::default().authority(None).freeze_authority(None);
+    let mut data = mint_data(key(1), 6);
+    let with_authority = account(key(9), TOKEN_PROGRAM_ID, &data);
+    let wrong_authority = Err(NaclacError::ConstraintMintAuthority);
+    assert!(mint_check(&with_authority, nobody()) == wrong_authority);
+
+    data[0] = 0;
+    let fixed = account(key(9), TOKEN_PROGRAM_ID, &data);
+    assert!(mint_check(&fixed, nobody()) == Ok(()));
+
+    data[46] = 1;
+    let freezable = account(key(9), TOKEN_PROGRAM_ID, &data);
+    let wrong_freeze = Err(NaclacError::ConstraintMintFreezeAuthority);
+    assert!(mint_check(&freezable, nobody()) == wrong_freeze);
+}
+
+#[test]
+fn a_token_constraint_checks_who_else_can_spend_from_or_close_the_account() {
+    let nobody = || token::Args::default().delegate(None).close_authority(None);
+    let mut data = token_account_data(key(1), key(2), 5);
+    let plain = account(key(8), TOKEN_PROGRAM_ID, &data);
+    assert!(token_check(&plain, nobody()) == Ok(()));
+
+    data[72] = 1;
+    data[76..108].copy_from_slice(&key(3).to_bytes());
+    let delegated = account(key(8), TOKEN_PROGRAM_ID, &data);
+    let wrong_delegate = Err(NaclacError::ConstraintTokenDelegate);
+    assert!(token_check(&delegated, nobody()) == wrong_delegate);
+
+    data[129] = 1;
+    data[133..165].copy_from_slice(&key(4).to_bytes());
+    let both = account(key(8), TOKEN_PROGRAM_ID, &data);
+    let args = token::Args::default().delegate(Some(key(3)));
+    let wrong_closer = Err(NaclacError::ConstraintTokenCloseAuthority);
+    assert!(token_check(&both, args.close_authority(None)) == wrong_closer);
+    let args = token::Args::default().delegate(Some(key(3)));
+    assert!(token_check(&both, args.close_authority(Some(key(4)))) == Ok(()));
 }
 
 #[test]
@@ -194,7 +235,7 @@ fn a_mint_constraint_rejects_an_uninitialized_mint() {
     let mut data = mint_data(key(1), 6);
     data[45] = 0;
     let uninitialized = account(key(9), TOKEN_PROGRAM_ID, &data);
-    let args = mint::Args::default().decimals(6).authority(key(1));
+    let args = mint::Args::default().decimals(6).authority(Some(key(1)));
     assert!(mint_check(&uninitialized, args).is_err());
 }
 
@@ -265,11 +306,18 @@ fn init_needs_every_value_the_instruction_takes() {
     let initialize = <MintRules as AccountConstraintInit<UncheckedAccount>>::initialize;
     let args = mint::Args::default()
         .decimals(6)
-        .authority(key(1))
+        .authority(Some(key(1)))
         .token_program(legacy);
     assert!(initialize(&account, 2, &args, &[]) == Ok(()));
-    let args = mint::Args::default().decimals(6).authority(key(1));
-    assert!(initialize(&account, 2, &args, &[]) == missing);
+    for authority in [Some(key(1)), None] {
+        let args = mint::Args::default().decimals(6).authority(authority);
+        assert!(initialize(&account, 2, &args, &[]) == missing);
+    }
+    let nobody = mint::Args::default()
+        .decimals(6)
+        .authority(None)
+        .token_program(legacy);
+    assert!(initialize(&account, 2, &nobody, &[]) == missing);
 }
 
 fn creation(idempotent: bool) -> ConstraintCreation<'static> {

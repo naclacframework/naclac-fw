@@ -6,7 +6,7 @@ pub(crate) mod extensions;
 
 use {
     crate::accounts::field::parser::{no_keys, not_a_key, Key, ParsedField, PluginConstraint},
-    extensions::{Extension, Value, MINT_EXTENSIONS, TOKEN_EXTENSIONS},
+    extensions::{is_none, Extension, Target, Value, MINT_EXTENSIONS, TOKEN_EXTENSIONS},
     proc_macro2::{Ident, TokenStream},
     quote::quote,
 };
@@ -80,6 +80,8 @@ pub(crate) struct Create {
     /// Checked in order; the first one missing is a compile error.
     pub required: &'static [Required],
     pub filled: &'static [&'static Filled],
+    /// Keys that only an account already in use can have an address for.
+    pub only_existing: &'static [&'static str],
     /// Keys forbidden on creation; `{field}` is replaced by the field name.
     pub forbidden: &'static [Required],
     /// `Some(msg)`: `extra_accounts` allowed on `init_if_needed` only; else `msg`.
@@ -155,7 +157,13 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
     Namespace {
         name: "token",
         path: "naclac_lang::token_constraints::token",
-        keys: &["mint", "authority", "token_program"],
+        keys: &[
+            "mint",
+            "authority",
+            "delegate",
+            "close_authority",
+            "token_program",
+        ],
         key_hint: TOKEN_PROGRAM_HINT,
         extensions: TOKEN_EXTENSIONS,
         extensions_hint: " An extension's key works too: `immutable_owner`.",
@@ -163,7 +171,7 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
         idl_pda: None,
         check: Check {
             when: CheckWhen::UnlessCreated,
-            trigger: &["mint", "authority"],
+            trigger: &["mint", "authority", "delegate", "close_authority"],
             together: &[],
             filled: &[],
             token_program_from: &["token", "associated_token"],
@@ -176,6 +184,7 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
                 message: "Naclac Error: `token` needs `authority` next to `mint`.",
             }],
             filled: &[&TOKEN_PROGRAM],
+            only_existing: &["delegate", "close_authority"],
             forbidden: &[],
             extra_accounts: None,
             rejects_init_unchecked: None,
@@ -205,6 +214,7 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
                 message: "Naclac Error: `mint` needs `authority` next to `decimals`.",
             }],
             filled: &[&TOKEN_PROGRAM],
+            only_existing: &[],
             forbidden: &[],
             extra_accounts: None,
             rejects_init_unchecked: None,
@@ -251,6 +261,7 @@ pub(crate) const NAMESPACES: &[Namespace] = &[
                 message: ATA_AUTHORITY_MISSING,
             }],
             filled: &[&TOKEN_PROGRAM, &ASSOCIATED_TOKEN_PROGRAM],
+            only_existing: &[],
             forbidden: &[Required {
                 key: "bump",
                 message: "Naclac Error: `bump` of `associated_token` on `{field}` is never read: \
@@ -521,6 +532,60 @@ pub(crate) fn creating_key_error(constraints: &[PluginConstraint]) -> Option<Str
             namespace.name, create.trigger
         ))
     })
+}
+
+/// Rejects values of the namespaces' own keys that the account of a field doing `target` can't
+/// have when it is new.
+pub(crate) fn validate_created(
+    constraints: &[PluginConstraint],
+    target: Target,
+) -> syn::Result<()> {
+    if target == Target::Existing {
+        return Ok(());
+    }
+    for constraint in constraints {
+        let (key, value) = (&constraint.key, &constraint.value);
+        let created_by = of(constraint).filter(|_| !extensions::is_extension_key(constraint));
+        let Some(Namespace {
+            name,
+            create: Some(create),
+            ..
+        }) = created_by
+        else {
+            continue;
+        };
+        if is_none(value) && create.required.iter().any(|required| key == required.key) {
+            return Err(syn::Error::new_spanned(
+                value,
+                format!(
+                    "Naclac Error: `{key}` of `{name}` can't be `None` on a field that creates its \
+                     account: a new one needs an address."
+                ),
+            ));
+        }
+        if !create.only_existing.iter().any(|only| key == only) {
+            continue;
+        }
+        if target == Target::New {
+            return Err(syn::Error::new_spanned(
+                key,
+                format!(
+                    "Naclac Error: `{key}` of `{name}` checks an account that already exists, and \
+                     this field creates a new one. Remove it."
+                ),
+            ));
+        }
+        if !is_none(value) {
+            return Err(syn::Error::new_spanned(
+                value,
+                format!(
+                    "Naclac Error: a new account has no `{key}`, so with `init_if_needed` the \
+                     `{key}` of `{name}` can only be `None`."
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The error for `init_unchecked` on a field a namespace creates that does

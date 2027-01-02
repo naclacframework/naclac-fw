@@ -47,11 +47,13 @@ pub enum NaclacError {
     AccountNotSaved = 42,
     CpiDataTooLarge = 43,
     ConstraintTokenExtension = 44,
+    ConstraintTokenDelegate = 45,
+    ConstraintTokenCloseAuthority = 46,
 }
 
 impl NaclacError {
     /// Every framework error, in code order.
-    pub const ALL: [NaclacError; 42] = [
+    pub const ALL: [NaclacError; 44] = [
         NaclacError::ConstraintMut,
         NaclacError::ConstraintSigner,
         NaclacError::ConstraintAddress,
@@ -94,6 +96,8 @@ impl NaclacError {
         NaclacError::AccountNotSaved,
         NaclacError::CpiDataTooLarge,
         NaclacError::ConstraintTokenExtension,
+        NaclacError::ConstraintTokenDelegate,
+        NaclacError::ConstraintTokenCloseAuthority,
     ];
 
     pub fn description(&self) -> &'static str {
@@ -162,6 +166,8 @@ impl NaclacError {
                 "CPI data is longer than 3072 bytes, or batch metadata text than 235 bytes"
             }
             NaclacError::ConstraintTokenExtension => "Mint or token account extension mismatch",
+            NaclacError::ConstraintTokenDelegate => "Token account delegate mismatch",
+            NaclacError::ConstraintTokenCloseAuthority => "Token account close authority mismatch",
         }
     }
 }
@@ -221,6 +227,8 @@ pub fn decode_custom_error(code: u32) -> Option<(NaclacError, usize)> {
         42 => NaclacError::AccountNotSaved,
         43 => NaclacError::CpiDataTooLarge,
         44 => NaclacError::ConstraintTokenExtension,
+        45 => NaclacError::ConstraintTokenDelegate,
+        46 => NaclacError::ConstraintTokenCloseAuthority,
         _ => return None,
     };
     Some((error, index))
@@ -428,6 +436,8 @@ mod table_parity_tests {
             AccountNotSaved,
             CpiDataTooLarge,
             ConstraintTokenExtension,
+            ConstraintTokenDelegate,
+            ConstraintTokenCloseAuthority,
         );
     }
 

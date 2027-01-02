@@ -1,0 +1,5 @@
+error: Naclac Error: `authority` of `mint` can't be `None` on a field that creates its account: a new one needs an address.
+  --> tests/fail/242_new_mint_without_authority.rs:12:99
+   |
+12 |     #[account(init, payer = payer, seeds = [b"mint"], bump, mint::decimals = 6, mint::authority = None)]
+   |                                                                                                   ^^^^

@@ -3,7 +3,10 @@
 //! `init_cpi` shares for the creation path.
 
 use {
-    crate::accounts::field::{builtin_namespaces, parser::ParsedField},
+    crate::accounts::field::{
+        builtin_namespaces::{self, extensions::typed_none_or},
+        parser::ParsedField,
+    },
     proc_macro2::{Ident, TokenStream},
     quote::quote,
 };
@@ -104,7 +107,7 @@ pub(crate) fn args_tokens(
 ) -> TokenStream {
     let keys = members.iter().map(|(key, _)| *key);
     let values = members.iter().map(|(_, value)| {
-        let source = reference(value);
+        let source = typed_none_or(value, reference(value));
         quote! { naclac_lang::prelude::ConstraintValue::into_value(#source) }
     });
     quote! {

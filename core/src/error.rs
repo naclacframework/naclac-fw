@@ -54,6 +54,8 @@ pub enum NaclacError {
     AccountNotSaved = 42,
     CpiDataTooLarge = 43,
     ConstraintTokenExtension = 44,
+    ConstraintTokenDelegate = 45,
+    ConstraintTokenCloseAuthority = 46,
 }
 
 /// Max account index encoded in error codes; matches `naclac-client`.

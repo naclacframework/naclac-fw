@@ -259,6 +259,48 @@ fn check_mint_and_check_authority_compare_the_token_account_fields() {
 }
 
 #[test]
+fn the_optional_token_account_roles_are_compared_or_must_be_empty() {
+    let data = full_token_account(official::AccountState::Initialized);
+    let mut unset = data.clone();
+    unset[72] = 0;
+    unset[129] = 0;
+    let wrong_delegate = Err(NaclacError::ConstraintTokenDelegate);
+    assert!(TokenAccount::check_delegate(&data, Some(&key(3))) == Ok(()));
+    assert!(TokenAccount::check_delegate(&data, Some(&key(4))) == wrong_delegate);
+    assert!(TokenAccount::check_delegate(&data, None) == wrong_delegate);
+    assert!(TokenAccount::check_delegate(&unset, None) == Ok(()));
+    assert!(TokenAccount::check_delegate(&unset, Some(&key(3))) == wrong_delegate);
+
+    let wrong_closer = Err(NaclacError::ConstraintTokenCloseAuthority);
+    assert!(TokenAccount::check_close_authority(&data, Some(&key(4))) == Ok(()));
+    assert!(TokenAccount::check_close_authority(&data, Some(&key(3))) == wrong_closer);
+    assert!(TokenAccount::check_close_authority(&data, None) == wrong_closer);
+    assert!(TokenAccount::check_close_authority(&unset, None) == Ok(()));
+    assert!(TokenAccount::check_close_authority(&unset, Some(&key(4))) == wrong_closer);
+
+    let too_small = Err(NaclacError::AccountDataTooSmall);
+    assert!(TokenAccount::check_delegate(&unset[..164], None) == too_small);
+    assert!(TokenAccount::check_close_authority(&unset[..164], None) == too_small);
+}
+
+#[test]
+fn a_mint_can_be_required_to_have_no_authorities() {
+    let data = full_mint();
+    let mut unset = data.clone();
+    unset[0] = 0;
+    unset[46] = 0;
+    let wrong_authority = Err(NaclacError::ConstraintMintAuthority);
+    let wrong_freeze = Err(NaclacError::ConstraintMintFreezeAuthority);
+    let too_small = Err(NaclacError::AccountDataTooSmall);
+    assert!(Mint::check_no_authority(&unset) == Ok(()));
+    assert!(Mint::check_no_authority(&data) == wrong_authority);
+    assert!(Mint::check_no_authority(&unset[..81]) == too_small);
+    assert!(Mint::check_no_freeze_authority(&unset) == Ok(()));
+    assert!(Mint::check_no_freeze_authority(&data) == wrong_freeze);
+    assert!(Mint::check_no_freeze_authority(&unset[..81]) == too_small);
+}
+
+#[test]
 fn the_mint_checks_compare_the_mint_fields() {
     let data = full_mint();
     let wrong_decimals = Err(NaclacError::ConstraintMintDecimals);

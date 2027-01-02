@@ -1,0 +1,5 @@
+error: Naclac Error: `delegate` of `token` checks an account that already exists, and this field creates a new one. Remove it.
+  --> tests/fail/grouped/243_new_token_account_delegate.rs:14:100
+   |
+14 |     #[account(init, payer = payer, seeds = [b"vault"], bump, token(mint = mint, authority = payer, delegate = None))]
+   |                                                                                                    ^^^^^^^^

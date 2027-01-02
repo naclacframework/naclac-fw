@@ -1,0 +1,5 @@
+error: Naclac Error: a new account has no `delegate`, so with `init_if_needed` the `delegate` of `token` can only be `None`.
+  --> tests/fail/244_maybe_new_token_account_delegate.rs:14:136
+   |
+14 |     #[account(init_if_needed, payer = payer, seeds = [b"vault"], bump, token::mint = mint, token::authority = payer, token::delegate = payer)]
+   |                                                                                                                                        ^^^^^

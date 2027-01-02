@@ -271,6 +271,7 @@ pub(super) fn finish(
             return Err(syn::Error::new_spanned(&ident, message));
         }
     }
+    builtin_namespaces::validate_created(&plugin_constraints, target)?;
     extensions::validate(&plugin_constraints, target)?;
     let realloc_space_variant = match (realloc_space, realloc_any_of) {
         (Some(_), Some(_)) => {

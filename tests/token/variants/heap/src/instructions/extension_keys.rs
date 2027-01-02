@@ -1,5 +1,6 @@
 //! Mints and token accounts whose Token-2022 extensions are written as keys of `mint` and `token`:
-//! creating them, checking existing ones, and reading their metadata.
+//! creating them, checking existing ones, and reading their metadata. Also the keys that check who
+//! has a right over an account.
 
 use {
     crate::{
@@ -268,6 +269,24 @@ pub struct CheckFixedOwnerAccount {
 }
 
 pub fn check_fixed_owner_account(_ctx: Context<CheckFixedOwnerAccount>) -> Result {
+    Ok(())
+}
+
+/// Accepts a mint nobody can mint from or freeze, and a token account of it with no delegate that
+/// `closer` can close.
+#[derive(Accounts)]
+pub struct CheckRights {
+    /// SAFETY: only its address is used, in the checks of `token_account`.
+    pub closer: UncheckedAccount,
+
+    #[account(mint(authority = None, freeze_authority = None))]
+    pub mint: InterfaceAccount<Mint>,
+
+    #[account(token(mint = mint, delegate = None, close_authority = closer))]
+    pub token_account: InterfaceAccount<TokenAccount>,
+}
+
+pub fn check_rights(_ctx: Context<CheckRights>) -> Result {
     Ok(())
 }
 

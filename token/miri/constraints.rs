@@ -24,7 +24,7 @@ fn a_check_releases_the_data_so_the_account_can_be_checked_again() {
     }
 
     let minted = account(key(9), TOKEN_PROGRAM_ID, &mint_data(key(1), 6));
-    let args = mint::Args::default().decimals(6).authority(key(1));
+    let args = mint::Args::default().decimals(6).authority(Some(key(1)));
     let check = <mint::Constraint as AccountConstraint<UncheckedAccount>>::check;
     for _ in 0..2 {
         assert!(check(&minted, &args) == Ok(()));

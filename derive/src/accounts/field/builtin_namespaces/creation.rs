@@ -168,7 +168,7 @@ impl<'a> NewAccount<'a> {
         let Some(value) = self.base_value(name) else {
             return quote! {};
         };
-        let source = self.reference(value);
+        let source = extensions::typed_none_or(value, self.reference(value));
         let local = format_ident!("__{}", name);
         quote! { let #local: #ty = naclac_lang::prelude::ConstraintValue::into_value(#source); }
     }
@@ -244,9 +244,10 @@ impl<'a> NewAccount<'a> {
         bindings.extend(self.base_binding("decimals", quote! { u8 }));
         let address = quote! { naclac_lang::prelude::Address };
         bindings.extend(self.base_binding("authority", address.clone()));
-        bindings.extend(self.base_binding("freeze_authority", address));
+        let optional = quote! { ::core::option::Option<#address> };
+        bindings.extend(self.base_binding("freeze_authority", optional));
         let freeze_authority = match self.base_value("freeze_authority") {
-            Some(_) => quote! { ::core::option::Option::Some(&__freeze_authority) },
+            Some(_) => quote! { __freeze_authority.as_ref() },
             None => quote! { ::core::option::Option::None },
         };
 

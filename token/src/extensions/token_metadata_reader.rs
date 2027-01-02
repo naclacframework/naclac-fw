@@ -84,8 +84,7 @@ impl<'a> Iterator for AdditionalFields<'a> {
         if self.left == 0 {
             return None;
         }
-        let field = take_text(&mut self.rest)
-            .and_then(|key| Ok((key, take_text(&mut self.rest)?)));
+        let field = take_text(&mut self.rest).and_then(|key| Ok((key, take_text(&mut self.rest)?)));
         self.left = if field.is_ok() { self.left - 1 } else { 0 };
         Some(field.map_err(Into::into))
     }

@@ -1,11 +1,14 @@
 //! The Token-2022 extension keys of `mint` and `token` against the real program: what the official
 //! reader finds in the accounts they create, what they accept on existing ones, and what a
-//! program's own metadata reader sees.
+//! program's own metadata reader sees. Also the keys that check who has a right over an account.
 
 use {
     naclac_client::*,
     spl_token_2022_interface::{
-        extension::{BaseState, BaseStateWithExtensions, ExtensionType, StateWithExtensions},
+        extension::{
+            BaseState, BaseStateWithExtensions, ExtensionType, StateWithExtensions,
+            StateWithExtensionsMut,
+        },
         state,
     },
     spl_token_metadata_interface::state::TokenMetadata,
@@ -13,13 +16,13 @@ use {
         get_mint_authority_pda,
         instructions::{
             build_add_metadata_field, build_check_extended_mint, build_check_fixed_owner_account,
-            build_check_member_mints, build_create_extended_mint, build_create_fixed_owner_account,
-            build_create_member_mint, build_create_or_check_mint, build_create_unchecked,
-            build_create_unchecked_extended, build_init_mint_authority, AddMetadataFieldAccounts,
-            CheckExtendedMintAccounts, CheckFixedOwnerAccountAccounts, CheckMemberMintsAccounts,
-            CreateExtendedMintAccounts, CreateFixedOwnerAccountAccounts, CreateMemberMintAccounts,
-            CreateOrCheckMintAccounts, CreateUncheckedAccounts, CreateUncheckedExtendedAccounts,
-            InitMintAuthorityAccounts,
+            build_check_member_mints, build_check_rights, build_create_extended_mint,
+            build_create_fixed_owner_account, build_create_member_mint, build_create_or_check_mint,
+            build_create_unchecked, build_create_unchecked_extended, build_init_mint_authority,
+            AddMetadataFieldAccounts, CheckExtendedMintAccounts, CheckFixedOwnerAccountAccounts,
+            CheckMemberMintsAccounts, CheckRightsAccounts, CreateExtendedMintAccounts,
+            CreateFixedOwnerAccountAccounts, CreateMemberMintAccounts, CreateOrCheckMintAccounts,
+            CreateUncheckedAccounts, CreateUncheckedExtendedAccounts, InitMintAuthorityAccounts,
         },
         types::{AddMetadataFieldArgs, CreateExtendedMintArgs, PROGRAM_ID},
     },
@@ -37,6 +40,12 @@ const CPI_DATA_TOO_LARGE: u32 = 10_043;
 const fn mismatch_at(index: u32) -> u32 {
     10_000 + index * 100 + 44
 }
+
+/// The mint is account 1 and the token account is account 2 of `check_rights`.
+const WRONG_MINT_AUTHORITY: u32 = 10_138;
+const WRONG_FREEZE_AUTHORITY: u32 = 10_139;
+const WRONG_DELEGATE: u32 = 10_245;
+const WRONG_CLOSE_AUTHORITY: u32 = 10_246;
 
 type Outcome = Result<NaclacTransactionMetadata, NaclacClientError>;
 
@@ -174,6 +183,32 @@ impl Fixture {
             },
         )
         .send_and_confirm()
+    }
+
+    fn edit_mint(&self, address: &Address, edit: impl FnOnce(&mut state::Mint)) {
+        let account = self.provider.get_account(address);
+        let account = account.expect("the mint should exist");
+        let mut data = account.data;
+        let mut mint = StateWithExtensionsMut::<state::Mint>::unpack(&mut data)
+            .expect("the official reader should accept the mint");
+        edit(&mut mint.base);
+        mint.pack_base();
+        self.provider
+            .set_account(address, data, &account.owner, account.lamports)
+            .expect("the mint should be replaced");
+    }
+
+    fn edit_token_account(&self, address: &Address, edit: impl FnOnce(&mut state::Account)) {
+        let account = self.provider.get_account(address);
+        let account = account.expect("the token account should exist");
+        let mut data = account.data;
+        let mut tokens = StateWithExtensionsMut::<state::Account>::unpack(&mut data)
+            .expect("the official reader should accept the token account");
+        edit(&mut tokens.base);
+        tokens.pack_base();
+        self.provider
+            .set_account(address, data, &account.owner, account.lamports)
+            .expect("the token account should be replaced");
     }
 
     /// The account's data, once its lamports are found to be exactly its rent.
@@ -484,6 +519,61 @@ fn init_unchecked_creates_a_mint_and_a_token_account() {
             .expire_blockhash()
             .expect("the blockhash should expire");
         assert!(create().is_err(), "existing accounts are never created again");
+    }
+}
+
+#[test]
+fn a_right_nobody_may_have_is_checked() {
+    let fixture = Fixture::new();
+    let (closer, other) = (Keypair::new().address(), Keypair::new().address());
+    for (id, token_program) in [(1, TOKEN_PROGRAM_ID), (2, TOKEN_2022_PROGRAM_ID)] {
+        fixture
+            .create_unchecked(id, token_program)
+            .expect("both accounts should be created");
+        let (mint, token_account) = (mint_address(id), unchecked_token_address(id));
+        let check = || {
+            fixture
+                .provider
+                .expire_blockhash()
+                .expect("the blockhash should expire");
+            build_check_rights(
+                &fixture.provider,
+                PROGRAM_ID,
+                CheckRightsAccounts {
+                    closer,
+                    mint,
+                    token_account,
+                },
+            )
+            .send_and_confirm()
+        };
+        assert_custom_code(check(), WRONG_MINT_AUTHORITY);
+
+        fixture.edit_mint(&mint, |mint| {
+            mint.mint_authority = None::<Address>.into();
+            mint.freeze_authority = Some(other).into();
+        });
+        assert_custom_code(check(), WRONG_FREEZE_AUTHORITY);
+
+        fixture.edit_mint(&mint, |mint| {
+            mint.freeze_authority = None::<Address>.into();
+        });
+        assert_custom_code(check(), WRONG_CLOSE_AUTHORITY);
+
+        fixture.edit_token_account(&token_account, |tokens| {
+            tokens.close_authority = Some(other).into();
+        });
+        assert_custom_code(check(), WRONG_CLOSE_AUTHORITY);
+
+        fixture.edit_token_account(&token_account, |tokens| {
+            tokens.close_authority = Some(closer).into();
+        });
+        check().expect("nobody has a right the keys refuse");
+
+        fixture.edit_token_account(&token_account, |tokens| {
+            tokens.delegate = Some(other).into();
+        });
+        assert_custom_code(check(), WRONG_DELEGATE);
     }
 }
 

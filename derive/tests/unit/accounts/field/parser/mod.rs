@@ -367,6 +367,71 @@ fn a_namespace_on_a_created_field_needs_the_key_that_creates_it() {
 }
 
 #[test]
+fn a_new_account_cannot_be_asked_for_what_only_an_existing_one_has() {
+    let any = ["init", "init_if_needed"];
+    for (creations, attrs, expected) in [
+        (
+            &any[..],
+            "mint(decimals = 6, authority = None)",
+            "`authority` of `mint` can't be `None`",
+        ),
+        (
+            &any[..],
+            "token(mint = m, authority = None)",
+            "`authority` of `token` can't be `None`",
+        ),
+        (
+            &any[..],
+            "associated_token(mint = m, authority = None)",
+            "`authority` of `associated_token` can't be `None`",
+        ),
+        (
+            &any[..1],
+            "token(mint = m, authority = p, delegate = None)",
+            "`delegate` of `token` checks an account that already exists",
+        ),
+        (
+            &any[..1],
+            "token(mint = m, authority = p, close_authority = p)",
+            "`close_authority` of `token` checks an account that already exists",
+        ),
+        (
+            &any[1..],
+            "token(mint = m, authority = p, delegate = p)",
+            "`delegate` of `token` can only be `None`",
+        ),
+        (
+            &any[1..],
+            "token(mint = m, authority = p, close_authority = p)",
+            "`close_authority` of `token` can only be `None`",
+        ),
+    ] {
+        for creation in creations {
+            let message = error_of(&format!(
+                "#[account({creation}, payer = p, {attrs})] a: Account<A>, p: Signer"
+            ));
+            assert!(message.contains(expected), "{message}");
+            assert!(message.len() <= 200, "{message}");
+        }
+        let existing = format!("#[account({attrs})] a: Account<A>, p: Signer");
+        assert!(parse(&existing)[0].parse_error.is_none());
+    }
+}
+
+#[test]
+fn a_created_account_may_be_required_to_have_nobody_in_an_optional_role() {
+    for attrs in [
+        "init, payer = p, mint(decimals = 6, authority = p, freeze_authority = None)",
+        "init_if_needed, payer = p, mint(decimals = 6, authority = p, freeze_authority = None)",
+        "init_if_needed, payer = p, \
+         token(mint = m, authority = p, delegate = None, close_authority = None)",
+    ] {
+        let fields = format!("#[account({attrs})] a: Account<A>, p: Signer");
+        assert!(parse(&fields)[0].parse_error.is_none(), "{attrs}");
+    }
+}
+
+#[test]
 fn only_one_namespace_creates_a_field() {
     let mint = "mint(decimals = 6, authority = p)";
     let token = "token(mint = m, authority = p)";

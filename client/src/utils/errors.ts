@@ -73,6 +73,8 @@ export const NACLAC_FRAMEWORK_ERRORS: readonly NaclacFrameworkError[] = [
   { code: 42, name: "AccountNotSaved", message: "Migrated account given away before it was saved (Call `exit` before the CPI)" },
   { code: 43, name: "CpiDataTooLarge", message: "CPI data is longer than 3072 bytes, or batch metadata text than 235 bytes" },
   { code: 44, name: "ConstraintTokenExtension", message: "Mint or token account extension mismatch" },
+  { code: 45, name: "ConstraintTokenDelegate", message: "Token account delegate mismatch" },
+  { code: 46, name: "ConstraintTokenCloseAuthority", message: "Token account close authority mismatch" },
 ];
 
 /** A decoded program error from the IDL. */

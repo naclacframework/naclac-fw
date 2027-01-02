@@ -24,6 +24,10 @@ use {
 pub struct Args {
     pub mint: Option<UncheckedAccount>,
     pub authority: Option<Address>,
+    /// `Some(None)` is an account without a delegate.
+    pub delegate: Option<Option<Address>>,
+    /// `Some(None)` is an account without a close authority.
+    pub close_authority: Option<Option<Address>>,
     pub token_program: Option<UncheckedAccount>,
 }
 
@@ -49,6 +53,12 @@ where
         }
         if let Some(authority) = &args.authority {
             TokenAccount::check_authority(data, authority)?;
+        }
+        if let Some(delegate) = &args.delegate {
+            TokenAccount::check_delegate(data, delegate.as_ref())?;
+        }
+        if let Some(close_authority) = &args.close_authority {
+            TokenAccount::check_close_authority(data, close_authority.as_ref())?;
         }
         // The typed wrappers `ConstraintTarget` allows validated the layout when they loaded.
         if !A::OWNER_VALIDATED {

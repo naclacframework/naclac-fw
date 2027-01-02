@@ -137,7 +137,7 @@ fn prove_mint_accessors_read_their_fields() {
     assert!(mint.freeze_authority() == read_coption_address(&data, 46));
 }
 
-/// Proves `TokenAccount::check_mint` and `check_authority` never panic on any length up to 165.
+/// Proves the `TokenAccount` checks never panic on any length up to 165.
 #[kani::proof]
 fn prove_token_account_checks_never_panic() {
     let data: [u8; 165] = kani::any();
@@ -146,6 +146,10 @@ fn prove_token_account_checks_never_panic() {
     let expected: Address = Address::new_from_array(kani::any());
     let _ = TokenAccount::check_mint(&data[..len], &expected);
     let _ = TokenAccount::check_authority(&data[..len], &expected);
+    let _ = TokenAccount::check_delegate(&data[..len], None);
+    let _ = TokenAccount::check_delegate(&data[..len], Some(&expected));
+    let _ = TokenAccount::check_close_authority(&data[..len], None);
+    let _ = TokenAccount::check_close_authority(&data[..len], Some(&expected));
 }
 
 /// Proves the `Mint` checks never panic on any length up to 82.
@@ -159,6 +163,8 @@ fn prove_mint_checks_never_panic() {
     let _ = Mint::check_decimals(&data[..len], expected_decimals);
     let _ = Mint::check_authority(&data[..len], &expected);
     let _ = Mint::check_freeze_authority(&data[..len], &expected);
+    let _ = Mint::check_no_authority(&data[..len]);
+    let _ = Mint::check_no_freeze_authority(&data[..len]);
 }
 
 /// Proves `TokenAccount::check_mint` succeeds iff bytes `0..32` equal `expected`.
@@ -177,6 +183,29 @@ fn prove_check_token_authority_correctness() {
     let expected: Address = Address::new_from_array(kani::any());
     let result = TokenAccount::check_authority(&data, &expected);
     assert!(result.is_ok() == (expected.to_bytes() == data[32..64]));
+}
+
+/// Proves the checks of the optional `TokenAccount` roles succeed iff the option is set and holds
+/// `expected`, or is unset and nobody is expected.
+#[kani::proof]
+fn prove_check_token_roles_correctness() {
+    let data: [u8; 165] = kani::any();
+    let expected: Address = Address::new_from_array(kani::any());
+    let delegate = data[72..76] == [1u8, 0, 0, 0] && expected.to_bytes() == data[76..108];
+    assert!(TokenAccount::check_delegate(&data, Some(&expected)).is_ok() == delegate);
+    assert!(TokenAccount::check_delegate(&data, None).is_ok() == (data[72..76] == [0u8; 4]));
+    let closer = data[129..133] == [1u8, 0, 0, 0] && expected.to_bytes() == data[133..165];
+    assert!(TokenAccount::check_close_authority(&data, Some(&expected)).is_ok() == closer);
+    let nobody = TokenAccount::check_close_authority(&data, None).is_ok();
+    assert!(nobody == (data[129..133] == [0u8; 4]));
+}
+
+/// Proves the checks for a mint without authorities succeed iff the option is unset.
+#[kani::proof]
+fn prove_check_no_mint_authorities_correctness() {
+    let data: [u8; 82] = kani::any();
+    assert!(Mint::check_no_authority(&data).is_ok() == (data[0..4] == [0u8; 4]));
+    assert!(Mint::check_no_freeze_authority(&data).is_ok() == (data[46..50] == [0u8; 4]));
 }
 
 /// Proves `Mint::check_decimals` succeeds iff byte `44` equals `expected`.

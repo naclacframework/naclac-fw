@@ -1,7 +1,7 @@
 //! The token account layout, its typed readers and its constraint checks.
 
 use {
-    super::{bytes_at, read_coption_address, validate_token_account_layout},
+    super::{bytes_at, coption_address_is, read_coption_address, validate_token_account_layout},
     crate::{
         prelude::{Address, Discriminator, NaclacError},
         wrappers::TokenInterface,
@@ -141,6 +141,34 @@ impl TokenAccount {
         }
         if &Address::new_from_array(bytes_at(data, 32)) != expected {
             return Err(NaclacError::ConstraintTokenAuthority);
+        }
+        Ok(())
+    }
+
+    /// Checks the delegate, where `None` is nobody.
+    pub fn check_delegate(
+        data: &[u8],
+        expected: Option<&Address>,
+    ) -> core::result::Result<(), NaclacError> {
+        if data.len() < 165 {
+            return Err(NaclacError::AccountDataTooSmall);
+        }
+        if !coption_address_is(data, 72, expected) {
+            return Err(NaclacError::ConstraintTokenDelegate);
+        }
+        Ok(())
+    }
+
+    /// Checks the close authority, where `None` is nobody.
+    pub fn check_close_authority(
+        data: &[u8],
+        expected: Option<&Address>,
+    ) -> core::result::Result<(), NaclacError> {
+        if data.len() < 165 {
+            return Err(NaclacError::AccountDataTooSmall);
+        }
+        if !coption_address_is(data, 129, expected) {
+            return Err(NaclacError::ConstraintTokenCloseAuthority);
         }
         Ok(())
     }

@@ -23,6 +23,14 @@ fn read_coption_address(data: &[u8], tag_offset: usize) -> Option<Address> {
     Some(Address::new_from_array(bytes_at(data, tag_offset + 4)))
 }
 
+/// True when the `COption<Address>` at `tag_offset` is `expected`, where `None` is nobody.
+fn coption_address_is(data: &[u8], tag_offset: usize, expected: Option<&Address>) -> bool {
+    match expected {
+        Some(address) => read_coption_address(data, tag_offset).as_ref() == Some(address),
+        None => data[tag_offset..tag_offset + 4] == [0u8; 4],
+    }
+}
+
 /// True only for canonical SPL `COption` tags `[0, 0, 0, 0]` and `[1, 0, 0, 0]`.
 fn is_canonical_coption_tag(tag: &[u8]) -> bool {
     tag == [0u8, 0, 0, 0] || tag == [1u8, 0, 0, 0]
