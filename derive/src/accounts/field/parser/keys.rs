@@ -67,7 +67,8 @@ impl Key {
         match self.value {
             Some((_, value)) => Ok((value, self.error.map(|(_, error)| error))),
             None => {
-                let message = format!("Naclac Error: {} needs a value.", self.described());
+                let described = self.described();
+                let message = format!("Naclac Error: {described} needs a value.");
                 Err(Error::new_spanned(&self.name, message))
             }
         }
