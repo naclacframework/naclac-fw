@@ -4,6 +4,7 @@
 mod instructions;
 mod layouts;
 mod program_guard;
+mod token_metadata_reader;
 
 use alloc::vec;
 use {

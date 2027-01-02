@@ -1,5 +1,5 @@
 //! Mints and token accounts whose Token-2022 extensions are written as keys of `mint` and `token`:
-//! creating them, and checking existing ones.
+//! creating them, checking existing ones, and reading their metadata.
 
 use {
     crate::{
@@ -190,6 +190,49 @@ pub struct CheckMemberMints {
 pub fn check_member_mints(ctx: Context<CheckMemberMints>) -> Result {
     for mint in ctx.accounts.mints.iter() {
         mint?;
+    }
+    Ok(())
+}
+
+#[instruction_args]
+pub struct AddMetadataFieldArgs {
+    pub name: String,
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Accounts)]
+pub struct AddMetadataField {
+    pub update_authority: Signer,
+
+    #[account(mut)]
+    pub mint: InterfaceAccount<Mint>,
+
+    pub token_program: Program<Token2022>,
+}
+
+/// Adds the field as the mint's first additional one, then fails unless the reader finds it in the
+/// grown account, beside the mint's address, its name and the signer as update authority.
+pub fn add_metadata_field(ctx: Context<AddMetadataField>, args: AddMetadataFieldArgs) -> Result {
+    ctx.accounts.token_program.update_token_metadata_field(
+        ctx.accounts.mint.to_cpi_handle_mut(),
+        ctx.accounts.update_authority.to_cpi_handle(),
+        Field::Key(args.key.as_str()),
+        args.value.as_str(),
+    )?;
+    let authority = ctx.accounts.update_authority.address();
+    let address = ctx.accounts.mint.address();
+    let matches = ctx.accounts.mint.with_token_metadata(|metadata| {
+        let value = metadata.additional_field(args.key.as_str())?;
+        let first = metadata.additional_fields().next().transpose()?;
+        Ok(metadata.update_authority == Some(authority)
+            && metadata.mint == address
+            && metadata.name == args.name.as_str()
+            && value == Some(args.value.as_str())
+            && first == Some((args.key.as_str(), args.value.as_str())))
+    })?;
+    if !matches {
+        return Err(NaclacError::ConstraintAddress.into());
     }
     Ok(())
 }

@@ -1,5 +1,6 @@
 //! The Token-2022 extension keys of `mint` and `token` against the real program: what the official
-//! reader finds in the accounts they create, and what they accept on existing ones.
+//! reader finds in the accounts they create, what they accept on existing ones, and what a
+//! program's own metadata reader sees.
 
 use {
     naclac_client::*,
@@ -11,16 +12,16 @@ use {
     token_zc_client::{
         get_mint_authority_pda,
         instructions::{
-            build_check_extended_mint, build_check_fixed_owner_account, build_check_member_mints,
-            build_create_extended_mint, build_create_fixed_owner_account,
+            build_add_metadata_field, build_check_extended_mint, build_check_fixed_owner_account,
+            build_check_member_mints, build_create_extended_mint, build_create_fixed_owner_account,
             build_create_member_mint, build_create_or_check_mint, build_create_unchecked,
-            build_create_unchecked_extended, build_init_mint_authority,
+            build_create_unchecked_extended, build_init_mint_authority, AddMetadataFieldAccounts,
             CheckExtendedMintAccounts, CheckFixedOwnerAccountAccounts, CheckMemberMintsAccounts,
             CreateExtendedMintAccounts, CreateFixedOwnerAccountAccounts, CreateMemberMintAccounts,
             CreateOrCheckMintAccounts, CreateUncheckedAccounts, CreateUncheckedExtendedAccounts,
             InitMintAuthorityAccounts,
         },
-        types::{CreateExtendedMintArgs, PROGRAM_ID},
+        types::{AddMetadataFieldArgs, CreateExtendedMintArgs, PROGRAM_ID},
     },
 };
 
@@ -413,6 +414,41 @@ fn a_token_account_with_a_fixed_owner_is_told_from_others() {
     )
     .expect("the plain token account should be created");
     assert_custom_code(fixture.check_fixed_owner(plain.address()), mismatch_at(0));
+}
+
+#[test]
+fn a_program_reads_the_metadata_it_has_just_grown() {
+    let fixture = Fixture::new();
+    fixture
+        .create_extended(1, "Group", "uri", TOKEN_2022_PROGRAM_ID)
+        .expect("the extended mint should be created");
+    let mint = mint_address(1);
+    transfer_sol(&fixture.provider, &mint, 10_000_000).expect("the transfer should pass");
+    build_add_metadata_field(
+        &fixture.provider,
+        PROGRAM_ID,
+        AddMetadataFieldArgs {
+            name: "Group".to_string(),
+            key: "level".to_string(),
+            value: "7".to_string(),
+        },
+        AddMetadataFieldAccounts {
+            update_authority: fixture.payer,
+            mint,
+            token_program: TOKEN_2022_PROGRAM_ID,
+        },
+    )
+    .send_and_confirm()
+    .expect("the program should read what it added");
+
+    let account = fixture.provider.get_account(&mint);
+    let data = account.expect("the account should exist").data;
+    let state = StateWithExtensions::<state::Mint>::unpack(&data);
+    let state = state.expect("the official reader should accept the mint");
+    assert_eq!(
+        metadata_of(&state).additional_metadata,
+        [("level".to_string(), "7".to_string())]
+    );
 }
 
 fn unchecked_token_address(id: u64) -> Address {

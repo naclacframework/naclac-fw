@@ -481,7 +481,17 @@ fn another_wallet_can_launch_the_same_id() {
     let scenario = Scenario::new(TOKEN_PROGRAM_ID, true);
     scenario.launch_default();
 
-    let wallet = fixed_keypair(3);
+    let (wallet, wallet_derived) = (3u64..)
+        .map(|index| {
+            let wallet = fixed_keypair(index);
+            let derived = derive(&wallet.address(), &scenario.quote_mint, scenario.id);
+            (wallet, derived)
+        })
+        .find(|(_, derived)| {
+            derived.mint_is_pool_token_a == scenario.derived.mint_is_pool_token_a
+                && derived.bumps == [255; 8]
+        })
+        .expect("a second wallet with every bump at 255 exists");
     let wallet_address = wallet.address();
     transfer_sol(&scenario.provider, &wallet_address, 10_000_000_000)
         .expect("Failed to fund the second wallet");
@@ -502,7 +512,6 @@ fn another_wallet_can_launch_the_same_id() {
     )
     .expect("Failed to mint quote tokens to the second wallet");
 
-    let wallet_derived = derive(&wallet_address, &scenario.quote_mint, scenario.id);
     assert_ne!(wallet_derived.mint, scenario.derived.mint);
     build_launch_token(
         &scenario.provider,

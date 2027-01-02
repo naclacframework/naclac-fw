@@ -38,6 +38,13 @@ pub mod token {
         extension_keys::check_member_mints(ctx)
     }
 
+    pub fn add_metadata_field(
+        ctx: Context<AddMetadataField>,
+        args: AddMetadataFieldArgs,
+    ) -> Result {
+        extension_keys::add_metadata_field(ctx, args)
+    }
+
     pub fn create_fixed_owner_account(ctx: Context<CreateFixedOwnerAccount>) -> Result {
         extension_keys::create_fixed_owner_account(ctx)
     }

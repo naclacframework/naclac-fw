@@ -1,5 +1,5 @@
 //! Token-2022 extensions: reading their TLV entries, sizing accounts for them and their CPIs,
-//! one file per extension.
+//! in files named after each extension.
 
 mod account_size;
 mod instruction;
@@ -25,6 +25,7 @@ pub mod scaled_ui_amount;
 pub mod token_2022_program;
 pub mod token_group;
 pub mod token_metadata;
+pub mod token_metadata_reader;
 pub mod transfer_fee;
 pub mod transfer_hook;
 
@@ -39,8 +40,8 @@ pub use {
     group_pointer::*, immutable_owner::*, interest_bearing_mint::*, memo_transfer::*,
     metadata_pointer::*, mint_close_authority::*, non_transferable::*, pausable::*,
     permanent_delegate::*, permissioned_burn::*, read::*, reallocate::*, scaled_ui_amount::*,
-    tlv::Extension, token_2022_program::*, token_group::*, token_metadata::*, transfer_fee::*,
-    transfer_hook::*,
+    tlv::Extension, token_2022_program::*, token_group::*, token_metadata::*,
+    token_metadata_reader::*, transfer_fee::*, transfer_hook::*,
 };
 
 #[cfg(kani)]
